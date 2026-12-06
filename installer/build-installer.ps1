@@ -1,0 +1,80 @@
+param(
+    [string]$Version = "0.1.0",
+    [switch]$SkipInstaller,
+    [switch]$RequireInstaller
+)
+
+$ErrorActionPreference = "Stop"
+
+$Root = Split-Path -Parent $PSScriptRoot
+$PublishDir = Join-Path $Root "publish\win-x64"
+$OutDir = Join-Path $Root "publish"
+$CacheDir = Join-Path $PSScriptRoot ".cache"
+
+$UsbipVersion = "0.9.8.1"
+$UsbipUrl = "https://github.com/vadimgrn/usbip-win2/releases/download/v.$UsbipVersion/USBip-$UsbipVersion-x64.exe"
+$UsbipSha256 = "38CAD6D4432B52D5BB9409D9AD03B72FDFFC4ADA4CD3A48FBECA1A2752A8518A"
+$UsbipFile = Join-Path $CacheDir "USBip-$UsbipVersion-x64.exe"
+
+Write-Host "[1/3] Publishing self-contained single-file GamepadlyDesktop.exe (v$Version)..." -ForegroundColor Cyan
+dotnet publish (Join-Path $Root "src\Gamepadly.Desktop.App\Gamepadly.Desktop.App.csproj") `
+    -c Release `
+    -r win-x64 `
+    --self-contained true `
+    -p:PublishSingleFile=true `
+    -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:EnableCompressionInSingleFile=true `
+    -p:DebugType=none `
+    -p:Version=$Version `
+    -o $PublishDir
+
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed." }
+
+$PortableExe = Join-Path $OutDir "GamepadlyDesktop-v$Version-win-x64.exe"
+Copy-Item (Join-Path $PublishDir "GamepadlyDesktop.exe") $PortableExe -Force
+Write-Host "  -> Portable binary: $PortableExe" -ForegroundColor Green
+
+if ($SkipInstaller) {
+    exit 0
+}
+
+Write-Host "[2/3] Ensuring official usbip-win2 v$UsbipVersion installer (SHA-256 verified)..." -ForegroundColor Cyan
+New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
+if (-not (Test-Path $UsbipFile)) {
+    Invoke-WebRequest -Uri $UsbipUrl -OutFile $UsbipFile
+}
+
+$actualHash = (Get-FileHash -Path $UsbipFile -Algorithm SHA256).Hash.ToUpperInvariant()
+if ($actualHash -ne $UsbipSha256) {
+    Remove-Item $UsbipFile -Force -ErrorAction SilentlyContinue
+    throw "usbip-win2 SHA-256 mismatch! Expected $UsbipSha256, got $actualHash"
+}
+Write-Host "  -> Verified SHA-256: $actualHash" -ForegroundColor Green
+
+Write-Host "[3/3] Compiling offline unified Inno Setup installer..." -ForegroundColor Cyan
+$IsccCandidates = @(
+    (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+    "C:\Program Files\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+) | Where-Object { $_ -and (Test-Path $_) }
+
+$Iscc = $IsccCandidates | Select-Object -First 1
+if (-not $Iscc) {
+    if ($RequireInstaller) {
+        throw "Inno Setup 6 (ISCC.exe) not found, and -RequireInstaller was specified."
+    }
+    Write-Warning "Inno Setup 6 (ISCC.exe) not found. Install via 'winget install JRSoftware.InnoSetup' to build the Setup EXE."
+    Write-Host "Portable EXE is already ready at: $PortableExe" -ForegroundColor Yellow
+    exit 0
+}
+
+& $Iscc `
+    "/DAppVersion=$Version" `
+    "/DPublishDir=$PublishDir" `
+    "/DOutputDir=$OutDir" `
+    "/DUsbipInstallerPath=$UsbipFile" `
+    (Join-Path $PSScriptRoot "GamepadlyDesktop.iss")
+
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+Write-Host "Done! Artifacts written to $OutDir" -ForegroundColor Green

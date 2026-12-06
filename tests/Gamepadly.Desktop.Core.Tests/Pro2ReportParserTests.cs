@@ -1,0 +1,126 @@
+using System.Buffers.Binary;
+using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.Pro2;
+using Xunit;
+
+namespace Gamepadly.Desktop.Core.Tests;
+
+public sealed class Pro2ReportParserTests
+{
+    [Fact]
+    public void ParseFd2Payload_DecodesButtonsSticksImuVoltageAndCharge()
+    {
+        var normalizer = new StickNormalizer { Deadzones = StickDeadzoneConfig.Zero };
+        var parser = new Pro2ReportParser(normalizer);
+
+        byte[] fd2 = new byte[64];
+        // Buttons: A (0x08) | Plus (0x200) | DPadUp (0x20000) | ZL (0x800000) | GripLeft (0x2000000) | HeadsetPresent (0x10000000)
+        uint rawButtons = 0x00000008u | 0x00000200u | 0x00020000u | 0x00800000u | 0x02000000u | 0x10000000u;
+        BinaryPrimitives.WriteUInt32LittleEndian(fd2.AsSpan(4, 4), rawButtons);
+
+        // Sticks: LeftX=3648 (+1600 -> max 4095), LeftY=448 (-1600 -> min 0), RightX=2048 (center), RightY=2848 (+800 -> ~3072)
+        Pack12(fd2.AsSpan(10, 3), 3648, 448);
+        Pack12(fd2.AsSpan(13, 3), 2048, 2848);
+
+        // Battery voltage 4120 mV and charging code 0x35
+        BinaryPrimitives.WriteUInt16LittleEndian(fd2.AsSpan(31, 2), 4120);
+        fd2[0x21] = 0x35;
+
+        // Motion timestamp & IMU sample
+        BinaryPrimitives.WriteUInt32LittleEndian(fd2.AsSpan(42, 4), 123456u);
+        BinaryPrimitives.WriteInt16LittleEndian(fd2.AsSpan(48, 2), 100);
+        BinaryPrimitives.WriteInt16LittleEndian(fd2.AsSpan(50, 2), -200);
+        BinaryPrimitives.WriteInt16LittleEndian(fd2.AsSpan(52, 2), 4096);
+        BinaryPrimitives.WriteInt16LittleEndian(fd2.AsSpan(54, 2), 15);
+        BinaryPrimitives.WriteInt16LittleEndian(fd2.AsSpan(56, 2), -25);
+        BinaryPrimitives.WriteInt16LittleEndian(fd2.AsSpan(58, 2), 35);
+
+        Assert.True(parser.TryParseFd2Payload(fd2, out ControllerState state, timestampTicks: 1000));
+        Assert.True(state.IsPressed(ControllerButtons.A));
+        Assert.True(state.IsPressed(ControllerButtons.Plus));
+        Assert.True(state.IsPressed(ControllerButtons.DPadUp));
+        Assert.True(state.IsPressed(ControllerButtons.ZL));
+        Assert.True(state.IsPressed(ControllerButtons.GripLeft));
+        Assert.True(state.HeadsetPresent);
+
+        Assert.Equal(4095, state.LeftX);
+        Assert.Equal(0, state.LeftY);
+        Assert.Equal(2048, state.RightX);
+        Assert.InRange(state.RightY, 3060, 3085);
+
+        Assert.Equal(4120, state.Battery.VoltageMillivolts);
+        Assert.True(state.Battery.Charging);
+        Assert.True(state.Battery.ExternalPower);
+
+        Assert.True(state.ImuValid);
+        Assert.Equal(4096, state.Imu.AccelZ);
+        Assert.Equal(15, state.Imu.GyroX);
+        Assert.Equal(-25, state.Imu.GyroY);
+        Assert.Equal(35, state.Imu.GyroZ);
+        Assert.Equal(123456u, state.MotionTimestampUs);
+    }
+
+    [Fact]
+    public void ParseUsbReport05_UnwrapsReportIdAndParsesFd2()
+    {
+        var parser = new Pro2ReportParser(new StickNormalizer { Deadzones = StickDeadzoneConfig.Zero });
+        byte[] usb = new byte[64];
+        usb[0] = 0x05;
+        BinaryPrimitives.WriteUInt32LittleEndian(usb.AsSpan(5, 4), 0x00000004u); // B button
+        Pack12(usb.AsSpan(11, 3), 2048, 2048);
+        Pack12(usb.AsSpan(14, 3), 2048, 2048);
+
+        Assert.True(parser.TryParseUsbReport(usb, out ControllerState state));
+        Assert.True(state.IsPressed(ControllerButtons.B));
+        Assert.Equal(2048, state.LeftX);
+    }
+
+    [Fact]
+    public void PrimaryBatterySnapshot_DecodesNineScaleLevelAndCharging()
+    {
+        var parser = new Pro2ReportParser();
+        byte[] primary = new byte[12];
+        // level 7 (7 << 2 = 28 = 0x1C), unplugged (bit0=0, bit1=0)
+        primary[1] = 0x1C;
+        Assert.True(parser.TryUpdatePrimaryBattery(primary, out BatteryInfo bat));
+        Assert.Equal(7, bat.LevelNineScale);
+        Assert.Equal(78, bat.ApproximatePercent);
+        Assert.False(bat.Charging);
+        Assert.Equal(8, bat.ToPro1BatteryNibble());
+    }
+
+    [Fact]
+    public void SafeInitCommands_NeverIncludePairingCommit15_03()
+    {
+        Assert.DoesNotContain(Pro2ProtocolConstants.SafeBleInitCommands, cmd => cmd.Length >= 4 && cmd[0] == 0x15 && cmd[3] == 0x03);
+        Assert.DoesNotContain(Pro2ProtocolConstants.SafeUsbInitCommands, cmd => cmd.Command == 0x15 && cmd.Subcommand == 0x03);
+    }
+
+    [Fact]
+    public void StickNormalizer_AppliesInnerDeadzoneAndAutoLearnsCenter()
+    {
+        var normalizer = new StickNormalizer { Deadzones = new StickDeadzoneConfig(5.0, 5.0) };
+
+        // Feed 20 neutral frames with slight physical center offset (2100, 2000)
+        for (int i = 0; i < 20; i++)
+        {
+            normalizer.Process(ControllerButtons.None, 2100, 2000, 2048, 2048);
+        }
+
+        Assert.True(normalizer.AutoCenterLearned);
+        Assert.Equal(2100, normalizer.Profile.CenterLeftX);
+        Assert.Equal(2000, normalizer.Profile.CenterLeftY);
+
+        // Within 5% of 1600 (= 80 counts) -> snapped cleanly to center 2048
+        var (lx, ly, _, _) = normalizer.Process(ControllerButtons.None, 2140, 1960, 2048, 2048);
+        Assert.Equal(2048, lx);
+        Assert.Equal(2048, ly);
+    }
+
+    private static void Pack12(Span<byte> dest, ushort x, ushort y)
+    {
+        dest[0] = (byte)(x & 0xFF);
+        dest[1] = (byte)(((x >> 8) & 0x0F) | ((y & 0x0F) << 4));
+        dest[2] = (byte)((y >> 4) & 0xFF);
+    }
+}

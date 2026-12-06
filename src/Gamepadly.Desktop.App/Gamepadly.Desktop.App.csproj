@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Gamepadly.Desktop.App</RootNamespace>
+    <AssemblyName>GamepadlyDesktop</AssemblyName>
+    <Version>0.1.0</Version>
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
+    <Product>Gamepadly Desktop</Product>
+    <Company>Gamepadly</Company>
+    <Description>Open-source Windows desktop companion for Switch 2 Pro and PC controllers</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Gamepadly.Desktop.Core\Gamepadly.Desktop.Core.csproj" />
+    <ProjectReference Include="..\Gamepadly.Desktop.Windows\Gamepadly.Desktop.Windows.csproj" />
+  </ItemGroup>
+
+</Project>

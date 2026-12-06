@@ -1,0 +1,102 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Gamepadly.Desktop.Core.Model;
+
+namespace Gamepadly.Desktop.Windows.Settings;
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ConnectionModePreference
+{
+    Auto,
+    Ble,
+    Usb
+}
+
+public sealed record BridgeSettings
+{
+    public ConnectionModePreference ConnectionMode { get; init; } = ConnectionModePreference.Auto;
+    public string? LastBleAddress { get; init; }
+    public string? LastBleName { get; init; }
+    public double StickDeadzonePercent { get; init; } = 4.0;
+    public double RumbleGain { get; init; } = 1.0;
+    public int UsbipTcpPort { get; init; } = 3240;
+    public bool AutoConnectOnLaunch { get; init; } = false;
+    public bool StartWithWindows { get; init; } = false;
+
+    public BridgeSettings Sanitize() => this with
+    {
+        StickDeadzonePercent = StickDeadzoneConfig.ClampPercent(StickDeadzonePercent),
+        RumbleGain = double.IsFinite(RumbleGain) ? Math.Clamp(Math.Round(RumbleGain, 2), 0.0, 2.0) : 1.0,
+        UsbipTcpPort = UsbipTcpPort is >= 1024 and <= 65535 ? UsbipTcpPort : 3240,
+        LastBleAddress = string.IsNullOrWhiteSpace(LastBleAddress) ? null : LastBleAddress.Trim().ToUpperInvariant(),
+        LastBleName = string.IsNullOrWhiteSpace(LastBleName) ? null : LastBleName.Trim()
+    };
+}
+
+public static class BridgeSettingsStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    public static string DefaultFilePath => ResolveDefaultFilePath(AppContext.BaseDirectory);
+
+    /// <summary>
+    /// Uses a portable side-by-side settings.json when a 'portable' marker or 'settings.json'
+    /// exists next to the executable; otherwise stores settings in %LOCALAPPDATA%\GamepadlyDesktop.
+    /// </summary>
+    public static string ResolveDefaultFilePath(string? appBaseDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(appBaseDirectory))
+        {
+            string portableSettings = Path.Combine(appBaseDirectory, "settings.json");
+            string portableMarker = Path.Combine(appBaseDirectory, "portable");
+            if (File.Exists(portableSettings) || File.Exists(portableMarker))
+            {
+                return portableSettings;
+            }
+        }
+
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GamepadlyDesktop",
+            "settings.json");
+    }
+
+    public static BridgeSettings Load(string? path = null)
+    {
+        string file = path ?? DefaultFilePath;
+        try
+        {
+            if (!File.Exists(file))
+            {
+                return new BridgeSettings();
+            }
+
+            string json = File.ReadAllText(file);
+            BridgeSettings? parsed = JsonSerializer.Deserialize<BridgeSettings>(json, JsonOptions);
+            return (parsed ?? new BridgeSettings()).Sanitize();
+        }
+        catch
+        {
+            return new BridgeSettings();
+        }
+    }
+
+    public static void Save(BridgeSettings settings, string? path = null)
+    {
+        string file = path ?? DefaultFilePath;
+        string? dir = Path.GetDirectoryName(file);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        string json = JsonSerializer.Serialize(settings.Sanitize(), JsonOptions);
+        string tmp = file + ".tmp";
+        File.WriteAllText(tmp, json);
+        File.Move(tmp, file, overwrite: true);
+    }
+}
