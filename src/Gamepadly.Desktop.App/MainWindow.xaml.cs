@@ -1,10 +1,13 @@
 using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Windows.Driver;
+using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;
 using Gamepadly.Desktop.Windows.Transport;
@@ -20,31 +23,46 @@ public partial class MainWindow : Window
     }
 
     private readonly BridgeControllerService _service;
+    private readonly string _settingsPath;
+    private readonly bool _isPortable;
     private readonly Func<Task> _requestExitAsync;
+    private readonly Func<Action, Task> _requestExitForUpdateAsync;
     private readonly DispatcherTimer _telemetryTimer;
     private readonly DispatcherTimer _saveDebounceTimer;
 
     private BridgeSettings _settings;
     private CancellationTokenSource? _connectCts;
+    private AppReleaseInfo? _availableRelease;
     private bool _initializing = true;
     private bool _allowClose;
     private bool _driverInstalled;
     private bool _installingDriver;
+    private bool _checkingOrUpdating;
     private bool _settingsDirty;
+
+    public event Action<AppReleaseInfo?>? UpdateAvailabilityChanged;
 
     public MainWindow(
         BridgeControllerService service,
         BridgeSettings initialSettings,
-        Func<Task> requestExitAsync)
+        string settingsPath,
+        bool isPortable,
+        Func<Task> requestExitAsync,
+        Func<Action, Task> requestExitForUpdateAsync)
     {
         InitializeComponent();
 
         _service = service;
         _settings = initialSettings.Sanitize();
+        _settingsPath = settingsPath;
+        _isPortable = isPortable;
         _requestExitAsync = requestExitAsync;
+        _requestExitForUpdateAsync = requestExitForUpdateAsync;
 
         Icon = AppIconFactory.CreateWindowIcon();
-        VersionBadgeText.Text = GetDisplayVersion();
+        string displayVersion = GetDisplayVersion();
+        VersionBadgeText.Text = displayVersion;
+        UpdateBadgeText.Text = displayVersion;
         ApplyLocalizedLabels();
         PopulateInitialControls();
 
@@ -133,6 +151,8 @@ public partial class MainWindow : Window
 
         SectionSystemLabel.Text = UiText.SectionSystem;
         DriverLabel.Text = UiText.DriverLabel;
+        UpdateLabel.Text = UiText.UpdateLabel;
+        UpdateActionButton.Content = _availableRelease is not null ? UiText.BtnUpdateNow : UiText.BtnCheckUpdate;
         StartWithWindowsCheck.Content = UiText.StartWithWindowsLabel;
         AutoConnectCheck.Content = UiText.AutoConnectLabel;
     }
@@ -345,6 +365,174 @@ public partial class MainWindow : Window
     {
         _connectCts?.Cancel();
         await _service.DisconnectAsync();
+    }
+
+    public async Task CheckForUpdatesSilentlyAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            if (_checkingOrUpdating || _allowClose) return;
+
+            AppUpdateCheckResult res = await AppUpdateManager.CheckForUpdateAsync(AppUpdateManager.GetCurrentAppVersion());
+            if (res.Success && res.UpdateAvailable && res.Release is not null)
+            {
+                SetAvailableRelease(res.Release);
+            }
+        }
+        catch { /* silent startup check never surfaces network errors */ }
+    }
+
+    public Task TriggerUpdateActionAsync() => ExecuteUpdateActionAsync();
+
+    private void SetAvailableRelease(AppReleaseInfo? release)
+    {
+        _availableRelease = release;
+        if (release is not null)
+        {
+            UpdateBadge.Background = (WpfBrush)FindResource("BrandBlueSoft");
+            UpdateBadgeText.Foreground = (WpfBrush)FindResource("BrandBlue");
+            UpdateBadgeText.Text = UiText.UpdateAvailableTag(release.Version);
+            UpdateActionButton.Style = (Style)FindResource("PrimaryButtonStyle");
+            UpdateActionButton.Content = UiText.BtnUpdateNow;
+        }
+        else
+        {
+            UpdateBadge.Background = (WpfBrush)FindResource("SubtleBg");
+            UpdateBadgeText.Foreground = (WpfBrush)FindResource("InkSecondary");
+            UpdateBadgeText.Text = GetDisplayVersion();
+            UpdateActionButton.Style = (Style)FindResource("SecondaryButtonStyle");
+            UpdateActionButton.Content = UiText.BtnCheckUpdate;
+        }
+
+        UpdateAvailabilityChanged?.Invoke(release);
+    }
+
+    private async void OnUpdateActionClick(object sender, RoutedEventArgs e) =>
+        await ExecuteUpdateActionAsync();
+
+    private async Task ExecuteUpdateActionAsync()
+    {
+        if (_checkingOrUpdating) return;
+        _checkingOrUpdating = true;
+        UpdateActionButton.IsEnabled = false;
+        ErrorBanner.Visibility = Visibility.Collapsed;
+
+        try
+        {
+            if (_availableRelease is null)
+            {
+                UpdateActionButton.Content = UiText.BtnCheckingUpdate;
+                AppUpdateCheckResult check = await AppUpdateManager.CheckForUpdateAsync(AppUpdateManager.GetCurrentAppVersion());
+                if (!check.Success)
+                {
+                    ErrorBannerText.Text = check.ErrorMessage ?? "Update check failed.";
+                    ErrorBanner.Visibility = Visibility.Visible;
+                    UpdateActionButton.Content = UiText.BtnCheckUpdate;
+                    return;
+                }
+
+                if (check.UpdateAvailable && check.Release is not null)
+                {
+                    SetAvailableRelease(check.Release);
+                    return;
+                }
+
+                UpdateActionButton.Content = UiText.UpdateUpToDate;
+                await Task.Delay(2500);
+                if (_availableRelease is null)
+                {
+                    UpdateActionButton.Content = UiText.BtnCheckUpdate;
+                }
+                return;
+            }
+
+            AppReleaseInfo release = _availableRelease;
+            string currentExe = Environment.ProcessPath ?? string.Empty;
+            bool isInstaller = AppDeploymentManager.IsInstallerManaged(currentExe);
+            bool isSingleFile = AppDeploymentManager.IsSingleFilePublishedBinary(currentExe);
+
+            // Unpacked dev/dotnet-run builds open the GitHub Release page cleanly instead of self-swapping.
+            if (!isInstaller && !isSingleFile)
+            {
+                Process.Start(new ProcessStartInfo(release.HtmlUrl) { UseShellExecute = true });
+                return;
+            }
+
+            MessageBoxResult confirm = System.Windows.MessageBox.Show(
+                this,
+                UiText.UpdateConfirmBody(release.Version, isInstaller),
+                UiText.AppTitle,
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            string targetPath = isInstaller
+                ? Path.Combine(Path.GetTempPath(), release.SetupAssetName)
+                : currentExe + ".new";
+
+            var progress = new Progress<(string Stage, int? Percent)>(p =>
+            {
+                UpdateActionButton.Content = p.Stage switch
+                {
+                    "downloading" => UiText.UpdateDownloading(p.Percent),
+                    "verifying" or "verifying-sums" => UiText.UpdateVerifying,
+                    _ => UiText.BtnUpdateNow
+                };
+            });
+
+            UpdateActionButton.Content = UiText.UpdateDownloading(0);
+            AppUpdateDownloadResult download = await AppUpdateManager.DownloadAndVerifyAssetAsync(
+                release,
+                useSetupInstaller: isInstaller,
+                destinationPath: targetPath,
+                progress: progress);
+
+            if (!download.Success || string.IsNullOrEmpty(download.DownloadedPath))
+            {
+                ErrorBannerText.Text = download.ErrorMessage ?? "Update download failed.";
+                ErrorBanner.Visibility = Visibility.Visible;
+                UpdateActionButton.Content = UiText.BtnUpdateNow;
+                return;
+            }
+
+            UpdateActionButton.Content = UiText.UpdateRestarting;
+            string verifiedFile = download.DownloadedPath;
+            int currentPid = Environment.ProcessId;
+            string relaunchArgs = _isPortable
+                ? $"--portable --no-relocate --wait-pid {currentPid}"
+                : $"--no-relocate --wait-pid {currentPid}";
+
+            await _requestExitForUpdateAsync(() =>
+            {
+                if (isInstaller)
+                {
+                    AppDeploymentManager.LaunchDetached(verifiedFile, string.Empty, useShellExecute: true);
+                }
+                else
+                {
+                    AppDeploymentManager.AtomicSwapBinary(currentExe, verifiedFile);
+                    AppDeploymentManager.LaunchDetached(currentExe, relaunchArgs, useShellExecute: false);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            ErrorBannerText.Text = ex.Message;
+            ErrorBanner.Visibility = Visibility.Visible;
+            UpdateActionButton.Content = _availableRelease is not null ? UiText.BtnUpdateNow : UiText.BtnCheckUpdate;
+        }
+        finally
+        {
+            _checkingOrUpdating = false;
+            if (!_allowClose)
+            {
+                UpdateActionButton.IsEnabled = true;
+            }
+        }
     }
 
     private async void OnPrimaryActionClick(object sender, RoutedEventArgs e)
@@ -570,7 +758,7 @@ public partial class MainWindow : Window
         try
         {
             _settingsDirty = false;
-            BridgeSettingsStore.Save(_settings);
+            BridgeSettingsStore.Save(_settings, _settingsPath);
         }
         catch { /* non-fatal */ }
     }

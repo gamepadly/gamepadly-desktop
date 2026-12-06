@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Gamepadly.Desktop.Windows.Driver;
+using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Settings;
 using Gamepadly.Desktop.Windows.Transport;
 using Xunit;
@@ -113,5 +114,135 @@ public sealed class WindowsRuntimeTests
         Assert.False(Pro2UsbTransport.IsPhysicalUsbChain([
             @"BTHENUM\DEV_AABBCCDDEEFF\8&1234"
         ]));
+    }
+
+    [Theory]
+    [InlineData("v0.2.0", "0.1.0", 1)]
+    [InlineData("0.1.0", "v0.1.0", 0)]
+    [InlineData("0.1.0", "0.1.1", -1)]
+    [InlineData("1.0.0+abc123", "0.9.9", 1)]
+    public void DeploymentManager_CompareVersions_OrdersSemVerAccurately(string left, string right, int expectedSign)
+    {
+        int cmp = AppDeploymentManager.CompareVersions(left, right);
+        Assert.Equal(expectedSign, Math.Sign(cmp));
+    }
+
+    [Theory]
+    [InlineData("v0.2.0-beta.1", false)]
+    [InlineData("0.1.0", true)]
+    [InlineData("v1.2.3", true)]
+    [InlineData("not-a-version", false)]
+    public void DeploymentManager_TryParseSemVer_RejectsPrereleaseAndInvalidTags(string raw, bool expected)
+    {
+        Assert.Equal(expected, AppDeploymentManager.TryParseSemVer(raw, out _, out _, out _));
+    }
+
+    [Fact]
+    public void DeploymentManager_AtomicSwapBinary_ReplacesTargetAndPreservesOldCopy()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"gpd-swap-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string target = Path.Combine(dir, "GamepadlyDesktop.exe");
+            string staged = Path.Combine(dir, "GamepadlyDesktop.exe.new");
+            File.WriteAllText(target, "old-version");
+            File.WriteAllText(staged, "new-version");
+
+            AppDeploymentManager.AtomicSwapBinary(target, staged);
+
+            Assert.Equal("new-version", File.ReadAllText(target));
+            Assert.False(File.Exists(staged));
+            Assert.Equal("old-version", File.ReadAllText(target + ".old"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DeploymentManager_DetectsUnpackedDevBuildVsSingleFileAndPortable()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"gpd-mode-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string fakeExe = Path.Combine(dir, "GamepadlyDesktop.exe");
+            File.WriteAllText(fakeExe, "MZ");
+
+            Assert.True(AppDeploymentManager.IsSingleFilePublishedBinary(fakeExe));
+            Assert.False(AppDeploymentManager.IsPortableMode(fakeExe, []));
+            Assert.True(AppDeploymentManager.IsPortableMode(fakeExe, ["--portable"]));
+
+            File.WriteAllText(Path.Combine(dir, "GamepadlyDesktop.deps.json"), "{}");
+            Assert.False(AppDeploymentManager.IsSingleFilePublishedBinary(fakeExe));
+
+            File.WriteAllText(Path.Combine(dir, "unins000.exe"), "MZ");
+            Assert.True(AppDeploymentManager.IsInstallerManaged(fakeExe));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("https://api.github.com/repos/gamepadly/gamepadly-desktop/releases/latest", true)]
+    [InlineData("http://api.github.com/repos/gamepadly/gamepadly-desktop/releases/latest", false)]
+    [InlineData("https://evilapi.github.com/repos/x", false)]
+    public void UpdateManager_ApiAllowlist_EnforcesHttpsApiGitHubOnly(string url, bool expected)
+    {
+        Assert.Equal(expected, AppUpdateManager.IsAllowedApiUri(new Uri(url)));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/gamepadly/gamepadly-desktop/releases/download/v0.2.0/GamepadlyDesktop-v0.2.0-win-x64.exe", true)]
+    [InlineData("https://objects.githubusercontent.com/github-production-release-asset/123", true)]
+    [InlineData("http://github.com/gamepadly/gamepadly-desktop/file.exe", false)]
+    [InlineData("https://evilgithub.com/file.exe", false)]
+    public void UpdateManager_DownloadAllowlist_EnforcesHttpsGitHubDomainsOnly(string url, bool expected)
+    {
+        Assert.Equal(expected, AppUpdateManager.IsAllowedDownloadUri(new Uri(url)));
+    }
+
+    [Fact]
+    public void UpdateManager_ParseSha256ForAsset_HandlesBomPrefixAndExactAssetMatch()
+    {
+        string hashPortable = new('a', 64);
+        string hashSetup = new('B', 64);
+        string sums = $"\uFEFF# release checksums\n{hashPortable}  *./GamepadlyDesktop-v0.2.0-win-x64.exe\n{hashSetup}  GamepadlyDesktop-Setup-v0.2.0-x64.exe\nshort  bad.exe\n";
+
+        Assert.Equal(hashPortable, AppUpdateManager.ParseSha256ForAsset(sums, "GamepadlyDesktop-v0.2.0-win-x64.exe"));
+        Assert.Equal(hashSetup.ToLowerInvariant(), AppUpdateManager.ParseSha256ForAsset(sums, "GamepadlyDesktop-Setup-v0.2.0-x64.exe"));
+        Assert.Equal(string.Empty, AppUpdateManager.ParseSha256ForAsset(sums, "missing.exe"));
+    }
+
+    [Fact]
+    public async Task UpdateManager_VerifyPeAndSha256_ValidatesMzHeaderAndDigest()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"gpd-pe-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string validPe = Path.Combine(dir, "valid.exe");
+            byte[] pePayload = [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00];
+            await File.WriteAllBytesAsync(validPe, pePayload);
+            string peHash = Convert.ToHexString(SHA256.HashData(pePayload)).ToLowerInvariant();
+
+            Assert.True(await AppUpdateManager.VerifyPeAndSha256Async(validPe, peHash));
+            Assert.False(await AppUpdateManager.VerifyPeAndSha256Async(validPe, new string('0', 64)));
+
+            string nonPe = Path.Combine(dir, "notpe.exe");
+            byte[] htmlPayload = "<html>not an exe</html>"u8.ToArray();
+            await File.WriteAllBytesAsync(nonPe, htmlPayload);
+            string htmlHash = Convert.ToHexString(SHA256.HashData(htmlPayload)).ToLowerInvariant();
+
+            Assert.False(await AppUpdateManager.VerifyPeAndSha256Async(nonPe, htmlHash));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 }

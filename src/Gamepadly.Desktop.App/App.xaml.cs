@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;
 using Forms = System.Windows.Forms;
@@ -11,17 +12,16 @@ namespace Gamepadly.Desktop.App;
 
 public partial class App : WpfApp
 {
-    private const string SingleInstanceMutexName = @"Local\Gamepadly.Desktop.SingleInstance";
-    private const string ActivateEventName = @"Local\Gamepadly.Desktop.ActivateWindow";
-
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _activateEvent;
-    private CancellationTokenSource? _activateListenerCts;
+    private EventWaitHandle? _shutdownEvent;
+    private CancellationTokenSource? _ipcListenerCts;
 
     private BridgeControllerService? _service;
     private MainWindow? _mainWindow;
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _trayConnectItem;
+    private Forms.ToolStripMenuItem? _trayUpdateItem;
     private System.Drawing.Icon? _idleIcon;
     private System.Drawing.Icon? _connectedIcon;
     private int _exiting;
@@ -29,6 +29,8 @@ public partial class App : WpfApp
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        UiText.SetLanguageOverride(GetArgValue(e.Args, "--lang"));
+
         DispatcherUnhandledException += (_, args) =>
         {
             args.Handled = true;
@@ -48,28 +50,85 @@ public partial class App : WpfApp
         }
 
         string? screenshotPath = GetArgValue(e.Args, "--screenshot");
+        bool isScreenshot = !string.IsNullOrWhiteSpace(screenshotPath);
         bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+        bool forcePortable = e.Args.Any(a => a.Equals("--portable", StringComparison.OrdinalIgnoreCase));
+        int waitPid = int.TryParse(GetArgValue(e.Args, "--wait-pid"), out int parsedPid) ? parsedPid : 0;
 
-        if (string.IsNullOrWhiteSpace(screenshotPath))
+        string currentExe = Environment.ProcessPath ?? string.Empty;
+        string currentVersion = AppUpdateManager.GetCurrentAppVersion();
+
+        if (!isScreenshot)
         {
-            _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
-            if (!createdNew)
+            RelocationOutcome relocation = AppDeploymentManager.EnsureCanonicalLocationIfNeeded(
+                currentExe,
+                currentVersion,
+                e.Args);
+
+            switch (relocation)
             {
-                SignalExistingInstance();
+                case RelocationOutcome.ExitCurrentProcess:
+                    Shutdown(0);
+                    return;
+
+                case RelocationOutcome.AlreadyRunningElevated:
+                    System.Windows.MessageBox.Show(
+                        UiText.AlreadyRunningElevatedNotice,
+                        UiText.AppTitle,
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    Shutdown(0);
+                    return;
+
+                case RelocationOutcome.RunningInstanceNeedsManualQuit:
+                    System.Windows.MessageBox.Show(
+                        UiText.UpgradeQuitOldNotice,
+                        UiText.AppTitle,
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    Shutdown(0);
+                    return;
+            }
+
+            SingleInstanceStatus instanceStatus = AppDeploymentManager.TryAcquireSingleInstance(out _singleInstanceMutex);
+            if (instanceStatus == SingleInstanceStatus.AlreadyRunning)
+            {
+                AppDeploymentManager.TrySignalActivate();
                 Shutdown(0);
                 return;
             }
-            StartActivateListener();
+            if (instanceStatus == SingleInstanceStatus.AlreadyRunningElevated)
+            {
+                System.Windows.MessageBox.Show(
+                    UiText.AlreadyRunningElevatedNotice,
+                    UiText.AppTitle,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                Shutdown(0);
+                return;
+            }
+
+            StartIpcListener();
+            AppDeploymentManager.CleanupStaleUpdateFilesAsync(currentExe, waitPid);
         }
 
-        BridgeSettings settings = BridgeSettingsStore.Load();
+        bool isPortable = AppDeploymentManager.IsPortableMode(currentExe, e.Args);
+        string settingsPath = BridgeSettingsStore.ResolveDefaultFilePath(AppContext.BaseDirectory, forcePortable);
+        BridgeSettings settings = isScreenshot ? new BridgeSettings() : BridgeSettingsStore.Load(settingsPath);
         _service = new BridgeControllerService();
-        _mainWindow = new MainWindow(_service, settings, RequestExitAsync);
+        _mainWindow = new MainWindow(
+            _service,
+            settings,
+            settingsPath,
+            isPortable,
+            RequestExitAsync,
+            RequestExitForUpdateAsync);
 
-        if (string.IsNullOrWhiteSpace(screenshotPath))
+        if (!isScreenshot)
         {
             SetupTrayIcon();
             _service.StateChanged += () => Dispatcher.BeginInvoke(UpdateTrayState);
+            _mainWindow.UpdateAvailabilityChanged += release => Dispatcher.BeginInvoke(() => UpdateTrayReleaseHint(release));
         }
 
         SessionEnding += (_, _) => HandleSessionEnding();
@@ -78,9 +137,9 @@ public partial class App : WpfApp
         _mainWindow.RefreshFromService();
         UpdateTrayState();
 
-        if (!string.IsNullOrWhiteSpace(screenshotPath))
+        if (isScreenshot)
         {
-            await CaptureScreenshotAndExitAsync(screenshotPath);
+            await CaptureScreenshotAndExitAsync(screenshotPath!);
             return;
         }
 
@@ -92,6 +151,11 @@ public partial class App : WpfApp
         if (settings.AutoConnectOnLaunch)
         {
             _ = _mainWindow.TriggerConnectAsync();
+        }
+
+        if (settings.CheckUpdatesOnLaunch)
+        {
+            _ = _mainWindow.CheckForUpdatesSilentlyAsync();
         }
     }
 
@@ -119,6 +183,20 @@ public partial class App : WpfApp
             });
         });
         menu.Items.Add(_trayConnectItem);
+
+        _trayUpdateItem = new Forms.ToolStripMenuItem(UiText.TrayCheckUpdate, null, (_, _) =>
+        {
+            Dispatcher.BeginInvoke(async () =>
+            {
+                ShowMainWindow();
+                if (_mainWindow is not null)
+                {
+                    await _mainWindow.TriggerUpdateActionAsync();
+                }
+            });
+        });
+        menu.Items.Add(_trayUpdateItem);
+
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(UiText.TrayQuit, null, (_, _) => _ = Dispatcher.InvokeAsync(RequestExitAsync));
 
@@ -157,6 +235,14 @@ public partial class App : WpfApp
         }
     }
 
+    private void UpdateTrayReleaseHint(AppReleaseInfo? release)
+    {
+        if (_trayUpdateItem is null) return;
+        _trayUpdateItem.Text = release is not null
+            ? UiText.TrayUpdateAvailable(release.Version)
+            : UiText.TrayCheckUpdate;
+    }
+
     private void ShowMainWindow()
     {
         if (_mainWindow is null) return;
@@ -188,11 +274,23 @@ public partial class App : WpfApp
         _mainWindow.Show();
         await Task.Delay(250);
 
-        double dpiScale = VisualTreeHelper.GetDpi(_mainWindow).PixelsPerDip;
-        int width = Math.Max(1, (int)Math.Round(_mainWindow.ActualWidth * dpiScale));
-        int height = Math.Max(1, (int)Math.Round(_mainWindow.ActualHeight * dpiScale));
+        FrameworkElement target = _mainWindow.Content as FrameworkElement ?? _mainWindow;
+        Thickness pad = target.Margin;
+        double logicalW = target.ActualWidth + pad.Left + pad.Right;
+        double logicalH = target.ActualHeight + pad.Top + pad.Bottom;
+        double dpiScale = VisualTreeHelper.GetDpi(target).PixelsPerDip;
+        int width = Math.Max(1, (int)Math.Round(logicalW * dpiScale));
+        int height = Math.Max(1, (int)Math.Round(logicalH * dpiScale));
         var rtb = new RenderTargetBitmap(width, height, 96.0 * dpiScale, 96.0 * dpiScale, PixelFormats.Pbgra32);
-        rtb.Render(_mainWindow);
+
+        // Fill window background + StackPanel outer margin so the exported PNG has clean framing.
+        var dv = new DrawingVisual();
+        using (DrawingContext dc = dv.RenderOpen())
+        {
+            dc.DrawRectangle(_mainWindow.Background, null, new Rect(0, 0, logicalW, logicalH));
+            dc.DrawRectangle(new VisualBrush(target), null, new Rect(pad.Left, pad.Top, target.ActualWidth, target.ActualHeight));
+        }
+        rtb.Render(dv);
 
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(rtb));
@@ -210,7 +308,7 @@ public partial class App : WpfApp
     {
         if (Interlocked.Exchange(ref _exiting, 1) != 0) return;
 
-        _activateListenerCts?.Cancel();
+        _ipcListenerCts?.Cancel();
 
         if (_trayIcon is not null)
         {
@@ -239,11 +337,15 @@ public partial class App : WpfApp
         DisposeNativeResources();
     }
 
-    private async Task RequestExitAsync()
+    private Task RequestExitAsync() => RequestExitCoreAsync(afterReleaseAction: null);
+
+    private Task RequestExitForUpdateAsync(Action afterReleaseAction) => RequestExitCoreAsync(afterReleaseAction);
+
+    private async Task RequestExitCoreAsync(Action? afterReleaseAction)
     {
         if (Interlocked.Exchange(ref _exiting, 1) != 0) return;
 
-        _activateListenerCts?.Cancel();
+        _ipcListenerCts?.Cancel();
 
         await Dispatcher.InvokeAsync(() =>
         {
@@ -266,9 +368,31 @@ public partial class App : WpfApp
             await _service.DisposeAsync();
         }
 
+        // Release single-instance mutex BEFORE launching the updated process so it acquires ownership cleanly.
         DisposeNativeResources();
 
-        await Dispatcher.InvokeAsync(() => Shutdown(0));
+        int exitCode = 0;
+        if (afterReleaseAction is not null)
+        {
+            try
+            {
+                afterReleaseAction();
+            }
+            catch (Exception ex)
+            {
+                exitCode = 1;
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    System.Windows.MessageBox.Show(
+                        ex.Message,
+                        UiText.AppTitle,
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
+                });
+            }
+        }
+
+        await Dispatcher.InvokeAsync(() => Shutdown(exitCode));
     }
 
     private void DisposeNativeResources()
@@ -276,19 +400,26 @@ public partial class App : WpfApp
         _idleIcon?.Dispose();
         _connectedIcon?.Dispose();
         _activateEvent?.Dispose();
-        _activateListenerCts?.Dispose();
-        _singleInstanceMutex?.Dispose();
+        _shutdownEvent?.Dispose();
+        _ipcListenerCts?.Dispose();
+        if (_singleInstanceMutex is not null)
+        {
+            try { _singleInstanceMutex.ReleaseMutex(); } catch { /* ignored */ }
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+        }
     }
 
-    private void StartActivateListener()
+    private void StartIpcListener()
     {
-        _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
-        _activateListenerCts = new CancellationTokenSource();
-        CancellationToken ct = _activateListenerCts.Token;
+        _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, AppDeploymentManager.ActivateEventName);
+        _shutdownEvent = new EventWaitHandle(false, EventResetMode.AutoReset, AppDeploymentManager.ShutdownEventName);
+        _ipcListenerCts = new CancellationTokenSource();
+        CancellationToken ct = _ipcListenerCts.Token;
 
         _ = Task.Run(() =>
         {
-            WaitHandle[] handles = [_activateEvent, ct.WaitHandle];
+            WaitHandle[] handles = [_activateEvent, _shutdownEvent, ct.WaitHandle];
             while (!ct.IsCancellationRequested)
             {
                 int idx = WaitHandle.WaitAny(handles);
@@ -296,22 +427,17 @@ public partial class App : WpfApp
                 {
                     Dispatcher.BeginInvoke(ShowMainWindow);
                 }
+                else if (idx == 1)
+                {
+                    _ = Dispatcher.InvokeAsync(RequestExitAsync);
+                    break;
+                }
                 else
                 {
                     break;
                 }
             }
         }, CancellationToken.None);
-    }
-
-    private static void SignalExistingInstance()
-    {
-        try
-        {
-            using EventWaitHandle ev = EventWaitHandle.OpenExisting(ActivateEventName);
-            ev.Set();
-        }
-        catch { /* ignored */ }
     }
 
     private static string? GetArgValue(string[] args, string flag)

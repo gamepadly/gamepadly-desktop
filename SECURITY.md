@@ -15,11 +15,14 @@ Security and hardware-safety controls enforced across the codebase:
 3. **Physical USB Chain Isolation (`Pro2UsbTransport.cs`)**:
    - Verifies the full PnP ancestor chain via `cfgmgr32` and strictly excludes `USBIP` / `ROOT\USB` / `BTHENUM` nodes so virtualized controllers can never form feedback loops.
 4. **Verified One-Click Driver Installation (`UsbipDriverInstaller.cs`)**:
-   - The only outbound network request Gamepadly Desktop ever makes is when the user explicitly clicks **Install Driver** while `usbip-win2` is missing.
+   - Triggered only when the user explicitly clicks **Install Driver** while `usbip-win2` is missing.
    - Enforces HTTPS-only downloads with manual redirect validation (`MaxRedirects = 5`) restricted strictly to `github.com` and `*.githubusercontent.com`, enforces a 100 MB safety cap, performs constant-time **SHA-256 verification** against the pinned official `usbip-win2` release digest before launching elevated installation, and removes the temporary installer immediately after completion.
+5. **Verified Application Updates (`AppUpdateManager.cs`, `AppDeploymentManager.cs`)**:
+   - Optional update checks query only `https://github.com/gamepadly/gamepadly-desktop/releases/latest` (with fallback to `https://api.github.com/repos/gamepadly/gamepadly-desktop/releases/latest`), and can be disabled via `"CheckUpdatesOnLaunch": false` in `settings.json`.
+   - Before replacing or executing any downloaded update, Gamepadly Desktop enforces HTTPS host allowlists (`github.com`, `*.githubusercontent.com`), downloads `SHA256SUMS.txt`, validates the PE (`MZ`) header, and verifies the binary digest using constant-time SHA-256 comparison (`CryptographicOperations.FixedTimeEquals`), deleting any file that fails validation.
    - Contains zero telemetry, crash reporting, ads, or analytics endpoints.
-5. **Zero External Binaries in Source Control**:
-   - Source control contains pure source code and first-party vector icon assets only; release builds fetch and SHA-256 verify `usbip-win2` cleanly during packaging.
+6. **Zero External Binaries in Source Control**:
+   - Source control contains pure source code and first-party visual assets only; release builds fetch and SHA-256 verify `usbip-win2` cleanly during packaging.
 
 ## Reporting a Vulnerability
 

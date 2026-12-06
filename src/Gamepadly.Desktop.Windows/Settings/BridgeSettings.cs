@@ -22,6 +22,7 @@ public sealed record BridgeSettings
     public int UsbipTcpPort { get; init; } = 3240;
     public bool AutoConnectOnLaunch { get; init; } = false;
     public bool StartWithWindows { get; init; } = false;
+    public bool CheckUpdatesOnLaunch { get; init; } = true;
 
     public BridgeSettings Sanitize() => this with
     {
@@ -47,13 +48,13 @@ public static class BridgeSettingsStore
     /// Uses a portable side-by-side settings.json when a 'portable' marker or 'settings.json'
     /// exists next to the executable; otherwise stores settings in %LOCALAPPDATA%\GamepadlyDesktop.
     /// </summary>
-    public static string ResolveDefaultFilePath(string? appBaseDirectory)
+    public static string ResolveDefaultFilePath(string? appBaseDirectory, bool forcePortable = false)
     {
         if (!string.IsNullOrWhiteSpace(appBaseDirectory))
         {
             string portableSettings = Path.Combine(appBaseDirectory, "settings.json");
             string portableMarker = Path.Combine(appBaseDirectory, "portable");
-            if (File.Exists(portableSettings) || File.Exists(portableMarker))
+            if (forcePortable || File.Exists(portableSettings) || File.Exists(portableMarker))
             {
                 return portableSettings;
             }
