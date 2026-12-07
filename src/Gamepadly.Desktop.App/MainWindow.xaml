@@ -13,36 +13,53 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
     <StackPanel Margin="18,14,18,18">
-        <!-- Official Brand Header (v5.1 14x10 pixel mark + orthogonal Brand Blue pulses) -->
-        <Grid Margin="2,0,2,12">
+        <!-- Official Brand Header (v5.1 Lockup + "/ Desktop" sub-product identity, cap-height centered) -->
+        <Grid Margin="2,-1,2,8">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <Viewbox Width="28" Height="24" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0">
-                <Canvas Width="324" Height="280">
-                    <Path Data="F0 M128 81V98H162V81H213V98H230V115H247V149H264V234H247V251H196V217H179V200H111V217H94V251H43V234H26V149H43V115H60V98H77V81Z M111 132H94V149H77V166H94V183H111V166H128V149H111Z M213 166V149H196V132H179V149H162V166H179V183H196V166Z M196 149V166H179V149Z"
-                          Fill="{StaticResource InkPrimary}" />
-                    <Path Data="F0 M247 64H264V81H247Z M264 64V47H281V64Z M213 30H230V64H213Z M264 98H298V115H264Z"
-                          Fill="{StaticResource BrandBlue}" />
-                </Canvas>
-            </Viewbox>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Viewbox Height="30" Stretch="Uniform" VerticalAlignment="Center">
+                    <!-- Tight width (1130) + vertical bounds symmetric around wordmark cap-height center (y=182 -> 146/292 = 50%) -->
+                    <Canvas Width="1130" Height="292">
+                        <Canvas Canvas.Left="-35" Canvas.Top="-36">
+                            <!-- Official 14x10 pixel controller body + orthogonal Brand Blue pulses (gamepadly-lockup-light.svg) -->
+                            <Path Data="F0 M143 90V108H179V90H233V108H251V126H269V162H287V252H269V270H215V234H197V216H125V234H107V270H53V252H35V162H53V126H71V108H89V90Z M125 144H107V162H89V180H107V198H125V180H143V162H125Z M233 180V162H215V144H197V162H179V180H197V198H215V180Z M215 162V180H197V162Z"
+                                  Fill="{StaticResource InkPrimary}" />
+                            <Path Data="F0 M269 72H287V90H269Z M287 72V54H305V72Z M233 36H251V72H233Z M287 108H323V126H287Z"
+                                  Fill="{StaticResource BrandBlue}" />
+                            <!-- Official custom Gamepadly pixel wordmark (bottom-aligned 0.00u with controller grips) -->
+                            <Path Data="F0 M373 146V218H421V202H393V182H445V226H433V238H361V226H349V138H361V126H445V146Z M513 178H469V158H525V170H537V238H469V226H457V198H469V186H513Z M513 218V206H481V218Z M615 238H591V178H575V238H551V170H563V158H599V166H607V158H643V170H655V238H631V178H615Z M741 198V206H693V218H749V238H681V226H669V170H681V158H737V170H749V198Z M725 178H693V186H725Z M819 178H787V218H819Z M843 226H831V238H787V270H763V170H775V158H831V170H843Z M911 178H867V158H923V170H935V238H867V226H855V198H867V186H911Z M911 218V206H879V218Z M1029 126V238H961V226H949V170H961V158H1005V126Z M1005 178H973V218H1005Z M1069 126V238H1045V126Z M1097 270V250H1141V238H1097V226H1085V158H1109V218H1141V158H1165V258H1153V270Z"
+                                  Fill="{StaticResource InkPrimary}" />
+                        </Canvas>
+                    </Canvas>
+                </Viewbox>
 
-            <TextBlock Grid.Column="1"
-                       Text="Gamepadly Desktop"
-                       FontSize="15"
-                       FontWeight="SemiBold"
-                       Foreground="{StaticResource InkPrimary}"
-                       VerticalAlignment="Center" />
+                <TextBlock Text="/"
+                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                           FontSize="14.5"
+                           FontWeight="Light"
+                           Foreground="#C7C7CC"
+                           VerticalAlignment="Center"
+                           Margin="8,-1,6,0" />
 
-            <Border Grid.Column="2"
+                <TextBlock Text="Desktop"
+                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                           FontSize="14.5"
+                           FontWeight="Medium"
+                           Foreground="{StaticResource InkSecondary}"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Border Grid.Column="1"
                     Background="{StaticResource CardBg}"
                     BorderBrush="{StaticResource BorderHairline}"
                     BorderThickness="1"
                     CornerRadius="6"
                     Padding="7,2"
+                    Margin="0,2,0,0"
                     VerticalAlignment="Center">
                 <TextBlock x:Name="VersionBadgeText"
                            Text="v0.1.0"
