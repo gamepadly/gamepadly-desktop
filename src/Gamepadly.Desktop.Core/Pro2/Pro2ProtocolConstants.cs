@@ -40,6 +40,8 @@ public static class Pro2ProtocolConstants
 
     /// <summary>
     /// Safe USB-C vendor-interface (MI_01) bulk initialization sequence (session-only, zero Flash writes).
+    /// Enables unified 0x05 HID reports, 6-axis IMU (0x0C/0x04 mask 0x27), and HD Rumble 2 (0x0A/0x08 + 0x01/0x0C + 0x01/0x01),
+    /// and re-asserts feature enable after starting USB streaming so BLE-to-USB transitions always keep IMU &amp; rumble active.
     /// </summary>
     public static readonly (byte Command, byte Subcommand, byte[] Payload)[] SafeUsbInitCommands =
     [
@@ -48,8 +50,11 @@ public static class Pro2ProtocolConstants
         (0x11, 0x01, []),
         (0x0A, 0x08, Convert.FromHexString("01FFFFFFFFFFFFFFFF3500460000000000000000")),
         (0x0C, 0x04, [0x27, 0x00, 0x00, 0x00]),
+        (0x01, 0x0C, []),
+        (0x01, 0x01, []),
         (0x03, 0x0A, [0x05, 0x00, 0x00, 0x00]),
-        (0x03, 0x0D, Convert.FromHexString("0100FFFFFFFFFFFF"))
+        (0x03, 0x0D, Convert.FromHexString("0100FFFFFFFFFFFF")),
+        (0x0C, 0x04, [0x27, 0x00, 0x00, 0x00])
     ];
 
     /// <summary>
@@ -69,33 +74,75 @@ public static class Pro2ProtocolConstants
         (byte)(ledMask & 0x0F), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
     ];
 
+    /// <summary>
+    /// Checks whether a Nintendo BLE ManufacturerData payload (Company ID 0x0553) carries
+    /// the Switch 2 Pro Controller USB VID/PID signature (057E:2069 little-endian).
+    /// </summary>
+    public static bool HasSwitch2ProManufacturerSignature(ReadOnlySpan<byte> payload)
+    {
+        if (payload.Length >= 7 &&
+            payload[3] == 0x7E && payload[4] == 0x05 &&
+            payload[5] == 0x69 && payload[6] == 0x20)
+        {
+            return true;
+        }
+
+        for (int i = 0; i <= payload.Length - 4; i++)
+        {
+            if (payload[i] == 0x7E && payload[i + 1] == 0x05 &&
+                payload[i + 2] == 0x69 && payload[i + 3] == 0x20)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static bool NameLooksLikeSwitch2Pro(string? localName)
     {
         if (string.IsNullOrWhiteSpace(localName)) return false;
-        string normalized = localName.Replace('_', ' ').Replace('-', ' ');
+        string trimmed = localName.Trim();
+        // Exclude common IoT / smart-home wall switches (e.g. lumi.switch.acn016)
+        if (trimmed.StartsWith("lumi.", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("aqara", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string normalized = trimmed.Replace('_', ' ').Replace('-', ' ');
         return normalized.Contains("pro controller", StringComparison.OrdinalIgnoreCase) ||
-               normalized.Contains("switch", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Contains("switch 2", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Contains("switch2", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Contains("switch pro", StringComparison.OrdinalIgnoreCase) ||
                normalized.Contains("nintendo", StringComparison.OrdinalIgnoreCase) ||
                normalized.Contains("pro2", StringComparison.OrdinalIgnoreCase) ||
                normalized.Contains("pro 2", StringComparison.OrdinalIgnoreCase) ||
                normalized.Contains("ns2pro", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static int ScoreAdvertisement(string? localName, bool hasNintendoCompanyId, IEnumerable<Guid> serviceUuids)
+    public static int ScoreAdvertisement(
+        string? localName,
+        bool hasNintendoCompanyId,
+        IEnumerable<Guid> serviceUuids,
+        bool hasSwitch2ProSignature = false)
     {
         bool hasFd2 = serviceUuids.Contains(NotifyFd2Uuid);
         bool nameMatch = NameLooksLikeSwitch2Pro(localName);
-        if (!hasNintendoCompanyId && !nameMatch && !hasFd2)
+        if (!hasSwitch2ProSignature && !hasNintendoCompanyId && !nameMatch && !hasFd2)
         {
             return 0;
         }
 
         int score = 0;
+        if (hasSwitch2ProSignature) score += 100;
         if (hasFd2) score += 80;
-        if (hasNintendoCompanyId) score += 30;
-        if (nameMatch) score += 40;
-        if (!string.IsNullOrEmpty(localName) && localName.Contains("Pro", StringComparison.OrdinalIgnoreCase)) score += 10;
-        if (!string.IsNullOrEmpty(localName) && localName.Contains("Controller", StringComparison.OrdinalIgnoreCase)) score += 10;
+        if (hasNintendoCompanyId) score += 40;
+        if (nameMatch) score += 25;
+        if (nameMatch && !string.IsNullOrEmpty(localName) &&
+            localName.Contains("Pro", StringComparison.OrdinalIgnoreCase)) score += 10;
+        if (nameMatch && !string.IsNullOrEmpty(localName) &&
+            localName.Contains("Controller", StringComparison.OrdinalIgnoreCase)) score += 10;
         return score;
     }
 }

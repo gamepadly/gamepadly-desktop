@@ -45,6 +45,8 @@ public sealed class Pro2BleTransport : IPro2Transport
     private TaskCompletionSource<byte[]>? _pendingAck;
     private CancellationTokenSource? _rumbleLoopCts;
     private Task? _rumbleLoopTask;
+    private CancellationTokenSource? _watchdogCts;
+    private Task? _watchdogTask;
     private readonly SemaphoreSlim _rumbleSignal = new(0, 1);
     private readonly SemaphoreSlim _cmdWriteGate = new(1, 1);
 
@@ -55,6 +57,7 @@ public sealed class Pro2BleTransport : IPro2Transport
 
     private long _rateWindowStartTicks;
     private long _rateWindowCount;
+    private long _lastFd2Ticks;
     private double _inputRateHz;
     private bool _isConnected;
     private bool _disposed;
@@ -85,33 +88,65 @@ public sealed class Pro2BleTransport : IPro2Transport
     public static async Task<IReadOnlyList<BleScanCandidate>> ScanAsync(
         TimeSpan duration,
         Action<string>? log = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool stopEarlyOnExactMatch = false)
     {
         log ??= _ => { };
         var found = new Dictionary<ulong, BleScanCandidate>();
         var gate = new object();
+        using var earlyCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        int earlyTriggered = 0;
 
         var watcher = new BluetoothLEAdvertisementWatcher
         {
-            ScanningMode = BluetoothLEScanningMode.Active
+            ScanningMode = BluetoothLEScanningMode.Active,
+            AllowExtendedAdvertisements = true
         };
 
         watcher.Received += (_, args) =>
         {
-            string name = args.Advertisement.LocalName ?? "";
-            bool hasNintendo = args.Advertisement.ManufacturerData
-                .Any(m => m.CompanyId == Pro2ProtocolConstants.NintendoBleCompanyId);
-            int score = Pro2ProtocolConstants.ScoreAdvertisement(name, hasNintendo, args.Advertisement.ServiceUuids);
+            string rawName = args.Advertisement.LocalName ?? "";
+            bool hasNintendo = false;
+            bool hasPro2Sig = false;
+            foreach (BluetoothLEManufacturerData m in args.Advertisement.ManufacturerData)
+            {
+                if (m.CompanyId != Pro2ProtocolConstants.NintendoBleCompanyId) continue;
+                hasNintendo = true;
+                try
+                {
+                    byte[] payload = ReadIBuffer(m.Data);
+                    if (Pro2ProtocolConstants.HasSwitch2ProManufacturerSignature(payload))
+                    {
+                        hasPro2Sig = true;
+                    }
+                }
+                catch { /* ignore malformed mfg buffer */ }
+            }
+
+            int score = Pro2ProtocolConstants.ScoreAdvertisement(
+                rawName,
+                hasNintendo,
+                args.Advertisement.ServiceUuids,
+                hasPro2Sig);
             if (score <= 0) return;
+
+            string displayName = !string.IsNullOrWhiteSpace(rawName)
+                ? rawName
+                : hasPro2Sig
+                    ? "Switch 2 Pro"
+                    : hasNintendo
+                        ? "Nintendo BLE Controller"
+                        : "(unnamed)";
 
             var candidate = new BleScanCandidate(
                 args.BluetoothAddress,
                 FormatBluetoothAddress(args.BluetoothAddress),
-                string.IsNullOrWhiteSpace(name) ? "(unnamed)" : name,
+                displayName,
                 args.RawSignalStrengthInDBm,
                 hasNintendo,
                 score);
 
+            bool shouldStopEarly = false;
             lock (gate)
             {
                 if (!found.TryGetValue(args.BluetoothAddress, out var prev) ||
@@ -119,18 +154,28 @@ public sealed class Pro2BleTransport : IPro2Transport
                     (candidate.Score == prev.Score && candidate.Rssi > prev.Rssi))
                 {
                     found[args.BluetoothAddress] = candidate;
-                    if (prev is null)
+                    if (prev is null || candidate.Score > prev.Score)
                     {
                         log($"[BLE] Found candidate {candidate.FormattedAddress} name=\"{candidate.Name}\" rssi={candidate.Rssi} score={candidate.Score}");
                     }
                 }
+
+                if (stopEarlyOnExactMatch && candidate.Score >= 100 && Interlocked.Exchange(ref earlyTriggered, 1) == 0)
+                {
+                    shouldStopEarly = true;
+                }
+            }
+
+            if (shouldStopEarly)
+            {
+                earlyCts.CancelAfter(TimeSpan.FromMilliseconds(400));
             }
         };
 
         watcher.Start();
         try
         {
-            await Task.Delay(duration, ct).ConfigureAwait(false);
+            await Task.Delay(duration, earlyCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
         finally
@@ -144,6 +189,43 @@ public sealed class Pro2BleTransport : IPro2Transport
                 .OrderByDescending(c => c.Score)
                 .ThenByDescending(c => c.Rssi)
                 .ToArray();
+        }
+    }
+
+    private static async Task<bool> WaitForAdvertisementAsync(ulong targetAddress, TimeSpan timeout, CancellationToken ct)
+    {
+        var seenTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var watcher = new BluetoothLEAdvertisementWatcher
+        {
+            ScanningMode = BluetoothLEScanningMode.Active,
+            AllowExtendedAdvertisements = true
+        };
+
+        watcher.Received += (_, args) =>
+        {
+            if (args.BluetoothAddress == targetAddress)
+            {
+                seenTcs.TrySetResult(true);
+            }
+        };
+
+        watcher.Start();
+        try
+        {
+            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            Task delayTask = Task.Delay(timeout, delayCts.Token);
+            Task done = await Task.WhenAny(seenTcs.Task, delayTask).ConfigureAwait(false);
+            if (done == seenTcs.Task)
+            {
+                delayCts.Cancel();
+                return true;
+            }
+            ct.ThrowIfCancellationRequested();
+            return false;
+        }
+        finally
+        {
+            watcher.Stop();
         }
     }
 
@@ -166,59 +248,90 @@ public sealed class Pro2BleTransport : IPro2Transport
     public async Task ConnectAsync(ulong? targetAddress, TimeSpan scanTimeout, CancellationToken ct)
     {
         ulong address;
+        string? scannedName = null;
         if (targetAddress.HasValue)
         {
             address = targetAddress.Value;
-            _log($"[BLE] Connecting directly to {FormatBluetoothAddress(address)}...");
+            _log($"[BLE] Waiting for remembered Switch 2 Pro {FormatBluetoothAddress(address)}...");
+            // Refresh Windows' unpaired BLE cache by briefly waiting for an advertisement from this MAC.
+            bool heard = await WaitForAdvertisementAsync(address, TimeSpan.FromSeconds(Math.Min(6.0, Math.Max(2.0, scanTimeout.TotalSeconds))), ct)
+                .ConfigureAwait(false);
+            _log(heard
+                ? $"[BLE] Heard advertisement from {FormatBluetoothAddress(address)}; opening GATT..."
+                : $"[BLE] No advertisement heard yet for {FormatBluetoothAddress(address)}; attempting direct GATT connect...");
         }
         else
         {
             _log($"[BLE] Scanning for Switch 2 Pro ({scanTimeout.TotalSeconds:F0}s)... Press the sync button or wake the controller.");
-            IReadOnlyList<BleScanCandidate> candidates = await ScanAsync(scanTimeout, _log, ct).ConfigureAwait(false);
+            IReadOnlyList<BleScanCandidate> candidates = await ScanAsync(
+                scanTimeout,
+                _log,
+                ct,
+                stopEarlyOnExactMatch: true).ConfigureAwait(false);
             if (candidates.Count == 0)
             {
                 throw new TimeoutException("No Switch 2 Pro BLE advertisement detected. Hold the top sync button (or press a face button) and retry.");
             }
             address = candidates[0].Address;
+            scannedName = candidates[0].Name;
             _log($"[BLE] Selected {candidates[0].FormattedAddress} (name=\"{candidates[0].Name}\", rssi={candidates[0].Rssi}, score={candidates[0].Score})");
         }
 
-        _device = await BluetoothLEDevice.FromBluetoothAddressAsync(address).AsTask(ct).ConfigureAwait(false)
-            ?? throw new IOException($"Failed to open BLE device {FormatBluetoothAddress(address)}.");
-
-        ConnectedAddress = FormatBluetoothAddress(address);
-        ConnectedName = string.IsNullOrWhiteSpace(_device.Name) ? "Switch 2 Pro" : _device.Name;
-        DeviceDescription = $"{ConnectedName} ({ConnectedAddress})";
-        _device.ConnectionStatusChanged += OnDeviceConnectionStatusChanged;
+        using var openCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        openCts.CancelAfter(TimeSpan.FromSeconds(Math.Max(8.0, scanTimeout.TotalSeconds)));
 
         try
         {
-            _gattSession = await GattSession.FromDeviceIdAsync(_device.BluetoothDeviceId).AsTask(ct).ConfigureAwait(false);
-            if (_gattSession is not null)
-            {
-                _gattSession.MaintainConnection = true;
-            }
-        }
-        catch (Exception ex)
-        {
-            _log($"[BLE] GattSession.MaintainConnection warning: {ex.Message}");
-        }
+            _device = await BluetoothLEDevice.FromBluetoothAddressAsync(address).AsTask(openCts.Token).ConfigureAwait(false)
+                ?? throw new IOException($"Failed to open BLE device {FormatBluetoothAddress(address)}.");
 
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
-        {
+            ConnectedAddress = FormatBluetoothAddress(address);
+            string rawDevName = (_device.Name ?? "").Trim();
+            bool isGenericBtName = string.IsNullOrWhiteSpace(rawDevName) ||
+                                   rawDevName.Equals("DeviceName", StringComparison.OrdinalIgnoreCase) ||
+                                   rawDevName.StartsWith("Bluetooth ", StringComparison.OrdinalIgnoreCase);
+            ConnectedName = !isGenericBtName
+                ? rawDevName
+                : !string.IsNullOrWhiteSpace(scannedName) && scannedName != "(unnamed)"
+                    ? scannedName
+                    : "Switch 2 Pro";
+            DeviceDescription = $"{ConnectedName} ({ConnectedAddress})";
+            _device.ConnectionStatusChanged += OnDeviceConnectionStatusChanged;
+
             try
             {
-                _connParamsRequest = _device.RequestPreferredConnectionParameters(
-                    BluetoothLEPreferredConnectionParameters.ThroughputOptimized);
-                _log($"[BLE] Requested ThroughputOptimized connection parameters: {_connParamsRequest.Status}");
+                _gattSession = await GattSession.FromDeviceIdAsync(_device.BluetoothDeviceId).AsTask(openCts.Token).ConfigureAwait(false);
+                if (_gattSession is not null)
+                {
+                    _gattSession.MaintainConnection = true;
+                }
             }
             catch (Exception ex)
             {
-                _log($"[BLE] Connection parameter request skipped: {ex.Message}");
+                _log($"[BLE] GattSession.MaintainConnection warning: {ex.Message}");
             }
-        }
 
-        await DiscoverCharacteristicsAsync(ct).ConfigureAwait(false);
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
+            {
+                try
+                {
+                    _connParamsRequest = _device.RequestPreferredConnectionParameters(
+                        BluetoothLEPreferredConnectionParameters.ThroughputOptimized);
+                    _log($"[BLE] Requested ThroughputOptimized connection parameters: {_connParamsRequest.Status}");
+                }
+                catch (Exception ex)
+                {
+                    _log($"[BLE] Connection parameter request skipped: {ex.Message}");
+                }
+            }
+
+            await DiscoverCharacteristicsAsync(openCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"Timed out connecting to Switch 2 Pro BLE device {FormatBluetoothAddress(address)}. Hold the top sync button (or wake the controller) and retry.");
+        }
 
         if (_cmdChar is null || _ackChar is null || _fd2Char is null)
         {
@@ -249,7 +362,9 @@ public sealed class Pro2BleTransport : IPro2Transport
         await WriteCccdWithRetryAsync(_fd2Char, GattClientCharacteristicConfigurationDescriptorValue.Notify, "fd2", ct)
             .ConfigureAwait(false);
 
-        _rateWindowStartTicks = Stopwatch.GetTimestamp();
+        long connectedNow = Stopwatch.GetTimestamp();
+        _rateWindowStartTicks = connectedNow;
+        Volatile.Write(ref _lastFd2Ticks, connectedNow);
         Volatile.Write(ref _isConnected, true);
 
         if (_rumbleChar is not null)
@@ -257,6 +372,9 @@ public sealed class Pro2BleTransport : IPro2Transport
             _rumbleLoopCts = new CancellationTokenSource();
             _rumbleLoopTask = Task.Run(() => RunRumbleWriterLoopAsync(_rumbleLoopCts.Token));
         }
+
+        _watchdogCts = new CancellationTokenSource();
+        _watchdogTask = Task.Run(() => RunUsbHandoffWatchdogAsync(_watchdogCts.Token));
 
         _log($"[BLE] Connected and streaming FD2 from {FormatBluetoothAddress(address)} (rumble={_rumbleChar is not null})");
     }
@@ -455,6 +573,7 @@ public sealed class Pro2BleTransport : IPro2Transport
             return;
         }
 
+        Volatile.Write(ref _lastFd2Ticks, now);
         UpdateRateCounter(now);
         StateReceived?.Invoke(state);
     }
@@ -472,6 +591,33 @@ public sealed class Pro2BleTransport : IPro2Transport
                 Volatile.Write(ref _inputRateHz, delta / elapsed);
             }
         }
+    }
+
+    private async Task RunUsbHandoffWatchdogAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested && Volatile.Read(ref _isConnected))
+            {
+                await Task.Delay(1000, ct).ConfigureAwait(false);
+                if (!Volatile.Read(ref _isConnected)) break;
+
+                long last = Volatile.Read(ref _lastFd2Ticks);
+                double silentSec = Stopwatch.GetElapsedTime(last).TotalSeconds;
+                if (silentSec >= 2.5 && Pro2UsbTransport.EnumerateDevices().Count > 0)
+                {
+                    if (Volatile.Read(ref _isConnected))
+                    {
+                        Volatile.Write(ref _isConnected, false);
+                        _log("[BLE] BLE FD2 stream paused while USB-C Switch 2 Pro is connected; releasing BLE link.");
+                        Disconnected?.Invoke("Controller switched to USB-C");
+                    }
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch { /* non-fatal watchdog error */ }
     }
 
     private void OnDeviceConnectionStatusChanged(BluetoothLEDevice sender, object args)
@@ -626,6 +772,16 @@ public sealed class Pro2BleTransport : IPro2Transport
         if (_disposed) return;
         _disposed = true;
         Volatile.Write(ref _isConnected, false);
+
+        if (_watchdogCts is not null)
+        {
+            _watchdogCts.Cancel();
+            if (_watchdogTask is not null)
+            {
+                try { await _watchdogTask.ConfigureAwait(false); } catch { /* ignored */ }
+            }
+            _watchdogCts.Dispose();
+        }
 
         if (_rumbleLoopCts is not null)
         {

@@ -17,7 +17,7 @@ namespace Gamepadly.Desktop.App;
 
 public partial class MainWindow : Window
 {
-    private sealed record BleComboItem(string? Address, string Label)
+    private sealed record BleComboItem(string? Address, string? DeviceName, string Label)
     {
         public override string ToString() => Label;
     }
@@ -180,15 +180,14 @@ public partial class MainWindow : Window
 
     private void RebuildBleDeviceList(IReadOnlyList<BleScanCandidate>? candidates = null, string? selectedAddress = null)
     {
-        var items = new List<BleComboItem> { new(null, UiText.NoDeviceRemembered) };
+        var items = new List<BleComboItem> { new(null, null, UiText.NoDeviceRemembered) };
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         if (!string.IsNullOrWhiteSpace(_settings.LastBleAddress))
         {
-            string label = string.IsNullOrWhiteSpace(_settings.LastBleName)
-                ? _settings.LastBleAddress
-                : $"{_settings.LastBleName} ({_settings.LastBleAddress})";
-            items.Add(new BleComboItem(_settings.LastBleAddress, label));
+            string devName = string.IsNullOrWhiteSpace(_settings.LastBleName) ? "Switch 2 Pro" : _settings.LastBleName;
+            string label = $"{devName} ({_settings.LastBleAddress})";
+            items.Add(new BleComboItem(_settings.LastBleAddress, devName, label));
             seen.Add(_settings.LastBleAddress);
         }
 
@@ -198,7 +197,7 @@ public partial class MainWindow : Window
             {
                 if (seen.Add(c.FormattedAddress))
                 {
-                    items.Add(new BleComboItem(c.FormattedAddress, $"{c.Name} ({c.FormattedAddress}) · {c.Rssi} dBm"));
+                    items.Add(new BleComboItem(c.FormattedAddress, c.Name, $"{c.Name} ({c.FormattedAddress}) · {c.Rssi} dBm"));
                 }
             }
         }
@@ -563,7 +562,9 @@ public partial class MainWindow : Window
 
         try
         {
-            IReadOnlyList<BleScanCandidate> found = await _service.ScanBleAsync(TimeSpan.FromSeconds(6));
+            IReadOnlyList<BleScanCandidate> found = await _service.ScanBleAsync(
+                TimeSpan.FromSeconds(10),
+                stopEarlyOnExactMatch: true);
             if (found.Count == 0)
             {
                 ErrorBannerText.Text = UiText.ScanNotFound;
@@ -611,7 +612,11 @@ public partial class MainWindow : Window
         if (_initializing) return;
         if (BleDeviceCombo.SelectedItem is BleComboItem item)
         {
-            _settings = _settings with { LastBleAddress = item.Address };
+            _settings = _settings with
+            {
+                LastBleAddress = item.Address,
+                LastBleName = item.Address is null ? null : item.DeviceName
+            };
             SaveSettingsSafe();
         }
     }

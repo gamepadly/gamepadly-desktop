@@ -132,8 +132,11 @@ public sealed class BridgeControllerService : IAsyncDisposable
         Log("[CAL] Gyroscope zero-bias calibration reset; keep controller still for 2s.");
     }
 
-    public Task<IReadOnlyList<BleScanCandidate>> ScanBleAsync(TimeSpan duration, CancellationToken ct = default) =>
-        Pro2BleTransport.ScanAsync(duration, Log, ct);
+    public Task<IReadOnlyList<BleScanCandidate>> ScanBleAsync(
+        TimeSpan duration,
+        CancellationToken ct = default,
+        bool stopEarlyOnExactMatch = false) =>
+        Pro2BleTransport.ScanAsync(duration, Log, ct, stopEarlyOnExactMatch);
 
     public IReadOnlyList<PhysicalPro2UsbDevice> GetConnectedUsbDevices() =>
         Pro2UsbTransport.EnumerateDevices();

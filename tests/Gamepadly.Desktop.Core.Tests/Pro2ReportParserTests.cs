@@ -117,6 +117,26 @@ public sealed class Pro2ReportParserTests
         Assert.Equal(2048, ly);
     }
 
+    [Fact]
+    public void BleAdvertisementScoring_PrioritizesRealSwitch2ProAndRejectsSmartHomeSwitches()
+    {
+        // Real captured Switch 2 Pro BLE advertisement payload (Company ID 0x0553, empty LocalName)
+        byte[] realPro2Mfg = Convert.FromHexString("0100037E0569200001000000000000000F00000000000000");
+        Assert.True(Pro2ProtocolConstants.HasSwitch2ProManufacturerSignature(realPro2Mfg));
+
+        int pro2Score = Pro2ProtocolConstants.ScoreAdvertisement("", hasNintendoCompanyId: true, [], hasSwitch2ProSignature: true);
+        Assert.True(pro2Score >= 100);
+
+        // Smart-home wall switches containing "switch" must never match
+        Assert.False(Pro2ProtocolConstants.NameLooksLikeSwitch2Pro("lumi.switch.acn016"));
+        Assert.False(Pro2ProtocolConstants.NameLooksLikeSwitch2Pro("lumi.switch.acn018"));
+        Assert.Equal(0, Pro2ProtocolConstants.ScoreAdvertisement("lumi.switch.acn016", hasNintendoCompanyId: false, []));
+
+        // Explicit Nintendo / Switch 2 Pro names still match when present
+        Assert.True(Pro2ProtocolConstants.NameLooksLikeSwitch2Pro("Switch 2 Pro Controller"));
+        Assert.True(Pro2ProtocolConstants.NameLooksLikeSwitch2Pro("Pro Controller"));
+    }
+
     private static void Pack12(Span<byte> dest, ushort x, ushort y)
     {
         dest[0] = (byte)(x & 0xFF);

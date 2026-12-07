@@ -170,6 +170,8 @@ public sealed class Pro2UsbTransport : IPro2Transport
     private async Task ReadLoopAsync(CancellationToken ct)
     {
         byte[] buf = new byte[Math.Max(64, _inputReportLen)];
+        long lastModeRecoveryTicks = 0;
+        int modeRecoveryAttempts = 0;
         try
         {
             while (!ct.IsCancellationRequested && _hidReader is not null)
@@ -180,8 +182,32 @@ public sealed class Pro2UsbTransport : IPro2Transport
                 long now = Stopwatch.GetTimestamp();
                 if (_parser.TryParseUsbReport(buf.AsSpan(0, read), out ControllerState state, now))
                 {
+                    bool imuMissing = state.MotionTimestampUs == 0 &&
+                                      state.Imu.AccelX == 0 && state.Imu.AccelY == 0 && state.Imu.AccelZ == 0 &&
+                                      state.Imu.GyroX == 0 && state.Imu.GyroY == 0 && state.Imu.GyroZ == 0;
+                    if (!imuMissing)
+                    {
+                        modeRecoveryAttempts = 0;
+                    }
+                    else if (_vendorChannel is not null && modeRecoveryAttempts < 5 &&
+                             (lastModeRecoveryTicks == 0 || Stopwatch.GetElapsedTime(lastModeRecoveryTicks, now).TotalMilliseconds >= 500))
+                    {
+                        lastModeRecoveryTicks = now;
+                        modeRecoveryAttempts++;
+                        _log($"[USB] Report 0x05 arrived with IMU disabled (ts=0); re-running USB feature/rumble init (attempt {modeRecoveryAttempts})...");
+                        TryReinitializeVendorSession(ct);
+                    }
+
                     UpdateRateCounter(now);
                     StateReceived?.Invoke(state);
+                }
+                else if (buf[0] != 0x05 && _vendorChannel is not null && modeRecoveryAttempts < 5 &&
+                         (lastModeRecoveryTicks == 0 || Stopwatch.GetElapsedTime(lastModeRecoveryTicks, now).TotalMilliseconds >= 500))
+                {
+                    lastModeRecoveryTicks = now;
+                    modeRecoveryAttempts++;
+                    _log($"[USB] Received HID report 0x{buf[0]:X2} instead of 0x05; re-running USB init (attempt {modeRecoveryAttempts})...");
+                    TryReinitializeVendorSession(ct);
                 }
             }
         }
@@ -198,6 +224,24 @@ public sealed class Pro2UsbTransport : IPro2Transport
         {
             Volatile.Write(ref _isConnected, false);
             Disconnected?.Invoke("USB-C controller disconnected");
+        }
+    }
+
+    private void TryReinitializeVendorSession(CancellationToken ct)
+    {
+        WinUsbVendorChannel? ch = _vendorChannel;
+        if (ch is null) return;
+        try
+        {
+            foreach (var (cmd, sub, data) in Pro2ProtocolConstants.SafeUsbInitCommands)
+            {
+                if (ct.IsCancellationRequested) break;
+                ch.SendCommand(cmd, sub, data);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log($"[USB] Vendor re-init retry failed: {ex.Message}");
         }
     }
 
@@ -449,7 +493,7 @@ public sealed class Pro2UsbTransport : IPro2Transport
                         throw new Win32Exception(Marshal.GetLastWin32Error(), $"Pro2 USB command 0x{command:X2}/0x{subcommand:X2} ACK timeout.");
                     }
 
-                    if (len >= 8 && resp[0] == command && resp[1] == 0x01 && resp[3] == subcommand)
+                    if (len >= 8 && resp[0] == command && resp[1] is 0x01 or 0x04 && resp[3] == subcommand)
                     {
                         if (resp[5] is not (0xF8 or 0x78))
                         {
