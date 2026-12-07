@@ -103,9 +103,14 @@ public sealed class Pro2UsbTransport : IPro2Transport
                 string parent = ancestors.LastOrDefault(a => a.StartsWith("USB\\VID_057E", StringComparison.OrdinalIgnoreCase))
                     ?? entry.InstanceId;
                 byte[] nameBuf = new byte[256];
-                string product = Win32Native.HidD_GetProductString(h, nameBuf, nameBuf.Length)
-                    ? Encoding.Unicode.GetString(nameBuf).TrimEnd('\0')
-                    : "Switch 2 Pro Controller";
+                string rawProduct = Win32Native.HidD_GetProductString(h, nameBuf, nameBuf.Length)
+                    ? Encoding.Unicode.GetString(nameBuf).TrimEnd('\0').Trim()
+                    : string.Empty;
+                string product = string.IsNullOrWhiteSpace(rawProduct) ||
+                                 rawProduct.Equals("If_Hid", StringComparison.OrdinalIgnoreCase) ||
+                                 rawProduct.Equals("DeviceName", StringComparison.OrdinalIgnoreCase)
+                    ? "Switch 2 Pro"
+                    : rawProduct;
 
                 found.Add(new PhysicalPro2UsbDevice(
                     entry.Path,
@@ -126,7 +131,7 @@ public sealed class Pro2UsbTransport : IPro2Transport
 
     public Task ConnectAsync(PhysicalPro2UsbDevice device, CancellationToken ct)
     {
-        DeviceDescription = $"{device.ProductName} USB-C ({device.PhysicalParentId})";
+        DeviceDescription = $"{device.ProductName} (USB-C)";
         _inputReportLen = device.InputReportLength;
         _outputReportLen = device.OutputReportLength;
 
