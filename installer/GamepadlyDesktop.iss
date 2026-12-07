@@ -1,4 +1,4 @@
-; Gamepadly Desktop — Optional Offline Unified Windows x64 Installer (Inno Setup 6)
+﻿; Gamepadly Desktop — Optional Offline Unified Windows x64 Installer (Inno Setup 6)
 ; Bundles GamepadlyDesktop.exe and optionally invokes the official WHLK-signed
 ; BSD-2-Clause usbip-win2 installer only when usbip-win2 is not already installed.
 
@@ -41,13 +41,73 @@ RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+#ifdef HasChineseSimplified
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#endif
+#ifdef HasChineseTraditional
+Name: "chinesetraditional"; MessagesFile: "compiler:Languages\ChineseTraditional.isl"
+#endif
+#ifdef HasJapanese
+Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
+#endif
+#ifdef HasKorean
+Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
+#endif
+#ifdef HasSpanish
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+#endif
+#ifdef HasBrazilianPortuguese
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+#endif
+#ifdef HasGerman
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+#endif
+#ifdef HasFrench
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
+#endif
+#ifdef HasRussian
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+#endif
 
 [CustomMessages]
-english.AutostartTask=Launch minimized to system tray on sign-in
+AutostartTask=Launch minimized to system tray on sign-in
+InstallingUsbipDriver=Installing virtual USB controller driver (usbip-win2)...
+#ifdef HasChineseSimplified
 chinesesimplified.AutostartTask=登录 Windows 时最小化到系统托盘启动
-english.InstallingUsbipDriver=Installing virtual USB controller driver (usbip-win2)...
 chinesesimplified.InstallingUsbipDriver=正在安装虚拟 USB 手柄驱动 (usbip-win2)...
+#endif
+#ifdef HasChineseTraditional
+chinesetraditional.AutostartTask=登入 Windows 時最小化至系統匣啟動
+chinesetraditional.InstallingUsbipDriver=正在安裝虛擬 USB 控制器驅動程式 (usbip-win2)...
+#endif
+#ifdef HasJapanese
+japanese.AutostartTask=Windows サインイン時にシステムトレイへ最小化起動
+japanese.InstallingUsbipDriver=仮想 USB コントローラードライバー (usbip-win2) をインストールしています...
+#endif
+#ifdef HasKorean
+korean.AutostartTask=Windows 로그인 시 시스템 트레이로 최소화 시작
+korean.InstallingUsbipDriver=가상 USB 컨트롤러 드라이버(usbip-win2) 설치 중...
+#endif
+#ifdef HasSpanish
+spanish.AutostartTask=Iniciar minimizado en la bandeja del sistema al iniciar sesión
+spanish.InstallingUsbipDriver=Instalando el controlador USB virtual (usbip-win2)...
+#endif
+#ifdef HasBrazilianPortuguese
+brazilianportuguese.AutostartTask=Iniciar minimizado na bandeja do sistema no login
+brazilianportuguese.InstallingUsbipDriver=Instalando o driver USB virtual (usbip-win2)...
+#endif
+#ifdef HasGerman
+german.AutostartTask=Bei Anmeldung minimiert im Infobereich starten
+german.InstallingUsbipDriver=Virtueller USB-Controller-Treiber (usbip-win2) wird installiert...
+#endif
+#ifdef HasFrench
+french.AutostartTask=Démarrer réduit dans la zone de notification à la session
+french.InstallingUsbipDriver=Installation du pilote USB virtuel (usbip-win2)...
+#endif
+#ifdef HasRussian
+russian.AutostartTask=Запускать свёрнутым в трее при входе в Windows
+russian.InstallingUsbipDriver=Установка виртуального USB-драйвера (usbip-win2)...
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

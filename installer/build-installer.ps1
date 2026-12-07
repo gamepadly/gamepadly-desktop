@@ -69,12 +69,34 @@ if (-not $Iscc) {
     exit 0
 }
 
-& $Iscc `
-    "/DAppVersion=$Version" `
-    "/DPublishDir=$PublishDir" `
-    "/DOutputDir=$OutDir" `
-    "/DUsbipInstallerPath=$UsbipFile" `
-    (Join-Path $PSScriptRoot "GamepadlyDesktop.iss")
+$IsccDir = Split-Path -Parent $Iscc
+$IsccLangDir = Join-Path $IsccDir "Languages"
+$OptionalLangs = @{
+    "HasChineseSimplified"  = "ChineseSimplified.isl"
+    "HasChineseTraditional" = "ChineseTraditional.isl"
+    "HasJapanese"           = "Japanese.isl"
+    "HasKorean"             = "Korean.isl"
+    "HasSpanish"            = "Spanish.isl"
+    "HasBrazilianPortuguese" = "BrazilianPortuguese.isl"
+    "HasGerman"             = "German.isl"
+    "HasFrench"             = "French.isl"
+    "HasRussian"            = "Russian.isl"
+}
+
+$IsccArgs = @(
+    "/DAppVersion=$Version",
+    "/DPublishDir=$PublishDir",
+    "/DOutputDir=$OutDir",
+    "/DUsbipInstallerPath=$UsbipFile"
+)
+foreach ($entry in $OptionalLangs.GetEnumerator()) {
+    if (Test-Path (Join-Path $IsccLangDir $entry.Value)) {
+        $IsccArgs += "/D$($entry.Key)=1"
+    }
+}
+$IsccArgs += (Join-Path $PSScriptRoot "GamepadlyDesktop.iss")
+
+& $Iscc @IsccArgs
 
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
 Write-Host "Done! Artifacts written to $OutDir" -ForegroundColor Green
