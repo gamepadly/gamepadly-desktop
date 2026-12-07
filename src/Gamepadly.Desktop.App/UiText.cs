@@ -1,111 +1,993 @@
 using System.Globalization;
+using Gamepadly.Desktop.Windows.Settings;
 
 namespace Gamepadly.Desktop.App;
 
+internal enum AppLanguage
+{
+    En,
+    ZhCn,
+    ZhTw,
+    Ja,
+    Ko,
+    Es,
+    Pt,
+    De,
+    Fr,
+    Ru
+}
+
+internal sealed record LanguageChoice(string Code, string Label)
+{
+    public override string ToString() => Label;
+}
+
 internal static class UiText
 {
-    private static bool? _isZhOverride;
+    private sealed record UiStrings
+    {
+        public required string Connected { get; init; }
+        public required string Connecting { get; init; }
+        public required string Disconnecting { get; init; }
+        public required string Disconnected { get; init; }
+        public required string ErrorTitle { get; init; }
 
-    public static bool IsZh => _isZhOverride
-        ?? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase);
+        public required string BtnConnect { get; init; }
+        public required string BtnDisconnect { get; init; }
+        public required string BtnCancel { get; init; }
+        public required string BtnScan { get; init; }
+        public required string BtnScanning { get; init; }
 
-    public static void SetLanguageOverride(string? lang)
+        public required string MetricBattery { get; init; }
+        public required string MetricRate { get; init; }
+        public required string MetricVirtual { get; init; }
+        public required string MetricGyro { get; init; }
+        public required string GyroOn { get; init; }
+        public required string GyroIdle { get; init; }
+        public required string ChargingSuffix { get; init; }
+
+        public required string SectionConnection { get; init; }
+        public required string ModeAuto { get; init; }
+        public required string ModeBle { get; init; }
+        public required string ModeUsb { get; init; }
+        public required string WirelessDeviceLabel { get; init; }
+        public required string WiredDeviceLabel { get; init; }
+        public required string NoDeviceRemembered { get; init; }
+        public required string NoUsbDeviceDetected { get; init; }
+
+        public required string SectionTuning { get; init; }
+        public required string TuningSummaryFmt { get; init; }
+        public required string StickDeadzoneLabel { get; init; }
+        public required string RumbleGainLabel { get; init; }
+        public required string BtnResetCenter { get; init; }
+        public required string BtnResetGyro { get; init; }
+
+        public required string SectionSystem { get; init; }
+        public required string DriverLabel { get; init; }
+        public required string DriverReady { get; init; }
+        public required string DriverMissing { get; init; }
+        public required string BtnInstallDriver { get; init; }
+        public required string DriverDownloadingFmt { get; init; }
+        public required string DriverDownloadingPlain { get; init; }
+        public required string DriverVerifying { get; init; }
+        public required string DriverInstalling { get; init; }
+        public required string DriverRebootNotice { get; init; }
+        public required string BtnRefresh { get; init; }
+        public required string LanguageLabel { get; init; }
+        public required string LanguageFollowSystem { get; init; }
+        public required string StartWithWindowsLabel { get; init; }
+        public required string AutoConnectLabel { get; init; }
+
+        public required string TrayOpen { get; init; }
+        public required string OnlineTestLabel { get; init; }
+        public required string TrayCheckUpdate { get; init; }
+        public required string TrayUpdateAvailableFmt { get; init; }
+        public required string TrayQuit { get; init; }
+        public required string ReadyHint { get; init; }
+        public required string ScanNotFound { get; init; }
+
+        public required string UpdateLabel { get; init; }
+        public required string BtnCheckUpdate { get; init; }
+        public required string BtnCheckingUpdate { get; init; }
+        public required string BtnUpdateNow { get; init; }
+        public required string UpdateUpToDate { get; init; }
+        public required string UpdateAvailableTagFmt { get; init; }
+        public required string UpdateDownloadingFmt { get; init; }
+        public required string UpdateDownloadingPlain { get; init; }
+        public required string UpdateVerifying { get; init; }
+        public required string UpdateRestarting { get; init; }
+        public required string UpdateConfirmSetupFmt { get; init; }
+        public required string UpdateConfirmSwapFmt { get; init; }
+
+        public required string AlreadyRunningElevatedNotice { get; init; }
+        public required string UpgradeQuitOldNotice { get; init; }
+    }
+
+    private static AppLanguage? _cliOverride;
+    private static AppLanguage? _userPreference;
+
+    public static AppLanguage ActiveLanguage =>
+        _cliOverride ?? _userPreference ?? ResolveSystemLanguage(CultureInfo.CurrentUICulture);
+
+    private static UiStrings S => Bundles[ActiveLanguage];
+
+    public static string PreferredFontFamily => ActiveLanguage switch
+    {
+        AppLanguage.ZhCn => "Microsoft YaHei UI, Segoe UI",
+        AppLanguage.ZhTw => "Microsoft JhengHei UI, Segoe UI",
+        AppLanguage.Ja => "Yu Gothic UI, Meiryo UI, Segoe UI",
+        AppLanguage.Ko => "Malgun Gothic, Segoe UI",
+        _ => "Segoe UI, Microsoft YaHei UI"
+    };
+
+    public static void SetCliLanguageOverride(string? lang)
     {
         if (string.IsNullOrWhiteSpace(lang))
         {
-            _isZhOverride = null;
+            _cliOverride = null;
             return;
         }
 
-        if (lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) _isZhOverride = true;
-        else if (lang.StartsWith("en", StringComparison.OrdinalIgnoreCase)) _isZhOverride = false;
+        string norm = BridgeSettings.NormalizeLanguageCode(lang);
+        _cliOverride = norm == "auto" ? null : ParseLanguage(norm);
     }
+
+    public static void SetLanguagePreference(string? preference)
+    {
+        string norm = BridgeSettings.NormalizeLanguageCode(preference);
+        _userPreference = norm == "auto" ? null : ParseLanguage(norm);
+    }
+
+    public static IReadOnlyList<LanguageChoice> GetLanguageChoices() =>
+    [
+        new("auto", LanguageFollowSystem),
+        new("en", "English"),
+        new("zh-CN", "简体中文"),
+        new("zh-TW", "繁體中文"),
+        new("ja", "日本語"),
+        new("ko", "한국어"),
+        new("es", "Español"),
+        new("pt", "Português"),
+        new("de", "Deutsch"),
+        new("fr", "Français"),
+        new("ru", "Русский")
+    ];
+
+    private static AppLanguage ResolveSystemLanguage(CultureInfo culture)
+    {
+        string name = culture.Name;
+        if (name.StartsWith("zh-Hant", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("zh-TW", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("zh-HK", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("zh-MO", StringComparison.OrdinalIgnoreCase))
+        {
+            return AppLanguage.ZhTw;
+        }
+
+        return culture.TwoLetterISOLanguageName.ToLowerInvariant() switch
+        {
+            "zh" => AppLanguage.ZhCn,
+            "ja" => AppLanguage.Ja,
+            "ko" => AppLanguage.Ko,
+            "es" => AppLanguage.Es,
+            "pt" => AppLanguage.Pt,
+            "de" => AppLanguage.De,
+            "fr" => AppLanguage.Fr,
+            "ru" => AppLanguage.Ru,
+            _ => AppLanguage.En
+        };
+    }
+
+    private static AppLanguage ParseLanguage(string normalizedCode) => normalizedCode switch
+    {
+        "zh-CN" => AppLanguage.ZhCn,
+        "zh-TW" => AppLanguage.ZhTw,
+        "ja" => AppLanguage.Ja,
+        "ko" => AppLanguage.Ko,
+        "es" => AppLanguage.Es,
+        "pt" => AppLanguage.Pt,
+        "de" => AppLanguage.De,
+        "fr" => AppLanguage.Fr,
+        "ru" => AppLanguage.Ru,
+        _ => AppLanguage.En
+    };
 
     public static string AppTitle => "Gamepadly Desktop";
 
-    public static string Connected => IsZh ? "已连接" : "Connected";
-    public static string Connecting => IsZh ? "连接中…" : "Connecting...";
-    public static string Disconnecting => IsZh ? "断开中…" : "Disconnecting...";
-    public static string Disconnected => IsZh ? "未连接" : "Disconnected";
-    public static string ErrorTitle => IsZh ? "连接异常" : "Connection Error";
+    public static string Connected => S.Connected;
+    public static string Connecting => S.Connecting;
+    public static string Disconnecting => S.Disconnecting;
+    public static string Disconnected => S.Disconnected;
+    public static string ErrorTitle => S.ErrorTitle;
 
-    public static string BtnConnect => IsZh ? "连接" : "Connect";
-    public static string BtnDisconnect => IsZh ? "断开" : "Disconnect";
-    public static string BtnCancel => IsZh ? "取消" : "Cancel";
-    public static string BtnScan => IsZh ? "扫描" : "Scan";
-    public static string BtnScanning => IsZh ? "扫描中…" : "Scanning...";
+    public static string BtnConnect => S.BtnConnect;
+    public static string BtnDisconnect => S.BtnDisconnect;
+    public static string BtnCancel => S.BtnCancel;
+    public static string BtnScan => S.BtnScan;
+    public static string BtnScanning => S.BtnScanning;
 
-    public static string MetricBattery => IsZh ? "电量" : "Battery";
-    public static string MetricRate => IsZh ? "回报率" : "Rate";
-    public static string MetricVirtual => IsZh ? "虚拟设备" : "Virtual";
-    public static string MetricGyro => IsZh ? "陀螺仪" : "Gyro";
-    public static string GyroOn => IsZh ? "已启用" : "Active";
-    public static string GyroIdle => IsZh ? "待命" : "Standby";
-    public static string ChargingSuffix => IsZh ? " 充电" : " CHG";
+    public static string MetricBattery => S.MetricBattery;
+    public static string MetricRate => S.MetricRate;
+    public static string MetricVirtual => S.MetricVirtual;
+    public static string MetricGyro => S.MetricGyro;
+    public static string GyroOn => S.GyroOn;
+    public static string GyroIdle => S.GyroIdle;
+    public static string ChargingSuffix => S.ChargingSuffix;
 
-    public static string SectionConnection => IsZh ? "连接" : "Connection";
-    public static string ModeAuto => IsZh ? "自动" : "Auto";
-    public static string ModeBle => IsZh ? "无线 BLE" : "Wireless BLE";
-    public static string ModeUsb => IsZh ? "有线 USB" : "Wired USB";
-    public static string WirelessDeviceLabel => IsZh ? "无线手柄" : "Wireless Device";
-    public static string NoDeviceRemembered => IsZh ? "自动搜索附近手柄" : "Auto-discover nearby";
+    public static string SectionConnection => S.SectionConnection;
+    public static string ModeAuto => S.ModeAuto;
+    public static string ModeBle => S.ModeBle;
+    public static string ModeUsb => S.ModeUsb;
+    public static string WirelessDeviceLabel => S.WirelessDeviceLabel;
+    public static string WiredDeviceLabel => S.WiredDeviceLabel;
+    public static string NoDeviceRemembered => S.NoDeviceRemembered;
+    public static string NoUsbDeviceDetected => S.NoUsbDeviceDetected;
 
-    public static string SectionTuning => IsZh ? "调校" : "Tuning";
-    public static string StickDeadzoneLabel => IsZh ? "摇杆死区" : "Stick Deadzone";
-    public static string RumbleGainLabel => IsZh ? "震动强度" : "Rumble Strength";
-    public static string BtnResetCenter => IsZh ? "重置摇杆居中" : "Reset Stick Center";
-    public static string BtnResetGyro => IsZh ? "重置陀螺仪零偏" : "Zero Gyro Bias";
+    public static string SectionTuning => S.SectionTuning;
+    public static string TuningSummary(double deadzonePct, double rumblePct) =>
+        string.Format(CultureInfo.InvariantCulture, S.TuningSummaryFmt, deadzonePct, rumblePct);
+    public static string StickDeadzoneLabel => S.StickDeadzoneLabel;
+    public static string RumbleGainLabel => S.RumbleGainLabel;
+    public static string BtnResetCenter => S.BtnResetCenter;
+    public static string BtnResetGyro => S.BtnResetGyro;
 
-    public static string SectionSystem => IsZh ? "系统" : "System";
-    public static string DriverLabel => IsZh ? "虚拟驱动" : "Virtual Driver";
-    public static string DriverReady => IsZh ? "已就绪" : "Ready";
-    public static string DriverMissing => IsZh ? "未安装" : "Not Installed";
-    public static string BtnInstallDriver => IsZh ? "一键安装驱动" : "Install Driver";
+    public static string SectionSystem => S.SectionSystem;
+    public static string DriverLabel => S.DriverLabel;
+    public static string DriverReady => S.DriverReady;
+    public static string DriverMissing => S.DriverMissing;
+    public static string BtnInstallDriver => S.BtnInstallDriver;
     public static string DriverDownloading(int? pct) => pct.HasValue
-        ? (IsZh ? $"下载中 {pct.Value}%" : $"Downloading {pct.Value}%")
-        : (IsZh ? "下载中…" : "Downloading...");
-    public static string DriverVerifying => IsZh ? "校验中…" : "Verifying...";
-    public static string DriverInstalling => IsZh ? "安装中…" : "Installing...";
-    public static string DriverRebootNotice => IsZh
-        ? "虚拟驱动已安装完成，请重启电脑一次使其生效（此后使用与软件升级均免重启）。"
-        : "Virtual driver installed. Please restart Windows once to activate it (future app updates do not require a reboot).";
-    public static string BtnRefresh => IsZh ? "刷新" : "Refresh";
-    public static string StartWithWindowsLabel => IsZh ? "开机静默启动到托盘" : "Launch minimized on sign-in";
-    public static string AutoConnectLabel => IsZh ? "启动后自动连接" : "Auto-connect on launch";
+        ? string.Format(CultureInfo.InvariantCulture, S.DriverDownloadingFmt, pct.Value)
+        : S.DriverDownloadingPlain;
+    public static string DriverVerifying => S.DriverVerifying;
+    public static string DriverInstalling => S.DriverInstalling;
+    public static string DriverRebootNotice => S.DriverRebootNotice;
+    public static string BtnRefresh => S.BtnRefresh;
+    public static string LanguageLabel => S.LanguageLabel;
+    public static string LanguageFollowSystem => S.LanguageFollowSystem;
+    public static string StartWithWindowsLabel => S.StartWithWindowsLabel;
+    public static string AutoConnectLabel => S.AutoConnectLabel;
 
-    public static string TrayOpen => IsZh ? "打开主窗口" : "Open Gamepadly Desktop";
-    public static string TrayCheckUpdate => IsZh ? "检查更新" : "Check for Updates";
-    public static string TrayUpdateAvailable(string version) => IsZh ? $"更新至 v{version}…" : $"Update to v{version}...";
-    public static string TrayQuit => IsZh ? "退出" : "Quit";
-    public static string ReadyHint => IsZh ? "等待连接 Switch 2 Pro 手柄" : "Ready for Switch 2 Pro Controller";
-    public static string VirtualPortPrefix => IsZh ? "Pro 1 · 端口 " : "Pro 1 · Port ";
-    public static string ScanNotFound => IsZh
-        ? "未发现 Switch 2 Pro 广播，请按住手柄顶部配对键后重试。"
-        : "No Switch 2 Pro found. Hold the top sync button and retry.";
+    public static string TrayOpen => S.TrayOpen;
+    public static string OnlineTestLabel => S.OnlineTestLabel;
+    public static string OnlineTestUrl => ActiveLanguage is AppLanguage.ZhCn or AppLanguage.ZhTw
+        ? "https://gamepadly.com/zh/"
+        : "https://gamepadly.com/";
+    public static string TrayCheckUpdate => S.TrayCheckUpdate;
+    public static string TrayUpdateAvailable(string version) =>
+        string.Format(CultureInfo.InvariantCulture, S.TrayUpdateAvailableFmt, version);
+    public static string TrayQuit => S.TrayQuit;
+    public static string ReadyHint => S.ReadyHint;
+    public static string ScanNotFound => S.ScanNotFound;
 
-    public static string UpdateLabel => IsZh ? "软件更新" : "Updates";
-    public static string BtnCheckUpdate => IsZh ? "检查更新" : "Check";
-    public static string BtnCheckingUpdate => IsZh ? "检查中…" : "Checking...";
-    public static string BtnUpdateNow => IsZh ? "立即更新" : "Update";
-    public static string UpdateUpToDate => IsZh ? "已是最新" : "Up to date";
-    public static string UpdateAvailableTag(string version) => IsZh ? $"v{version} 可用" : $"v{version} available";
+    public static string UpdateLabel => S.UpdateLabel;
+    public static string BtnCheckUpdate => S.BtnCheckUpdate;
+    public static string BtnCheckingUpdate => S.BtnCheckingUpdate;
+    public static string BtnUpdateNow => S.BtnUpdateNow;
+    public static string UpdateUpToDate => S.UpdateUpToDate;
+    public static string UpdateAvailableTag(string version) =>
+        string.Format(CultureInfo.InvariantCulture, S.UpdateAvailableTagFmt, version);
     public static string UpdateDownloading(int? pct) => pct.HasValue
-        ? (IsZh ? $"下载中 {pct.Value}%" : $"Downloading {pct.Value}%")
-        : (IsZh ? "下载中…" : "Downloading...");
-    public static string UpdateVerifying => IsZh ? "校验中…" : "Verifying...";
-    public static string UpdateRestarting => IsZh ? "重启中…" : "Restarting...";
-    public static string UpdateConfirmBody(string version, bool useSetup) => useSetup
-        ? (IsZh
-            ? $"发现新版本 v{version}。\n\n将从 GitHub Releases 下载并校验 SHA-256 后启动新版安装程序（当前手柄连接会先安全断开）。是否继续？"
-            : $"Version v{version} is available.\n\nDownload from GitHub Releases, verify SHA-256, disconnect any active controller, and launch the new installer?")
-        : (IsZh
-            ? $"发现新版本 v{version}。\n\n将从 GitHub Releases 下载并校验 SHA-256 后自动替换并重启（当前手柄连接会先安全断开）。是否继续？"
-            : $"Version v{version} is available.\n\nDownload from GitHub Releases, verify SHA-256, disconnect any active controller, and restart automatically?");
+        ? string.Format(CultureInfo.InvariantCulture, S.UpdateDownloadingFmt, pct.Value)
+        : S.UpdateDownloadingPlain;
+    public static string UpdateVerifying => S.UpdateVerifying;
+    public static string UpdateRestarting => S.UpdateRestarting;
+    public static string UpdateConfirmBody(string version, bool useSetup) =>
+        string.Format(CultureInfo.InvariantCulture, useSetup ? S.UpdateConfirmSetupFmt : S.UpdateConfirmSwapFmt, version);
 
-    public static string AlreadyRunningElevatedNotice => IsZh
-        ? "Gamepadly Desktop 已在管理员模式下运行，请从系统托盘打开或先退出后再启动。"
-        : "Gamepadly Desktop is already running in elevated mode. Open or quit it from the system tray first.";
-    public static string UpgradeQuitOldNotice => IsZh
-        ? "检测到旧版 Gamepadly Desktop 正在运行且未能自动退出。\n\n请先右键系统托盘退出旧版，再重新运行本程序。"
-        : "An older instance of Gamepadly Desktop is still running.\n\nPlease quit it from the system tray first, then run this version again.";
+    public static string AlreadyRunningElevatedNotice => S.AlreadyRunningElevatedNotice;
+    public static string UpgradeQuitOldNotice => S.UpgradeQuitOldNotice;
+
+    private static readonly Dictionary<AppLanguage, UiStrings> Bundles = new()
+    {
+        [AppLanguage.En] = new UiStrings
+        {
+            Connected = "Connected",
+            Connecting = "Connecting...",
+            Disconnecting = "Disconnecting...",
+            Disconnected = "Disconnected",
+            ErrorTitle = "Connection Error",
+            BtnConnect = "Connect",
+            BtnDisconnect = "Disconnect",
+            BtnCancel = "Cancel",
+            BtnScan = "Scan",
+            BtnScanning = "Scanning...",
+            MetricBattery = "Battery",
+            MetricRate = "Rate",
+            MetricVirtual = "Virtual",
+            MetricGyro = "Gyro",
+            GyroOn = "Active",
+            GyroIdle = "Standby",
+            ChargingSuffix = " CHG",
+            SectionConnection = "Connection",
+            ModeAuto = "Auto",
+            ModeBle = "Wireless BLE",
+            ModeUsb = "Wired USB",
+            WirelessDeviceLabel = "Wireless",
+            WiredDeviceLabel = "Wired",
+            NoDeviceRemembered = "Auto-discover nearby",
+            NoUsbDeviceDetected = "No USB-C controller detected",
+            SectionTuning = "Tuning",
+            TuningSummaryFmt = "Deadzone {0:F0}% · Rumble {1:F0}%",
+            StickDeadzoneLabel = "Stick Deadzone",
+            RumbleGainLabel = "Rumble Strength",
+            BtnResetCenter = "Reset Stick Center",
+            BtnResetGyro = "Zero Gyro Bias",
+            SectionSystem = "System",
+            DriverLabel = "Virtual Driver",
+            DriverReady = "Ready",
+            DriverMissing = "Not Installed",
+            BtnInstallDriver = "Install Driver",
+            DriverDownloadingFmt = "Downloading {0}%",
+            DriverDownloadingPlain = "Downloading...",
+            DriverVerifying = "Verifying...",
+            DriverInstalling = "Installing...",
+            DriverRebootNotice = "Virtual driver installed. Please restart Windows once to activate it (future app updates do not require a reboot).",
+            BtnRefresh = "Refresh",
+            LanguageLabel = "Language",
+            LanguageFollowSystem = "Follow System",
+            StartWithWindowsLabel = "Launch minimized on sign-in",
+            AutoConnectLabel = "Auto-connect on launch",
+            TrayOpen = "Open Gamepadly Desktop",
+            OnlineTestLabel = "Online Controller Test",
+            TrayCheckUpdate = "Check for Updates",
+            TrayUpdateAvailableFmt = "Update to v{0}...",
+            TrayQuit = "Quit",
+            ReadyHint = "Ready for Switch 2 Pro Controller",
+            ScanNotFound = "No Switch 2 Pro found. Hold the top sync button and retry.",
+            UpdateLabel = "Updates",
+            BtnCheckUpdate = "Check",
+            BtnCheckingUpdate = "Checking...",
+            BtnUpdateNow = "Update",
+            UpdateUpToDate = "Up to date",
+            UpdateAvailableTagFmt = "v{0} available",
+            UpdateDownloadingFmt = "Downloading {0}%",
+            UpdateDownloadingPlain = "Downloading...",
+            UpdateVerifying = "Verifying...",
+            UpdateRestarting = "Restarting...",
+            UpdateConfirmSetupFmt = "Version v{0} is available.\n\nDownload from GitHub Releases, verify SHA-256, disconnect any active controller, and launch the new installer?",
+            UpdateConfirmSwapFmt = "Version v{0} is available.\n\nDownload from GitHub Releases, verify SHA-256, disconnect any active controller, and restart automatically?",
+            AlreadyRunningElevatedNotice = "Gamepadly Desktop is already running in elevated mode. Open or quit it from the system tray first.",
+            UpgradeQuitOldNotice = "An older instance of Gamepadly Desktop is still running.\n\nPlease quit it from the system tray first, then run this version again."
+        },
+
+        [AppLanguage.ZhCn] = new UiStrings
+        {
+            Connected = "已连接",
+            Connecting = "连接中…",
+            Disconnecting = "断开中…",
+            Disconnected = "未连接",
+            ErrorTitle = "连接异常",
+            BtnConnect = "连接",
+            BtnDisconnect = "断开",
+            BtnCancel = "取消",
+            BtnScan = "扫描",
+            BtnScanning = "扫描中…",
+            MetricBattery = "电量",
+            MetricRate = "回报率",
+            MetricVirtual = "虚拟设备",
+            MetricGyro = "陀螺仪",
+            GyroOn = "已启用",
+            GyroIdle = "待命",
+            ChargingSuffix = " 充电",
+            SectionConnection = "连接",
+            ModeAuto = "自动",
+            ModeBle = "无线 BLE",
+            ModeUsb = "有线 USB",
+            WirelessDeviceLabel = "无线手柄",
+            WiredDeviceLabel = "有线手柄",
+            NoDeviceRemembered = "自动搜索附近手柄",
+            NoUsbDeviceDetected = "未检测到 USB-C 手柄",
+            SectionTuning = "调校",
+            TuningSummaryFmt = "死区 {0:F0}% · 震动 {1:F0}%",
+            StickDeadzoneLabel = "摇杆死区",
+            RumbleGainLabel = "震动强度",
+            BtnResetCenter = "重置摇杆居中",
+            BtnResetGyro = "重置陀螺仪零偏",
+            SectionSystem = "系统",
+            DriverLabel = "虚拟驱动",
+            DriverReady = "已就绪",
+            DriverMissing = "未安装",
+            BtnInstallDriver = "一键安装驱动",
+            DriverDownloadingFmt = "下载中 {0}%",
+            DriverDownloadingPlain = "下载中…",
+            DriverVerifying = "校验中…",
+            DriverInstalling = "安装中…",
+            DriverRebootNotice = "虚拟驱动已安装完成，请重启电脑一次使其生效（此后使用与软件升级均免重启）。",
+            BtnRefresh = "刷新",
+            LanguageLabel = "语言",
+            LanguageFollowSystem = "跟随系统",
+            StartWithWindowsLabel = "开机静默启动到托盘",
+            AutoConnectLabel = "启动后自动连接",
+            TrayOpen = "打开主窗口",
+            OnlineTestLabel = "在线手柄测试",
+            TrayCheckUpdate = "检查更新",
+            TrayUpdateAvailableFmt = "更新至 v{0}…",
+            TrayQuit = "退出",
+            ReadyHint = "等待连接 Switch 2 Pro 手柄",
+            ScanNotFound = "未发现 Switch 2 Pro 广播，请按住手柄顶部配对键后重试。",
+            UpdateLabel = "软件更新",
+            BtnCheckUpdate = "检查更新",
+            BtnCheckingUpdate = "检查中…",
+            BtnUpdateNow = "立即更新",
+            UpdateUpToDate = "已是最新",
+            UpdateAvailableTagFmt = "v{0} 可用",
+            UpdateDownloadingFmt = "下载中 {0}%",
+            UpdateDownloadingPlain = "下载中…",
+            UpdateVerifying = "校验中…",
+            UpdateRestarting = "重启中…",
+            UpdateConfirmSetupFmt = "发现新版本 v{0}。\n\n将从 GitHub Releases 下载并校验 SHA-256 后启动新版安装程序（当前手柄连接会先安全断开）。是否继续？",
+            UpdateConfirmSwapFmt = "发现新版本 v{0}。\n\n将从 GitHub Releases 下载并校验 SHA-256 后自动替换并重启（当前手柄连接会先安全断开）。是否继续？",
+            AlreadyRunningElevatedNotice = "Gamepadly Desktop 已在管理员模式下运行，请从系统托盘打开或先退出后再启动。",
+            UpgradeQuitOldNotice = "检测到旧版 Gamepadly Desktop 正在运行且未能自动退出。\n\n请先右键系统托盘退出旧版，再重新运行本程序。"
+        },
+
+        [AppLanguage.ZhTw] = new UiStrings
+        {
+            Connected = "已連線",
+            Connecting = "連線中…",
+            Disconnecting = "中斷連線中…",
+            Disconnected = "未連線",
+            ErrorTitle = "連線異常",
+            BtnConnect = "連線",
+            BtnDisconnect = "中斷",
+            BtnCancel = "取消",
+            BtnScan = "掃描",
+            BtnScanning = "掃描中…",
+            MetricBattery = "電量",
+            MetricRate = "回報率",
+            MetricVirtual = "虛擬裝置",
+            MetricGyro = "陀螺儀",
+            GyroOn = "已啟用",
+            GyroIdle = "待命",
+            ChargingSuffix = " 充電",
+            SectionConnection = "連線",
+            ModeAuto = "自動",
+            ModeBle = "無線 BLE",
+            ModeUsb = "有線 USB",
+            WirelessDeviceLabel = "無線裝置",
+            WiredDeviceLabel = "有線裝置",
+            NoDeviceRemembered = "自動搜尋附近控制器",
+            NoUsbDeviceDetected = "未偵測到 USB-C 控制器",
+            SectionTuning = "調校",
+            TuningSummaryFmt = "死區 {0:F0}% · 震動 {1:F0}%",
+            StickDeadzoneLabel = "搖桿死區",
+            RumbleGainLabel = "震動強度",
+            BtnResetCenter = "重設搖桿中心",
+            BtnResetGyro = "重設陀螺儀零偏",
+            SectionSystem = "系統",
+            DriverLabel = "虛擬驅動",
+            DriverReady = "已就緒",
+            DriverMissing = "未安裝",
+            BtnInstallDriver = "一鍵安裝驅動",
+            DriverDownloadingFmt = "下載中 {0}%",
+            DriverDownloadingPlain = "下載中…",
+            DriverVerifying = "驗證中…",
+            DriverInstalling = "安裝中…",
+            DriverRebootNotice = "虛擬驅動已安裝完成，請重新啟動電腦一次使其生效（之後使用與軟體更新皆免重啟）。",
+            BtnRefresh = "重新整理",
+            LanguageLabel = "語言",
+            LanguageFollowSystem = "跟隨系統",
+            StartWithWindowsLabel = "開機靜默啟動至系統匣",
+            AutoConnectLabel = "啟動後自動連線",
+            TrayOpen = "開啟主視窗",
+            OnlineTestLabel = "線上控制器測試",
+            TrayCheckUpdate = "檢查更新",
+            TrayUpdateAvailableFmt = "更新至 v{0}…",
+            TrayQuit = "結束",
+            ReadyHint = "等待連線 Switch 2 Pro 控制器",
+            ScanNotFound = "未偵測到 Switch 2 Pro 廣播，請長按控制器頂部配對鍵後重試。",
+            UpdateLabel = "軟體更新",
+            BtnCheckUpdate = "檢查更新",
+            BtnCheckingUpdate = "檢查中…",
+            BtnUpdateNow = "立即更新",
+            UpdateUpToDate = "已是最新",
+            UpdateAvailableTagFmt = "v{0} 可用",
+            UpdateDownloadingFmt = "下載中 {0}%",
+            UpdateDownloadingPlain = "下載中…",
+            UpdateVerifying = "驗證中…",
+            UpdateRestarting = "重新啟動中…",
+            UpdateConfirmSetupFmt = "發現新版本 v{0}。\n\n將從 GitHub Releases 下載並驗證 SHA-256 後啟動新版安裝程式（目前控制器連線會先安全中斷）。是否繼續？",
+            UpdateConfirmSwapFmt = "發現新版本 v{0}。\n\n將從 GitHub Releases 下載並驗證 SHA-256 後自動替換並重啟（目前控制器連線會先安全中斷）。是否繼續？",
+            AlreadyRunningElevatedNotice = "Gamepadly Desktop 已在系統管理員模式下執行，請從系統匣開啟或先結束後再啟動。",
+            UpgradeQuitOldNotice = "偵測到舊版 Gamepadly Desktop 仍在執行且無法自動結束。\n\n請先右鍵系統匣結束舊版，再重新執行本程式。"
+        },
+
+        [AppLanguage.Ja] = new UiStrings
+        {
+            Connected = "接続済み",
+            Connecting = "接続中…",
+            Disconnecting = "切断中…",
+            Disconnected = "未接続",
+            ErrorTitle = "接続エラー",
+            BtnConnect = "接続",
+            BtnDisconnect = "切断",
+            BtnCancel = "キャンセル",
+            BtnScan = "スキャン",
+            BtnScanning = "スキャン中…",
+            MetricBattery = "バッテリー",
+            MetricRate = "ポーリング",
+            MetricVirtual = "仮想デバイス",
+            MetricGyro = "ジャイロ",
+            GyroOn = "有効",
+            GyroIdle = "待機",
+            ChargingSuffix = " 充電",
+            SectionConnection = "接続",
+            ModeAuto = "自動",
+            ModeBle = "無線 BLE",
+            ModeUsb = "有線 USB",
+            WirelessDeviceLabel = "無線機器",
+            WiredDeviceLabel = "有線機器",
+            NoDeviceRemembered = "近くのコントローラーを自動検索",
+            NoUsbDeviceDetected = "USB-C コントローラー未検出",
+            SectionTuning = "調整",
+            TuningSummaryFmt = "デッドゾーン {0:F0}% · 振動 {1:F0}%",
+            StickDeadzoneLabel = "スティックデッドゾーン",
+            RumbleGainLabel = "振動の強さ",
+            BtnResetCenter = "スティック中心をリセット",
+            BtnResetGyro = "ジャイロ補正をリセット",
+            SectionSystem = "システム",
+            DriverLabel = "仮想ドライバー",
+            DriverReady = "準備完了",
+            DriverMissing = "未インストール",
+            BtnInstallDriver = "ドライバー導入",
+            DriverDownloadingFmt = "ダウンロード中 {0}%",
+            DriverDownloadingPlain = "ダウンロード中…",
+            DriverVerifying = "検証中…",
+            DriverInstalling = "インストール中…",
+            DriverRebootNotice = "仮想ドライバーのインストールが完了しました。有効化するため Windows を一度再起動してください（以降のアプリ更新時は不要です）。",
+            BtnRefresh = "更新",
+            LanguageLabel = "言語",
+            LanguageFollowSystem = "システムに従う",
+            StartWithWindowsLabel = "サインイン時に最小化起動",
+            AutoConnectLabel = "起動時に自動接続",
+            TrayOpen = "メイン画面を開く",
+            OnlineTestLabel = "オンライン動作テスト",
+            TrayCheckUpdate = "アップデートを確認",
+            TrayUpdateAvailableFmt = "v{0} に更新…",
+            TrayQuit = "終了",
+            ReadyHint = "Switch 2 Pro コントローラーの接続待機中",
+            ScanNotFound = "Switch 2 Pro が見つかりませんでした。上部のシンクロボタンを長押しして再試行してください。",
+            UpdateLabel = "アップデート",
+            BtnCheckUpdate = "確認",
+            BtnCheckingUpdate = "確認中…",
+            BtnUpdateNow = "今すぐ更新",
+            UpdateUpToDate = "最新です",
+            UpdateAvailableTagFmt = "v{0} 利用可能",
+            UpdateDownloadingFmt = "ダウンロード中 {0}%",
+            UpdateDownloadingPlain = "ダウンロード中…",
+            UpdateVerifying = "検証中…",
+            UpdateRestarting = "再起動中…",
+            UpdateConfirmSetupFmt = "新しいバージョン v{0} が利用可能です。\n\nGitHub Releases からダウンロードして SHA-256 を検証し、接続中のコントローラーを安全に切断してインストーラーを起動しますか？",
+            UpdateConfirmSwapFmt = "新しいバージョン v{0} が利用可能です。\n\nGitHub Releases からダウンロードして SHA-256 を検証し、接続中のコントローラーを安全に切断して自動的に再起動しますか？",
+            AlreadyRunningElevatedNotice = "Gamepadly Desktop はすでに管理者権限で実行中です。システムトレイから開くか、終了してから再起動してください。",
+            UpgradeQuitOldNotice = "古いバージョンの Gamepadly Desktop が実行中で自動終了できませんでした。\n\nシステムトレイから終了してから、このバージョンを再実行してください。"
+        },
+
+        [AppLanguage.Ko] = new UiStrings
+        {
+            Connected = "연결됨",
+            Connecting = "연결 중…",
+            Disconnecting = "연결 해제 중…",
+            Disconnected = "연결 안 됨",
+            ErrorTitle = "연결 오류",
+            BtnConnect = "연결",
+            BtnDisconnect = "해제",
+            BtnCancel = "취소",
+            BtnScan = "스캔",
+            BtnScanning = "스캔 중…",
+            MetricBattery = "배터리",
+            MetricRate = "응답 속도",
+            MetricVirtual = "가상 장치",
+            MetricGyro = "자이로",
+            GyroOn = "활성",
+            GyroIdle = "대기",
+            ChargingSuffix = " 충전",
+            SectionConnection = "연결",
+            ModeAuto = "자동",
+            ModeBle = "무선 BLE",
+            ModeUsb = "유선 USB",
+            WirelessDeviceLabel = "무선 장치",
+            WiredDeviceLabel = "유선 장치",
+            NoDeviceRemembered = "주변 컨트롤러 자동 검색",
+            NoUsbDeviceDetected = "USB-C 컨트롤러 미감지",
+            SectionTuning = "보정",
+            TuningSummaryFmt = "데드존 {0:F0}% · 진동 {1:F0}%",
+            StickDeadzoneLabel = "스틱 데드존",
+            RumbleGainLabel = "진동 세기",
+            BtnResetCenter = "스틱 중심 재설정",
+            BtnResetGyro = "자이로 영점 재설정",
+            SectionSystem = "시스템",
+            DriverLabel = "가상 드라이버",
+            DriverReady = "준비됨",
+            DriverMissing = "미설치",
+            BtnInstallDriver = "드라이버 설치",
+            DriverDownloadingFmt = "다운로드 중 {0}%",
+            DriverDownloadingPlain = "다운로드 중…",
+            DriverVerifying = "검증 중…",
+            DriverInstalling = "설치 중…",
+            DriverRebootNotice = "가상 드라이버 설치가 완료되었습니다. 적용하려면 Windows를 한 번 재시작하세요(이후 앱 업데이트에는 재시작이 필요 없습니다).",
+            BtnRefresh = "새로고침",
+            LanguageLabel = "언어",
+            LanguageFollowSystem = "시스템 언어",
+            StartWithWindowsLabel = "로그인 시 트레이로 시작",
+            AutoConnectLabel = "실행 시 자동 연결",
+            TrayOpen = "메인 창 열기",
+            OnlineTestLabel = "온라인 컨트롤러 테스트",
+            TrayCheckUpdate = "업데이트 확인",
+            TrayUpdateAvailableFmt = "v{0}로 업데이트…",
+            TrayQuit = "종료",
+            ReadyHint = "Switch 2 Pro 컨트롤러 연결 대기 중",
+            ScanNotFound = "Switch 2 Pro가 감지되지 않았습니다. 상단 싱크 버튼을 길게 누른 뒤 다시 시도하세요.",
+            UpdateLabel = "업데이트",
+            BtnCheckUpdate = "확인",
+            BtnCheckingUpdate = "확인 중…",
+            BtnUpdateNow = "업데이트",
+            UpdateUpToDate = "최신 버전",
+            UpdateAvailableTagFmt = "v{0} 사용 가능",
+            UpdateDownloadingFmt = "다운로드 중 {0}%",
+            UpdateDownloadingPlain = "다운로드 중…",
+            UpdateVerifying = "검증 중…",
+            UpdateRestarting = "재시작 중…",
+            UpdateConfirmSetupFmt = "새 버전 v{0}을(를) 사용할 수 있습니다.\n\nGitHub Releases에서 다운로드 및 SHA-256 검증 후 현재 연결을 안전하게 해제하고 새 설치 프로그램을 실행할까요?",
+            UpdateConfirmSwapFmt = "새 버전 v{0}을(를) 사용할 수 있습니다.\n\nGitHub Releases에서 다운로드 및 SHA-256 검증 후 현재 연결을 안전하게 해제하고 자동으로 재시작할까요?",
+            AlreadyRunningElevatedNotice = "Gamepadly Desktop이 이미 관리자 권한으로 실행 중입니다. 시스템 트레이에서 열거나 먼저 종료한 뒤 다시 실행하세요.",
+            UpgradeQuitOldNotice = "이전 버전의 Gamepadly Desktop이 실행 중이며 자동으로 종료되지 않았습니다.\n\n시스템 트레이에서 먼저 종료한 뒤 이 버전을 다시 실행하세요."
+        },
+
+        [AppLanguage.Es] = new UiStrings
+        {
+            Connected = "Conectado",
+            Connecting = "Conectando...",
+            Disconnecting = "Desconectando...",
+            Disconnected = "Desconectado",
+            ErrorTitle = "Error de conexión",
+            BtnConnect = "Conectar",
+            BtnDisconnect = "Desconectar",
+            BtnCancel = "Cancelar",
+            BtnScan = "Buscar",
+            BtnScanning = "Buscando...",
+            MetricBattery = "Batería",
+            MetricRate = "Tasa",
+            MetricVirtual = "Virtual",
+            MetricGyro = "Giro",
+            GyroOn = "Activo",
+            GyroIdle = "Espera",
+            ChargingSuffix = " CRG",
+            SectionConnection = "Conexión",
+            ModeAuto = "Auto",
+            ModeBle = "BLE sin cable",
+            ModeUsb = "Cable USB",
+            WirelessDeviceLabel = "Sin cable",
+            WiredDeviceLabel = "Por cable",
+            NoDeviceRemembered = "Detectar automáticamente",
+            NoUsbDeviceDetected = "No se detecta mando USB-C",
+            SectionTuning = "Ajustes",
+            TuningSummaryFmt = "Zona muerta {0:F0}% · Vibración {1:F0}%",
+            StickDeadzoneLabel = "Zona muerta",
+            RumbleGainLabel = "Vibración",
+            BtnResetCenter = "Centrar sticks",
+            BtnResetGyro = "Calibrar giroscopio",
+            SectionSystem = "Sistema",
+            DriverLabel = "Controlador",
+            DriverReady = "Listo",
+            DriverMissing = "Sin instalar",
+            BtnInstallDriver = "Instalar",
+            DriverDownloadingFmt = "Descargando {0}%",
+            DriverDownloadingPlain = "Descargando...",
+            DriverVerifying = "Verificando...",
+            DriverInstalling = "Instalando...",
+            DriverRebootNotice = "Controlador virtual instalado. Reinicia Windows una vez para activarlo (las actualizaciones futuras no requieren reinicio).",
+            BtnRefresh = "Actualizar",
+            LanguageLabel = "Idioma",
+            LanguageFollowSystem = "Seguir sistema",
+            StartWithWindowsLabel = "Iniciar minimizado al iniciar sesión",
+            AutoConnectLabel = "Conectar automáticamente al abrir",
+            TrayOpen = "Abrir Gamepadly Desktop",
+            OnlineTestLabel = "Probar mando online",
+            TrayCheckUpdate = "Buscar actualizaciones",
+            TrayUpdateAvailableFmt = "Actualizar a v{0}...",
+            TrayQuit = "Salir",
+            ReadyHint = "Listo para Switch 2 Pro Controller",
+            ScanNotFound = "No se encontró un Switch 2 Pro. Mantén pulsado el botón Sync superior e inténtalo de nuevo.",
+            UpdateLabel = "Actualizaciones",
+            BtnCheckUpdate = "Buscar",
+            BtnCheckingUpdate = "Buscando...",
+            BtnUpdateNow = "Actualizar",
+            UpdateUpToDate = "Al día",
+            UpdateAvailableTagFmt = "v{0} disponible",
+            UpdateDownloadingFmt = "Descargando {0}%",
+            UpdateDownloadingPlain = "Descargando...",
+            UpdateVerifying = "Verificando...",
+            UpdateRestarting = "Reiniciando...",
+            UpdateConfirmSetupFmt = "La versión v{0} está disponible.\n\n¿Descargar desde GitHub Releases, verificar SHA-256, desconectar el mando actual e iniciar el nuevo instalador?",
+            UpdateConfirmSwapFmt = "La versión v{0} está disponible.\n\n¿Descargar desde GitHub Releases, verificar SHA-256, desconectar el mando actual y reiniciar automáticamente?",
+            AlreadyRunningElevatedNotice = "Gamepadly Desktop ya se está ejecutando como administrador. Ábrelo o ciérralo desde la bandeja del sistema primero.",
+            UpgradeQuitOldNotice = "Una versión anterior de Gamepadly Desktop sigue en ejecución.\n\nCiérrala primero desde la bandeja del sistema y vuelve a abrir esta versión."
+        },
+
+        [AppLanguage.Pt] = new UiStrings
+        {
+            Connected = "Conectado",
+            Connecting = "Conectando...",
+            Disconnecting = "Desconectando...",
+            Disconnected = "Desconectado",
+            ErrorTitle = "Erro de conexão",
+            BtnConnect = "Conectar",
+            BtnDisconnect = "Desconectar",
+            BtnCancel = "Cancelar",
+            BtnScan = "Buscar",
+            BtnScanning = "Buscando...",
+            MetricBattery = "Bateria",
+            MetricRate = "Taxa",
+            MetricVirtual = "Virtual",
+            MetricGyro = "Giro",
+            GyroOn = "Ativo",
+            GyroIdle = "Espera",
+            ChargingSuffix = " CRG",
+            SectionConnection = "Conexão",
+            ModeAuto = "Auto",
+            ModeBle = "Sem fio BLE",
+            ModeUsb = "Cabo USB",
+            WirelessDeviceLabel = "Sem fio",
+            WiredDeviceLabel = "Com fio",
+            NoDeviceRemembered = "Descobrir automaticamente",
+            NoUsbDeviceDetected = "Nenhum controle USB-C detectado",
+            SectionTuning = "Ajustes",
+            TuningSummaryFmt = "Zona morta {0:F0}% · Vibração {1:F0}%",
+            StickDeadzoneLabel = "Zona morta",
+            RumbleGainLabel = "Vibração",
+            BtnResetCenter = "Centralizar sticks",
+            BtnResetGyro = "Zerar giroscópio",
+            SectionSystem = "Sistema",
+            DriverLabel = "Driver virtual",
+            DriverReady = "Pronto",
+            DriverMissing = "Não instalado",
+            BtnInstallDriver = "Instalar",
+            DriverDownloadingFmt = "Baixando {0}%",
+            DriverDownloadingPlain = "Baixando...",
+            DriverVerifying = "Verificando...",
+            DriverInstalling = "Instalando...",
+            DriverRebootNotice = "Driver virtual instalado. Reinicie o Windows uma vez para ativá-lo (atualizações futuras não exigem reinício).",
+            BtnRefresh = "Atualizar",
+            LanguageLabel = "Idioma",
+            LanguageFollowSystem = "Seguir sistema",
+            StartWithWindowsLabel = "Iniciar minimizado no login",
+            AutoConnectLabel = "Conectar automaticamente ao abrir",
+            TrayOpen = "Abrir Gamepadly Desktop",
+            OnlineTestLabel = "Testar controle online",
+            TrayCheckUpdate = "Verificar atualizações",
+            TrayUpdateAvailableFmt = "Atualizar para v{0}...",
+            TrayQuit = "Sair",
+            ReadyHint = "Pronto para Switch 2 Pro Controller",
+            ScanNotFound = "Nenhum Switch 2 Pro encontrado. Segure o botão Sync superior e tente novamente.",
+            UpdateLabel = "Atualizações",
+            BtnCheckUpdate = "Verificar",
+            BtnCheckingUpdate = "Verificando...",
+            BtnUpdateNow = "Atualizar",
+            UpdateUpToDate = "Atualizado",
+            UpdateAvailableTagFmt = "v{0} disponível",
+            UpdateDownloadingFmt = "Baixando {0}%",
+            UpdateDownloadingPlain = "Baixando...",
+            UpdateVerifying = "Verificando...",
+            UpdateRestarting = "Reiniciando...",
+            UpdateConfirmSetupFmt = "A versão v{0} está disponível.\n\nBaixar do GitHub Releases, verificar SHA-256, desconectar o controle ativo e iniciar o novo instalador?",
+            UpdateConfirmSwapFmt = "A versão v{0} está disponível.\n\nBaixar do GitHub Releases, verificar SHA-256, desconectar o controle ativo e reiniciar automaticamente?",
+            AlreadyRunningElevatedNotice = "O Gamepadly Desktop já está em execução como administrador. Abra ou encerre pela bandeja do sistema primeiro.",
+            UpgradeQuitOldNotice = "Uma instância anterior do Gamepadly Desktop ainda está em execução.\n\nEncerre-a primeiro pela bandeja do sistema e execute esta versão novamente."
+        },
+
+        [AppLanguage.De] = new UiStrings
+        {
+            Connected = "Verbunden",
+            Connecting = "Verbindet...",
+            Disconnecting = "Trennt...",
+            Disconnected = "Getrennt",
+            ErrorTitle = "Verbindungsfehler",
+            BtnConnect = "Verbinden",
+            BtnDisconnect = "Trennen",
+            BtnCancel = "Abbrechen",
+            BtnScan = "Suchen",
+            BtnScanning = "Sucht...",
+            MetricBattery = "Akku",
+            MetricRate = "Rate",
+            MetricVirtual = "Virtuell",
+            MetricGyro = "Gyro",
+            GyroOn = "Aktiv",
+            GyroIdle = "Bereit",
+            ChargingSuffix = " LÄDT",
+            SectionConnection = "Verbindung",
+            ModeAuto = "Auto",
+            ModeBle = "Funk BLE",
+            ModeUsb = "USB-Kabel",
+            WirelessDeviceLabel = "Funk",
+            WiredDeviceLabel = "Kabel",
+            NoDeviceRemembered = "Automatisch suchen",
+            NoUsbDeviceDetected = "Kein USB-C-Controller erkannt",
+            SectionTuning = "Feinabstimmung",
+            TuningSummaryFmt = "Totzone {0:F0}% · Vibration {1:F0}%",
+            StickDeadzoneLabel = "Totzone",
+            RumbleGainLabel = "Vibration",
+            BtnResetCenter = "Sticks zentrieren",
+            BtnResetGyro = "Gyro kalibrieren",
+            SectionSystem = "System",
+            DriverLabel = "Virt. Treiber",
+            DriverReady = "Bereit",
+            DriverMissing = "Nicht installiert",
+            BtnInstallDriver = "Installieren",
+            DriverDownloadingFmt = "Lädt {0}%",
+            DriverDownloadingPlain = "Lädt...",
+            DriverVerifying = "Prüft...",
+            DriverInstalling = "Installiert...",
+            DriverRebootNotice = "Virtueller Treiber installiert. Bitte Windows einmal neu starten, um ihn zu aktivieren (künftige App-Updates benötigen keinen Neustart).",
+            BtnRefresh = "Prüfen",
+            LanguageLabel = "Sprache",
+            LanguageFollowSystem = "Systemsprache",
+            StartWithWindowsLabel = "Minimiert bei Anmeldung starten",
+            AutoConnectLabel = "Beim Start automatisch verbinden",
+            TrayOpen = "Gamepadly Desktop öffnen",
+            OnlineTestLabel = "Online-Controller-Test",
+            TrayCheckUpdate = "Nach Updates suchen",
+            TrayUpdateAvailableFmt = "Auf v{0} aktualisieren...",
+            TrayQuit = "Beenden",
+            ReadyHint = "Bereit für Switch 2 Pro Controller",
+            ScanNotFound = "Kein Switch 2 Pro gefunden. Obere Sync-Taste gedrückt halten und erneut versuchen.",
+            UpdateLabel = "Updates",
+            BtnCheckUpdate = "Prüfen",
+            BtnCheckingUpdate = "Prüft...",
+            BtnUpdateNow = "Aktualisieren",
+            UpdateUpToDate = "Aktuell",
+            UpdateAvailableTagFmt = "v{0} verfügbar",
+            UpdateDownloadingFmt = "Lädt {0}%",
+            UpdateDownloadingPlain = "Lädt...",
+            UpdateVerifying = "Prüft...",
+            UpdateRestarting = "Startet neu...",
+            UpdateConfirmSetupFmt = "Version v{0} ist verfügbar.\n\nVon GitHub Releases herunterladen, SHA-256 prüfen, aktiven Controller trennen und neues Setup starten?",
+            UpdateConfirmSwapFmt = "Version v{0} ist verfügbar.\n\nVon GitHub Releases herunterladen, SHA-256 prüfen, aktiven Controller trennen und automatisch neu starten?",
+            AlreadyRunningElevatedNotice = "Gamepadly Desktop läuft bereits mit Administratorrechten. Bitte zuerst über das Infobereich-Symbol öffnen oder beenden.",
+            UpgradeQuitOldNotice = "Eine ältere Instanz von Gamepadly Desktop läuft noch.\n\nBitte zuerst im Infobereich beenden und diese Version erneut starten."
+        },
+
+        [AppLanguage.Fr] = new UiStrings
+        {
+            Connected = "Connecté",
+            Connecting = "Connexion...",
+            Disconnecting = "Déconnexion...",
+            Disconnected = "Déconnecté",
+            ErrorTitle = "Erreur de connexion",
+            BtnConnect = "Connecter",
+            BtnDisconnect = "Déconnecter",
+            BtnCancel = "Annuler",
+            BtnScan = "Scanner",
+            BtnScanning = "Scan...",
+            MetricBattery = "Batterie",
+            MetricRate = "Fréq.",
+            MetricVirtual = "Virtuel",
+            MetricGyro = "Gyro",
+            GyroOn = "Actif",
+            GyroIdle = "Veille",
+            ChargingSuffix = " CHG",
+            SectionConnection = "Connexion",
+            ModeAuto = "Auto",
+            ModeBle = "Sans fil BLE",
+            ModeUsb = "USB filaire",
+            WirelessDeviceLabel = "Sans fil",
+            WiredDeviceLabel = "Filaire",
+            NoDeviceRemembered = "Détection automatique",
+            NoUsbDeviceDetected = "Aucune manette USB-C détectée",
+            SectionTuning = "Réglages",
+            TuningSummaryFmt = "Zone morte {0:F0}% · Vibration {1:F0}%",
+            StickDeadzoneLabel = "Zone morte",
+            RumbleGainLabel = "Vibration",
+            BtnResetCenter = "Centrer les sticks",
+            BtnResetGyro = "Calibrer le gyro",
+            SectionSystem = "Système",
+            DriverLabel = "Pilote virtuel",
+            DriverReady = "Prêt",
+            DriverMissing = "Non installé",
+            BtnInstallDriver = "Installer",
+            DriverDownloadingFmt = "Téléch. {0}%",
+            DriverDownloadingPlain = "Téléch...",
+            DriverVerifying = "Vérif...",
+            DriverInstalling = "Installation...",
+            DriverRebootNotice = "Pilote virtuel installé. Veuillez redémarrer Windows une fois pour l'activer (les futures mises à jour ne nécessitent aucun redémarrage).",
+            BtnRefresh = "Actualiser",
+            LanguageLabel = "Langue",
+            LanguageFollowSystem = "Langue système",
+            StartWithWindowsLabel = "Démarrer réduit à la session",
+            AutoConnectLabel = "Connexion auto au lancement",
+            TrayOpen = "Ouvrir Gamepadly Desktop",
+            OnlineTestLabel = "Tester la manette en ligne",
+            TrayCheckUpdate = "Vérifier les mises à jour",
+            TrayUpdateAvailableFmt = "Mettre à jour vers v{0}...",
+            TrayQuit = "Quitter",
+            ReadyHint = "Prêt pour la manette Switch 2 Pro",
+            ScanNotFound = "Aucune Switch 2 Pro détectée. Maintenez le bouton Sync en haut puis réessayez.",
+            UpdateLabel = "Mises à jour",
+            BtnCheckUpdate = "Vérifier",
+            BtnCheckingUpdate = "Vérif...",
+            BtnUpdateNow = "Mettre à jour",
+            UpdateUpToDate = "À jour",
+            UpdateAvailableTagFmt = "v{0} disponible",
+            UpdateDownloadingFmt = "Téléch. {0}%",
+            UpdateDownloadingPlain = "Téléch...",
+            UpdateVerifying = "Vérif...",
+            UpdateRestarting = "Redémarrage...",
+            UpdateConfirmSetupFmt = "La version v{0} est disponible.\n\nTélécharger depuis GitHub Releases, vérifier SHA-256, déconnecter la manette active et lancer le nouvel installateur ?",
+            UpdateConfirmSwapFmt = "La version v{0} est disponible.\n\nTélécharger depuis GitHub Releases, vérifier SHA-256, déconnecter la manette active et redémarrer automatiquement ?",
+            AlreadyRunningElevatedNotice = "Gamepadly Desktop s'exécute déjà en mode administrateur. Ouvrez-le ou quittez-le d'abord depuis la zone de notification.",
+            UpgradeQuitOldNotice = "Une ancienne instance de Gamepadly Desktop est toujours active.\n\nVeuillez d'abord la quitter depuis la zone de notification, puis relancer cette version."
+        },
+
+        [AppLanguage.Ru] = new UiStrings
+        {
+            Connected = "Подключено",
+            Connecting = "Подключение…",
+            Disconnecting = "Отключение…",
+            Disconnected = "Отключено",
+            ErrorTitle = "Ошибка подключения",
+            BtnConnect = "Подключить",
+            BtnDisconnect = "Отключить",
+            BtnCancel = "Отмена",
+            BtnScan = "Поиск",
+            BtnScanning = "Поиск…",
+            MetricBattery = "Заряд",
+            MetricRate = "Частота",
+            MetricVirtual = "Вирт.",
+            MetricGyro = "Гиро",
+            GyroOn = "Вкл.",
+            GyroIdle = "Ожид.",
+            ChargingSuffix = " ЗАР",
+            SectionConnection = "Подключение",
+            ModeAuto = "Авто",
+            ModeBle = "Bluetooth",
+            ModeUsb = "Кабель USB",
+            WirelessDeviceLabel = "Bluetooth",
+            WiredDeviceLabel = "Кабель",
+            NoDeviceRemembered = "Автопоиск поблизости",
+            NoUsbDeviceDetected = "Геймпад USB-C не обнаружен",
+            SectionTuning = "Настройка",
+            TuningSummaryFmt = "Мёртвая зона {0:F0}% · Вибрация {1:F0}%",
+            StickDeadzoneLabel = "Мёртвая зона",
+            RumbleGainLabel = "Вибрация",
+            BtnResetCenter = "Центр стиков",
+            BtnResetGyro = "Калибровка гиро",
+            SectionSystem = "Система",
+            DriverLabel = "Вирт. драйвер",
+            DriverReady = "Готов",
+            DriverMissing = "Не установлен",
+            BtnInstallDriver = "Установить",
+            DriverDownloadingFmt = "Загрузка {0}%",
+            DriverDownloadingPlain = "Загрузка…",
+            DriverVerifying = "Проверка…",
+            DriverInstalling = "Установка…",
+            DriverRebootNotice = "Виртуальный драйвер установлен. Перезагрузите Windows один раз для активации (дальнейшие обновления не требуют перезагрузки).",
+            BtnRefresh = "Обновить",
+            LanguageLabel = "Язык",
+            LanguageFollowSystem = "Язык системы",
+            StartWithWindowsLabel = "Запуск свёрнутым при входе",
+            AutoConnectLabel = "Автоподключение при запуске",
+            TrayOpen = "Открыть Gamepadly Desktop",
+            OnlineTestLabel = "Онлайн-тест геймпада",
+            TrayCheckUpdate = "Проверить обновления",
+            TrayUpdateAvailableFmt = "Обновить до v{0}…",
+            TrayQuit = "Выход",
+            ReadyHint = "Ожидание Switch 2 Pro Controller",
+            ScanNotFound = "Switch 2 Pro не найден. Удерживайте верхнюю кнопку Sync и повторите попытку.",
+            UpdateLabel = "Обновления",
+            BtnCheckUpdate = "Проверить",
+            BtnCheckingUpdate = "Проверка…",
+            BtnUpdateNow = "Обновить",
+            UpdateUpToDate = "Актуально",
+            UpdateAvailableTagFmt = "Доступна v{0}",
+            UpdateDownloadingFmt = "Загрузка {0}%",
+            UpdateDownloadingPlain = "Загрузка…",
+            UpdateVerifying = "Проверка…",
+            UpdateRestarting = "Перезапуск…",
+            UpdateConfirmSetupFmt = "Доступна версия v{0}.\n\nСкачать с GitHub Releases, проверить SHA-256, безопасно отключить геймпад и запустить новый установщик?",
+            UpdateConfirmSwapFmt = "Доступна версия v{0}.\n\nСкачать с GitHub Releases, проверить SHA-256, безопасно отключить геймпад и перезапустить приложение?",
+            AlreadyRunningElevatedNotice = "Gamepadly Desktop уже запущен от имени администратора. Сначала откройте или закройте его через значок в трее.",
+            UpgradeQuitOldNotice = "Предыдущая версия Gamepadly Desktop всё ещё работает.\n\nЗакройте её через значок в трее, затем запустите эту версию снова."
+        }
+    };
 }

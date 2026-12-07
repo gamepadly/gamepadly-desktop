@@ -33,14 +33,19 @@ public partial class MainWindow : Window
     private BridgeSettings _settings;
     private CancellationTokenSource? _connectCts;
     private AppReleaseInfo? _availableRelease;
+    private IReadOnlyList<BleScanCandidate>? _lastBleCandidates;
+    private IReadOnlyList<PhysicalPro2UsbDevice> _detectedUsbDevices = [];
+    private BridgeLifecycleState _lastLifecycle = BridgeLifecycleState.Disconnected;
     private bool _initializing = true;
     private bool _allowClose;
     private bool _driverInstalled;
     private bool _installingDriver;
     private bool _checkingOrUpdating;
+    private bool _scanningBle;
     private bool _settingsDirty;
 
     public event Action<AppReleaseInfo?>? UpdateAvailabilityChanged;
+    public event Action? LanguageChanged;
 
     public MainWindow(
         BridgeControllerService service,
@@ -63,6 +68,7 @@ public partial class MainWindow : Window
         string displayVersion = GetDisplayVersion();
         VersionBadgeText.Text = displayVersion;
         UpdateBadgeText.Text = displayVersion;
+        _detectedUsbDevices = _service.GetConnectedUsbDevices();
         ApplyLocalizedLabels();
         PopulateInitialControls();
 
@@ -130,6 +136,7 @@ public partial class MainWindow : Window
 
     private void ApplyLocalizedLabels()
     {
+        FontFamily = new System.Windows.Media.FontFamily(UiText.PreferredFontFamily);
         Title = UiText.AppTitle;
         MetricBatteryLabel.Text = UiText.MetricBattery;
         MetricRateLabel.Text = UiText.MetricRate;
@@ -141,20 +148,34 @@ public partial class MainWindow : Window
         ModeBleRadio.Content = UiText.ModeBle;
         ModeUsbRadio.Content = UiText.ModeUsb;
         WirelessDeviceLabel.Text = UiText.WirelessDeviceLabel;
-        ScanButton.Content = UiText.BtnScan;
+        if (!_scanningBle)
+        {
+            ScanButton.Content = UiText.BtnScan;
+        }
 
         SectionTuningLabel.Text = UiText.SectionTuning;
         DeadzoneLabel.Text = UiText.StickDeadzoneLabel;
         RumbleLabel.Text = UiText.RumbleGainLabel;
         ResetCenterButton.Content = UiText.BtnResetCenter;
         ResetGyroButton.Content = UiText.BtnResetGyro;
+        UpdateTuningSummary();
 
         SectionSystemLabel.Text = UiText.SectionSystem;
         DriverLabel.Text = UiText.DriverLabel;
         UpdateLabel.Text = UiText.UpdateLabel;
-        UpdateActionButton.Content = _availableRelease is not null ? UiText.BtnUpdateNow : UiText.BtnCheckUpdate;
+        if (!_checkingOrUpdating)
+        {
+            UpdateActionButton.Content = _availableRelease is not null ? UiText.BtnUpdateNow : UiText.BtnCheckUpdate;
+        }
+        if (_availableRelease is not null)
+        {
+            UpdateBadgeText.Text = UiText.UpdateAvailableTag(_availableRelease.Version);
+        }
+        LanguageLabel.Text = UiText.LanguageLabel;
         StartWithWindowsCheck.Content = UiText.StartWithWindowsLabel;
         AutoConnectCheck.Content = UiText.AutoConnectLabel;
+        OnlineTestButtonText.Text = UiText.OnlineTestLabel;
+        QuitAppButton.Content = UiText.TrayQuit;
     }
 
     private void PopulateInitialControls()
@@ -163,7 +184,8 @@ public partial class MainWindow : Window
         ModeBleRadio.IsChecked = _settings.ConnectionMode == ConnectionModePreference.Ble;
         ModeUsbRadio.IsChecked = _settings.ConnectionMode == ConnectionModePreference.Usb;
 
-        RebuildBleDeviceList(selectedAddress: _settings.LastBleAddress);
+        RebuildBleDeviceList(_lastBleCandidates, selectedAddress: _settings.LastBleAddress);
+        RebuildLanguageList(selectedCode: _settings.Language);
 
         DeadzoneSlider.Value = _settings.StickDeadzonePercent;
         DeadzoneValueText.Text = $"{_settings.StickDeadzonePercent:F0}%";
@@ -171,11 +193,37 @@ public partial class MainWindow : Window
         double rumblePct = Math.Clamp(Math.Round(_settings.RumbleGain * 100.0), 0, 150);
         RumbleSlider.Value = rumblePct;
         RumbleValueText.Text = $"{rumblePct:F0}%";
+        UpdateTuningSummary();
 
         StartWithWindowsCheck.IsChecked = StartupRegistration.IsEnabled();
         AutoConnectCheck.IsChecked = _settings.AutoConnectOnLaunch;
 
         _service.ApplyTuning(_settings.StickDeadzonePercent, _settings.RumbleGain);
+    }
+
+    private void RebuildLanguageList(string selectedCode)
+    {
+        IReadOnlyList<LanguageChoice> choices = UiText.GetLanguageChoices();
+        bool prevInit = _initializing;
+        _initializing = true;
+        try
+        {
+            LanguageCombo.ItemsSource = choices;
+            int idx = -1;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                if (string.Equals(choices[i].Code, selectedCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            LanguageCombo.SelectedIndex = idx >= 0 ? idx : 0;
+        }
+        finally
+        {
+            _initializing = prevInit;
+        }
     }
 
     private void RebuildBleDeviceList(IReadOnlyList<BleScanCandidate>? candidates = null, string? selectedAddress = null)
@@ -221,6 +269,16 @@ public partial class MainWindow : Window
     public void RefreshFromService()
     {
         BridgeStatusSnapshot snap = _service.GetSnapshot();
+        if (snap.Lifecycle != _lastLifecycle)
+        {
+            bool wasActive = _lastLifecycle is BridgeLifecycleState.Connected or BridgeLifecycleState.Connecting or BridgeLifecycleState.Disconnecting;
+            bool nowInactive = snap.Lifecycle is BridgeLifecycleState.Disconnected or BridgeLifecycleState.Error;
+            _lastLifecycle = snap.Lifecycle;
+            if (wasActive && nowInactive)
+            {
+                _detectedUsbDevices = _service.GetConnectedUsbDevices();
+            }
+        }
         _driverInstalled = snap.DriverInstalled;
 
         switch (snap.Lifecycle)
@@ -342,11 +400,59 @@ public partial class MainWindow : Window
         }
 
         bool editable = snap.Lifecycle is BridgeLifecycleState.Disconnected or BridgeLifecycleState.Error;
+        bool isConnected = snap.Lifecycle == BridgeLifecycleState.Connected;
+        OnlineTestButton.Visibility = isConnected ? Visibility.Visible : Visibility.Collapsed;
+        bool isConnectedUsb = isConnected &&
+                              snap.TransportName?.Contains("USB", StringComparison.OrdinalIgnoreCase) == true;
+        bool isConnectedBle = isConnected && !isConnectedUsb;
+        bool showWiredRow = isConnectedUsb || (!isConnectedBle && _settings.ConnectionMode == ConnectionModePreference.Usb);
+
         ModeAutoRadio.IsEnabled = editable;
         ModeBleRadio.IsEnabled = editable;
         ModeUsbRadio.IsEnabled = editable;
-        BleDeviceCombo.IsEnabled = editable && _settings.ConnectionMode != ConnectionModePreference.Usb;
-        ScanButton.IsEnabled = editable && _settings.ConnectionMode != ConnectionModePreference.Usb;
+
+        if (showWiredRow)
+        {
+            WirelessDeviceLabel.Text = UiText.WiredDeviceLabel;
+            BleDeviceCombo.Visibility = Visibility.Collapsed;
+            WiredDeviceBox.Visibility = Visibility.Visible;
+
+            if (isConnectedUsb)
+            {
+                WiredDeviceText.Text = snap.DeviceDescription ?? "Switch 2 Pro (USB-C)";
+                WiredDeviceText.Foreground = (WpfBrush)FindResource("InkPrimary");
+                WiredDeviceBox.Opacity = 0.72;
+            }
+            else
+            {
+                if (_detectedUsbDevices.Count > 0)
+                {
+                    WiredDeviceText.Text = $"{_detectedUsbDevices[0].ProductName} (USB-C)";
+                    WiredDeviceText.Foreground = (WpfBrush)FindResource("InkPrimary");
+                }
+                else
+                {
+                    WiredDeviceText.Text = UiText.NoUsbDeviceDetected;
+                    WiredDeviceText.Foreground = (WpfBrush)FindResource("InkMuted");
+                }
+                WiredDeviceBox.Opacity = 1.0;
+            }
+
+            ScanButton.Content = UiText.BtnRefresh;
+            ScanButton.IsEnabled = editable;
+        }
+        else
+        {
+            WirelessDeviceLabel.Text = UiText.WirelessDeviceLabel;
+            WiredDeviceBox.Visibility = Visibility.Collapsed;
+            BleDeviceCombo.Visibility = Visibility.Visible;
+            BleDeviceCombo.IsEnabled = editable;
+            if (!_scanningBle)
+            {
+                ScanButton.Content = UiText.BtnScan;
+            }
+            ScanButton.IsEnabled = editable && !_scanningBle;
+        }
     }
 
     public async Task TriggerConnectAsync()
@@ -556,6 +662,16 @@ public partial class MainWindow : Window
 
     private async void OnScanClick(object sender, RoutedEventArgs e)
     {
+        if (_settings.ConnectionMode == ConnectionModePreference.Usb)
+        {
+            ErrorBanner.Visibility = Visibility.Collapsed;
+            _detectedUsbDevices = _service.GetConnectedUsbDevices();
+            RefreshFromService();
+            return;
+        }
+
+        if (_scanningBle) return;
+        _scanningBle = true;
         ScanButton.IsEnabled = false;
         ScanButton.Content = UiText.BtnScanning;
         ErrorBanner.Visibility = Visibility.Collapsed;
@@ -572,6 +688,7 @@ public partial class MainWindow : Window
             }
             else
             {
+                _lastBleCandidates = found;
                 RebuildBleDeviceList(found, selectedAddress: found[0].FormattedAddress);
                 _settings = _settings with
                 {
@@ -588,6 +705,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _scanningBle = false;
             ScanButton.Content = UiText.BtnScan;
             RefreshFromService();
         }
@@ -602,9 +720,32 @@ public partial class MainWindow : Window
                 ? ConnectionModePreference.Usb
                 : ConnectionModePreference.Auto;
 
+        if (mode == ConnectionModePreference.Usb)
+        {
+            _detectedUsbDevices = _service.GetConnectedUsbDevices();
+        }
+
         _settings = _settings with { ConnectionMode = mode };
         SaveSettingsSafe();
         RefreshFromService();
+    }
+
+    private void OnLanguageSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+        if (LanguageCombo.SelectedItem is not LanguageChoice choice) return;
+
+        _settings = _settings with { Language = choice.Code };
+        SaveSettingsSafe();
+
+        // Explicit in-app selection overrides any launch-time flag and takes effect immediately.
+        UiText.SetCliLanguageOverride(null);
+        UiText.SetLanguagePreference(choice.Code);
+        ApplyLocalizedLabels();
+        RebuildLanguageList(selectedCode: choice.Code);
+        RebuildBleDeviceList(_lastBleCandidates, selectedAddress: _settings.LastBleAddress);
+        RefreshFromService();
+        LanguageChanged?.Invoke();
     }
 
     private void OnBleDeviceSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -621,6 +762,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnTuningDisclosureChanged(object sender, RoutedEventArgs e)
+    {
+        bool expanded = TuningDisclosureToggle.IsChecked == true;
+        TuningBodyPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        TuningSummaryText.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        TuningChevronRotate.Angle = expanded ? 180 : 0;
+    }
+
+    private void UpdateTuningSummary()
+    {
+        double deadzone = Math.Round(_settings.StickDeadzonePercent);
+        double rumblePct = Math.Clamp(Math.Round(_settings.RumbleGain * 100.0), 0, 150);
+        TuningSummaryText.Text = UiText.TuningSummary(deadzone, rumblePct);
+    }
+
     private void OnTuningSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_initializing) return;
@@ -635,6 +791,7 @@ public partial class MainWindow : Window
             StickDeadzonePercent = deadzone,
             RumbleGain = rumblePct / 100.0
         };
+        UpdateTuningSummary();
         _service.ApplyTuning(_settings.StickDeadzonePercent, _settings.RumbleGain);
         ScheduleSettingsSave();
     }
@@ -732,6 +889,32 @@ public partial class MainWindow : Window
             AutoConnectOnLaunch = autoConnect
         };
         SaveSettingsSafe();
+    }
+
+    private void OnOnlineTestClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(UiText.OnlineTestUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ErrorBannerText.Text = ex.Message;
+            ErrorBanner.Visibility = Visibility.Visible;
+        }
+    }
+
+    private async void OnQuitAppClick(object sender, RoutedEventArgs e)
+    {
+        QuitAppButton.IsEnabled = false;
+        try
+        {
+            await _requestExitAsync();
+        }
+        catch
+        {
+            QuitAppButton.IsEnabled = true;
+        }
     }
 
     private void OnBleDeviceConnected(string address, string name)

@@ -15,6 +15,7 @@ public enum ConnectionModePreference
 public sealed record BridgeSettings
 {
     public ConnectionModePreference ConnectionMode { get; init; } = ConnectionModePreference.Auto;
+    public string Language { get; init; } = "auto";
     public string? LastBleAddress { get; init; }
     public string? LastBleName { get; init; }
     public double StickDeadzonePercent { get; init; } = 4.0;
@@ -26,12 +27,61 @@ public sealed record BridgeSettings
 
     public BridgeSettings Sanitize() => this with
     {
+        Language = NormalizeLanguageCode(Language),
         StickDeadzonePercent = StickDeadzoneConfig.ClampPercent(StickDeadzonePercent),
         RumbleGain = double.IsFinite(RumbleGain) ? Math.Clamp(Math.Round(RumbleGain, 2), 0.0, 2.0) : 1.0,
         UsbipTcpPort = UsbipTcpPort is >= 1024 and <= 65535 ? UsbipTcpPort : 3240,
         LastBleAddress = string.IsNullOrWhiteSpace(LastBleAddress) ? null : LastBleAddress.Trim().ToUpperInvariant(),
         LastBleName = string.IsNullOrWhiteSpace(LastBleName) ? null : LastBleName.Trim()
     };
+
+    public static string NormalizeLanguageCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "auto";
+        string norm = raw.Trim().Replace('_', '-').ToLowerInvariant();
+        if (norm is "auto" or "system") return "auto";
+        if (norm is "zh-tw" or "zh-hk" or "zh-mo" or "zh-hant" || norm.StartsWith("zh-hant-", StringComparison.Ordinal))
+        {
+            return "zh-TW";
+        }
+        if (norm == "zh" || norm.StartsWith("zh-", StringComparison.Ordinal))
+        {
+            return "zh-CN";
+        }
+        if (norm == "ja" || norm.StartsWith("ja-", StringComparison.Ordinal))
+        {
+            return "ja";
+        }
+        if (norm == "ko" || norm.StartsWith("ko-", StringComparison.Ordinal))
+        {
+            return "ko";
+        }
+        if (norm == "es" || norm.StartsWith("es-", StringComparison.Ordinal))
+        {
+            return "es";
+        }
+        if (norm == "pt" || norm.StartsWith("pt-", StringComparison.Ordinal))
+        {
+            return "pt";
+        }
+        if (norm == "de" || norm.StartsWith("de-", StringComparison.Ordinal))
+        {
+            return "de";
+        }
+        if (norm == "fr" || norm.StartsWith("fr-", StringComparison.Ordinal))
+        {
+            return "fr";
+        }
+        if (norm == "ru" || norm.StartsWith("ru-", StringComparison.Ordinal))
+        {
+            return "ru";
+        }
+        if (norm == "en" || norm.StartsWith("en-", StringComparison.Ordinal))
+        {
+            return "en";
+        }
+        return "auto";
+    }
 }
 
 public static class BridgeSettingsStore

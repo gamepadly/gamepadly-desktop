@@ -34,7 +34,7 @@ Gamepadly Desktop connects your physical Switch 2 Pro Controller over native Win
 | 6-Axis Motion (Gyro & Accel) | Supported | 2-second stationary zero-bias calibration; works with Steam Input & emulators |
 | Dual-Band HD Rumble 2 | Supported | Real-time Switch Pro 1 → Switch 2 Pro translation, 0–150% gain, safe stop-rumble on exit |
 | Battery & Player LEDs | Supported | Live level/charging indicator + host-driven player LED sync |
-| UI Languages & Auto-Updates | Supported | English & 简体中文 (follows Windows UI language) + SHA-256 verified in-app updates |
+| UI Languages & Auto-Updates | Supported | 10 languages: English, 简体中文, 繁體中文, 日本語, 한국어, Español, Português, Deutsch, Français & Русский (follows Windows UI language, switchable in-app) + SHA-256 verified in-app updates |
 | GL / GR / C Buttons & 3.5mm Audio | Not yet | Virtual device emulates standard Switch Pro (`057E:2009`), which does not define these fields |
 
 ## How It Works & Hardware Safety

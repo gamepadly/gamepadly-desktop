@@ -20,8 +20,12 @@ public partial class App : WpfApp
     private BridgeControllerService? _service;
     private MainWindow? _mainWindow;
     private Forms.NotifyIcon? _trayIcon;
+    private Forms.ToolStripMenuItem? _trayOpenItem;
     private Forms.ToolStripMenuItem? _trayConnectItem;
+    private Forms.ToolStripMenuItem? _trayOnlineTestItem;
     private Forms.ToolStripMenuItem? _trayUpdateItem;
+    private Forms.ToolStripMenuItem? _trayQuitItem;
+    private AppReleaseInfo? _latestAvailableRelease;
     private System.Drawing.Icon? _idleIcon;
     private System.Drawing.Icon? _connectedIcon;
     private int _exiting;
@@ -29,7 +33,8 @@ public partial class App : WpfApp
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        UiText.SetLanguageOverride(GetArgValue(e.Args, "--lang"));
+        string? cliLang = GetArgValue(e.Args, "--lang");
+        UiText.SetCliLanguageOverride(cliLang);
 
         DispatcherUnhandledException += (_, args) =>
         {
@@ -115,6 +120,7 @@ public partial class App : WpfApp
         bool isPortable = AppDeploymentManager.IsPortableMode(currentExe, e.Args);
         string settingsPath = BridgeSettingsStore.ResolveDefaultFilePath(AppContext.BaseDirectory, forcePortable);
         BridgeSettings settings = isScreenshot ? new BridgeSettings() : BridgeSettingsStore.Load(settingsPath);
+        UiText.SetLanguagePreference(settings.Language);
         _service = new BridgeControllerService();
         _mainWindow = new MainWindow(
             _service,
@@ -129,6 +135,7 @@ public partial class App : WpfApp
             SetupTrayIcon();
             _service.StateChanged += () => Dispatcher.BeginInvoke(UpdateTrayState);
             _mainWindow.UpdateAvailabilityChanged += release => Dispatcher.BeginInvoke(() => UpdateTrayReleaseHint(release));
+            _mainWindow.LanguageChanged += () => Dispatcher.BeginInvoke(RefreshTrayLocalization);
         }
 
         SessionEnding += (_, _) => HandleSessionEnding();
@@ -165,7 +172,8 @@ public partial class App : WpfApp
         _connectedIcon = AppIconFactory.CreateTrayIcon(connected: true);
 
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add(UiText.TrayOpen, null, (_, _) => ShowMainWindow());
+        _trayOpenItem = new Forms.ToolStripMenuItem(UiText.TrayOpen, null, (_, _) => ShowMainWindow());
+        menu.Items.Add(_trayOpenItem);
 
         _trayConnectItem = new Forms.ToolStripMenuItem(UiText.BtnConnect, null, (_, _) =>
         {
@@ -184,6 +192,22 @@ public partial class App : WpfApp
         });
         menu.Items.Add(_trayConnectItem);
 
+        _trayOnlineTestItem = new Forms.ToolStripMenuItem(UiText.OnlineTestLabel, null, (_, _) =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UiText.OnlineTestUrl)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch { /* non-fatal */ }
+        })
+        {
+            Visible = false
+        };
+        menu.Items.Add(_trayOnlineTestItem);
+
         _trayUpdateItem = new Forms.ToolStripMenuItem(UiText.TrayCheckUpdate, null, (_, _) =>
         {
             Dispatcher.BeginInvoke(async () =>
@@ -198,7 +222,8 @@ public partial class App : WpfApp
         menu.Items.Add(_trayUpdateItem);
 
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(UiText.TrayQuit, null, (_, _) => _ = Dispatcher.InvokeAsync(RequestExitAsync));
+        _trayQuitItem = new Forms.ToolStripMenuItem(UiText.TrayQuit, null, (_, _) => _ = Dispatcher.InvokeAsync(RequestExitAsync));
+        menu.Items.Add(_trayQuitItem);
 
         _trayIcon = new Forms.NotifyIcon
         {
@@ -233,14 +258,28 @@ public partial class App : WpfApp
             _trayConnectItem.Enabled = !isBusy;
             _trayConnectItem.Text = isConnected ? UiText.BtnDisconnect : UiText.BtnConnect;
         }
+        if (_trayOnlineTestItem is not null)
+        {
+            _trayOnlineTestItem.Visible = isConnected;
+        }
     }
 
     private void UpdateTrayReleaseHint(AppReleaseInfo? release)
     {
+        _latestAvailableRelease = release;
         if (_trayUpdateItem is null) return;
         _trayUpdateItem.Text = release is not null
             ? UiText.TrayUpdateAvailable(release.Version)
             : UiText.TrayCheckUpdate;
+    }
+
+    private void RefreshTrayLocalization()
+    {
+        if (_trayOpenItem is not null) _trayOpenItem.Text = UiText.TrayOpen;
+        if (_trayOnlineTestItem is not null) _trayOnlineTestItem.Text = UiText.OnlineTestLabel;
+        if (_trayQuitItem is not null) _trayQuitItem.Text = UiText.TrayQuit;
+        UpdateTrayReleaseHint(_latestAvailableRelease);
+        UpdateTrayState();
     }
 
     private void ShowMainWindow()

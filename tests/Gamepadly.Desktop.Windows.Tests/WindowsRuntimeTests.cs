@@ -69,6 +69,7 @@ public sealed class WindowsRuntimeTests
             var dirty = new BridgeSettings
             {
                 ConnectionMode = ConnectionModePreference.Ble,
+                Language = "zh_Hant_TW",
                 LastBleAddress = " aa:bb:cc:dd:ee:ff ",
                 StickDeadzonePercent = 99.0,
                 RumbleGain = 9.5,
@@ -79,10 +80,23 @@ public sealed class WindowsRuntimeTests
             BridgeSettings loaded = BridgeSettingsStore.Load(portablePath);
 
             Assert.Equal(ConnectionModePreference.Ble, loaded.ConnectionMode);
+            Assert.Equal("zh-TW", loaded.Language);
             Assert.Equal("AA:BB:CC:DD:EE:FF", loaded.LastBleAddress);
             Assert.Equal(20.0, loaded.StickDeadzonePercent);
             Assert.Equal(2.0, loaded.RumbleGain);
             Assert.Equal(3240, loaded.UsbipTcpPort);
+
+            Assert.Equal("auto", BridgeSettings.NormalizeLanguageCode(null));
+            Assert.Equal("auto", BridgeSettings.NormalizeLanguageCode("sv-SE"));
+            Assert.Equal("es", BridgeSettings.NormalizeLanguageCode("es-MX"));
+            Assert.Equal("pt", BridgeSettings.NormalizeLanguageCode("pt_BR"));
+            Assert.Equal("de", BridgeSettings.NormalizeLanguageCode("de-AT"));
+            Assert.Equal("fr", BridgeSettings.NormalizeLanguageCode("fr-CA"));
+            Assert.Equal("ru", BridgeSettings.NormalizeLanguageCode("ru-RU"));
+            Assert.Equal("zh-CN", BridgeSettings.NormalizeLanguageCode("zh"));
+            Assert.Equal("ja", BridgeSettings.NormalizeLanguageCode("ja-JP"));
+            Assert.Equal("ko", BridgeSettings.NormalizeLanguageCode("ko-KR"));
+            Assert.Equal("en", BridgeSettings.NormalizeLanguageCode("en-US"));
         }
         finally
         {
