@@ -49,6 +49,7 @@ Switch 2 Pro (WinRT BLE / USB-C)
 - **Read-only controller safety**: Never writes to controller Flash, NVRAM, or pairing tables (explicitly omits BLE `0x15/0x03` pairing-commit commands); emits neutral zero-amplitude stop rumble packets on disconnect, exit, or Windows shutdown.
 - **Single tray icon, single instance**: Enforces one running desktop instance across versions (`Local\Gamepadly.Desktop.SingleInstance`), cleanly hands off upgrades to the canonical tray path, and requires zero secondary helper processes.
 - **Loopback-only networking**: The embedded USB/IP server binds strictly to `127.0.0.1`.
+- **Clean uninstall**: Quit Gamepadly Desktop from the tray and delete `%LocalAppData%\Gamepadly\Desktop\` (and `%LocalAppData%\GamepadlyDesktop\` for saved settings, or uninstall via **Windows Settings → Apps** if installed with Setup). To remove the virtual USB driver as well, uninstall **USBip** in **Windows Settings → Apps** (if a virtual controller was active during the current boot session, restart Windows before uninstalling the driver).
 
 ## Security, SmartScreen & Checksums
 
