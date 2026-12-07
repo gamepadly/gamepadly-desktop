@@ -32,6 +32,11 @@ public enum ControllerButtons : uint
     C = 1u << 20          // Switch 2 Pro C button
 }
 
+/// <summary>
+/// 6-axis IMU sample in Switch 2 Pro body frame:
+/// +X = right, +Y = forward (toward triggers/USB-C), +Z = up (out of face buttons);
+/// Gyro axes follow the right-hand rule around (+X pitch, +Y roll, +Z yaw).
+/// </summary>
 public readonly record struct ImuSample(
     short AccelX,
     short AccelY,

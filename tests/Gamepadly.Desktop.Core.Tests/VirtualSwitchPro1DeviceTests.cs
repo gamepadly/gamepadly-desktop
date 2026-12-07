@@ -120,13 +120,37 @@ public sealed class VirtualSwitchPro1DeviceTests
         Assert.Equal(0x30, input30![0]);
         Assert.Equal(0x88, input30[3]); // A (0x08) | ZR (0x80)
         Assert.Equal(0x04, input30[5]); // DPadRight (0x04)
+        // Pro 2 body frame (Ax=10, Ay=20, Az=4096, Gx=111, Gy=-222, Gz=333)
+        // -> Pro 1 wire frame (Ax=20, Ay=-10, Az=4096, Gx=-222, Gy=-111, Gz=333)
+        Assert.Equal(20, BinaryPrimitives.ReadInt16LittleEndian(input30.AsSpan(13, 2)));
+        Assert.Equal(-10, BinaryPrimitives.ReadInt16LittleEndian(input30.AsSpan(15, 2)));
         Assert.Equal(4096, BinaryPrimitives.ReadInt16LittleEndian(input30.AsSpan(17, 2)));
-        Assert.Equal(111, BinaryPrimitives.ReadInt16LittleEndian(input30.AsSpan(19, 2)));
+        Assert.Equal(-222, BinaryPrimitives.ReadInt16LittleEndian(input30.AsSpan(19, 2)));
+        Assert.Equal(-111, BinaryPrimitives.ReadInt16LittleEndian(input30.AsSpan(21, 2)));
+        Assert.Equal(333, BinaryPrimitives.ReadInt16LittleEndian(input30.AsSpan(23, 2)));
 
         // 5. Rumble-only report 0x10 triggers callback
         byte[] rumbleOut = [0x10, 0x01, 0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40];
         dev.HandleEndpointOut(1, rumbleOut);
         Assert.NotNull(observedRumble);
         Assert.Equal(8, observedRumble!.Length);
+    }
+
+    [Fact]
+    public void ToPro1ImuFrame_RotatesSwitch2ProAxesToSwitchPro1AndClampsInt16Min()
+    {
+        // Resting Switch 2 Pro on a flat desk: ~0g left-right (X), ~-0.18g forward pitch (Y), +1g up (Z)
+        var resting = SwitchPro1HidReport.ToPro1ImuFrame(new ImuSample(40, -740, 4096, 120, -250, 50));
+        Assert.Equal(-740, resting.AccelX); // Pro 1 +X = forward
+        Assert.Equal(-40, resting.AccelY);  // Pro 1 +Y = left (~0g roll when flat)
+        Assert.Equal(4096, resting.AccelZ); // Pro 1 +Z = up
+        Assert.Equal(-250, resting.GyroX);  // Pro 1 +Gx = roll
+        Assert.Equal(-120, resting.GyroY);  // Pro 1 +Gy = pitch
+        Assert.Equal(50, resting.GyroZ);    // Pro 1 +Gz = yaw
+
+        // Safe negation for short.MinValue (-32768) must never overflow
+        var extreme = SwitchPro1HidReport.ToPro1ImuFrame(new ImuSample(short.MinValue, 0, 0, short.MinValue, 0, 0));
+        Assert.Equal(short.MaxValue, extreme.AccelY);
+        Assert.Equal(short.MaxValue, extreme.GyroY);
     }
 }

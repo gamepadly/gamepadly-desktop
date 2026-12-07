@@ -123,15 +123,34 @@ public static class SwitchPro1HidReport
         dest[2] = (byte)((cy >> 4) & 0xFF);
     }
 
+    /// <summary>
+    /// Rotates a Switch 2 Pro body-frame IMU sample (+X right, +Y forward, +Z up)
+    /// into the native Switch Pro 1 (057E:2009) hardware IMU frame (+X forward, +Y left, +Z up).
+    /// This is a proper right-handed 90-degree rotation around +Z (det = +1), so both
+    /// accelerometer and gyroscope vectors share the exact same transform:
+    /// Pro1.X = +Pro2.Y, Pro1.Y = -Pro2.X, Pro1.Z = +Pro2.Z.
+    /// </summary>
+    public static ImuSample ToPro1ImuFrame(ImuSample body) => new(
+        AccelX: body.AccelY,
+        AccelY: SafeNegate(body.AccelX),
+        AccelZ: body.AccelZ,
+        GyroX: body.GyroY,
+        GyroY: SafeNegate(body.GyroX),
+        GyroZ: body.GyroZ);
+
     private static void WriteImuSample(Span<byte> dest, ImuSample s)
     {
-        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(0, 2), s.AccelX);
-        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(2, 2), s.AccelY);
-        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(4, 2), s.AccelZ);
-        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(6, 2), s.GyroX);
-        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(8, 2), s.GyroY);
-        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(10, 2), s.GyroZ);
+        ImuSample pro1 = ToPro1ImuFrame(s);
+        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(0, 2), pro1.AccelX);
+        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(2, 2), pro1.AccelY);
+        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(4, 2), pro1.AccelZ);
+        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(6, 2), pro1.GyroX);
+        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(8, 2), pro1.GyroY);
+        BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(10, 2), pro1.GyroZ);
     }
+
+    private static short SafeNegate(short value) =>
+        value == short.MinValue ? short.MaxValue : (short)(-value);
 
     private static byte EncodeHat(ControllerButtons b)
     {
