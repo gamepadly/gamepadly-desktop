@@ -2,260 +2,311 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Gamepadly Desktop"
-        Width="448"
+        Width="420"
         SizeToContent="Height"
-        ResizeMode="CanMinimize"
+        WindowStyle="None"
+        ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource CanvasBg}"
+        Background="{StaticResource CardBg}"
         FontFamily="Segoe UI, Microsoft YaHei UI"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
-    <StackPanel Margin="18,14,18,18">
-        <!-- Official Brand Header (v5.1 Lockup + "/ Desktop" sub-product identity, cap-height centered) -->
-        <Grid Margin="2,-1,2,8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+    <Border x:Name="WindowRootBorder"
+            Background="{StaticResource CardBg}"
+            BorderBrush="{StaticResource BorderHairline}"
+            BorderThickness="0">
+        <StackPanel Margin="20,18,20,14">
+            <!-- 1. HEADER: Brand App Icon + Title + Subtitle + Window Controls (matches Gamepadly Link) -->
+            <Grid Background="Transparent"
+                  MouseLeftButtonDown="OnHeaderMouseLeftButtonDown"
+                  Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Viewbox Height="30" Stretch="Uniform" VerticalAlignment="Center">
-                    <!-- Tight width (1130) + vertical bounds symmetric around wordmark cap-height center (y=182 -> 146/292 = 50%) -->
-                    <Canvas Width="1130" Height="292">
-                        <Canvas Canvas.Left="-35" Canvas.Top="-36">
-                            <!-- Official 14x10 pixel controller body + orthogonal Brand Blue pulses (gamepadly-lockup-light.svg) -->
-                            <Path Data="F0 M143 90V108H179V90H233V108H251V126H269V162H287V252H269V270H215V234H197V216H125V234H107V270H53V252H35V162H53V126H71V108H89V90Z M125 144H107V162H89V180H107V198H125V180H143V162H125Z M233 180V162H215V144H197V162H179V180H197V198H215V180Z M215 162V180H197V162Z"
-                                  Fill="{StaticResource InkPrimary}" />
-                            <Path Data="F0 M269 72H287V90H269Z M287 72V54H305V72Z M233 36H251V72H233Z M287 108H323V126H287Z"
-                                  Fill="{StaticResource BrandBlue}" />
-                            <!-- Official custom Gamepadly pixel wordmark (bottom-aligned 0.00u with controller grips) -->
-                            <Path Data="F0 M373 146V218H421V202H393V182H445V226H433V238H361V226H349V138H361V126H445V146Z M513 178H469V158H525V170H537V238H469V226H457V198H469V186H513Z M513 218V206H481V218Z M615 238H591V178H575V238H551V170H563V158H599V166H607V158H643V170H655V238H631V178H615Z M741 198V206H693V218H749V238H681V226H669V170H681V158H737V170H749V198Z M725 178H693V186H725Z M819 178H787V218H819Z M843 226H831V238H787V270H763V170H775V158H831V170H843Z M911 178H867V158H923V170H935V238H867V226H855V198H867V186H911Z M911 218V206H879V218Z M1029 126V238H961V226H949V170H961V158H1005V126Z M1005 178H973V218H1005Z M1069 126V238H1045V126Z M1097 270V250H1141V238H1097V226H1085V158H1109V218H1141V158H1165V258H1153V270Z"
-                                  Fill="{StaticResource InkPrimary}" />
+                <!-- Official 36x36 Obsidian Squircle App Icon (gamepadly-app-icon-dark.svg 512x512 coordinates) -->
+                <Border Grid.Column="0"
+                        Width="36"
+                        Height="36"
+                        CornerRadius="8.5"
+                        Background="{StaticResource InkPrimary}"
+                        VerticalAlignment="Center">
+                    <Viewbox Stretch="Uniform">
+                        <Canvas Width="512" Height="512">
+                            <Path Data="F0 M 220,178 V 200 H 264 V 178 H 330 V 200 H 352 V 222 H 374 V 266 H 396 V 376 H 374 V 398 H 308 V 354 H 286 V 332 H 198 V 354 H 176 V 398 H 110 V 376 H 88 V 266 H 110 V 222 H 132 V 200 H 154 V 178 Z M 198,244 H 176 V 266 H 154 V 288 H 176 V 310 H 198 V 288 H 220 V 266 H 198 Z M 330,288 V 266 H 308 V 244 H 286 V 266 H 264 V 288 H 286 V 310 H 308 V 288 Z M 286,266 H 308 V 288 H 286 Z"
+                                  Fill="#FFFFFF" />
+                            <Path Data="F0 M 374,156 H 396 V 178 H 374 Z M 396,134 H 418 V 156 H 396 Z M 330,112 H 352 V 156 H 330 Z M 396,200 H 440 V 222 H 396 Z"
+                                  Fill="#0A84FF" />
                         </Canvas>
-                    </Canvas>
-                </Viewbox>
+                    </Viewbox>
+                </Border>
 
-                <TextBlock Text="/"
-                           FontFamily="Segoe UI Variable Text, Segoe UI"
-                           FontSize="14.5"
-                           FontWeight="Light"
-                           Foreground="#C7C7CC"
-                           VerticalAlignment="Center"
-                           Margin="8,-1,6,0" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="11,0,8,0">
+                    <TextBlock Text="Gamepadly Desktop"
+                               FontFamily="Segoe UI"
+                               FontSize="15.5"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource InkPrimary}"
+                               LineHeight="20" />
+                    <TextBlock Text="Switch 2 Pro"
+                               FontFamily="Consolas"
+                               FontSize="11"
+                               Foreground="{StaticResource InkSecondary}"
+                               Margin="0,2,0,0" />
+                </StackPanel>
 
-                <TextBlock Text="Desktop"
-                           FontFamily="Segoe UI Variable Text, Segoe UI"
-                           FontSize="14.5"
-                           FontWeight="Medium"
-                           Foreground="{StaticResource InkSecondary}"
-                           VerticalAlignment="Center" />
-            </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="MinimizeButton"
+                            Style="{StaticResource WindowChromeButtonStyle}"
+                            Margin="0,0,2,0"
+                            Click="OnMinimizeClick">
+                        <Path Data="M 0,4.5 H 9"
+                              Width="9"
+                              Height="9"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.5"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round" />
+                    </Button>
+                    <Button x:Name="CloseToTrayButton"
+                            Style="{StaticResource WindowChromeButtonStyle}"
+                            Click="OnCloseToTrayClick">
+                        <Path Data="M 0.5,0.5 L 8.5,8.5 M 8.5,0.5 L 0.5,8.5"
+                              Width="9"
+                              Height="9"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.55"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round" />
+                    </Button>
+                </StackPanel>
+            </Grid>
 
-            <Border Grid.Column="1"
-                    Background="{StaticResource CardBg}"
-                    BorderBrush="{StaticResource BorderHairline}"
-                    BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="7,2"
-                    Margin="0,2,0,0"
-                    VerticalAlignment="Center">
-                <TextBlock x:Name="VersionBadgeText"
-                           Text="v0.1.0"
-                           FontSize="11"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource InkSecondary}" />
+            <!-- 2. PRIMARY STATUS MODULE (Single spacious #F2F2F7 Card — matches Gamepadly Link) -->
+            <Border Background="{StaticResource SubtleBg}"
+                    CornerRadius="12"
+                    Padding="15,14">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Grid Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,7,0">
+                                    <Ellipse x:Name="StatusDotHalo" Width="14" Height="14" Fill="{StaticResource InkMuted}" Opacity="0.18" />
+                                    <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource InkMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock x:Name="StatusTitleText"
+                                           Text="Disconnected"
+                                           FontSize="14"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource InkPrimary}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock x:Name="StatusSubtitleText"
+                                       Text="Ready for Switch 2 Pro Controller"
+                                       FontSize="12"
+                                       Foreground="{StaticResource InkSecondary}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="21,4,0,0" />
+                        </StackPanel>
+
+                        <Button x:Name="PrimaryActionButton"
+                                Grid.Column="1"
+                                Content="Connect"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                VerticalAlignment="Center"
+                                Height="36"
+                                MinWidth="88"
+                                Click="OnPrimaryActionClick" />
+                    </Grid>
+
+                    <!-- 4-column Live Telemetry Strip -->
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Background="{StaticResource CardBg}" CornerRadius="8" Padding="9,7">
+                            <StackPanel>
+                                <TextBlock x:Name="MetricBatteryLabel" Text="Battery" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="MetricBatteryValue" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Background="{StaticResource CardBg}" CornerRadius="8" Padding="9,7">
+                            <StackPanel>
+                                <TextBlock x:Name="MetricRateLabel" Text="Rate" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="MetricRateValue" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="4" Background="{StaticResource CardBg}" CornerRadius="8" Padding="9,7">
+                            <StackPanel>
+                                <TextBlock x:Name="MetricVirtualLabel" Text="Virtual" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="MetricVirtualValue" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="6" Background="{StaticResource CardBg}" CornerRadius="8" Padding="9,7">
+                            <StackPanel>
+                                <TextBlock x:Name="MetricGyroLabel" Text="Gyro" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="MetricGyroValue" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Connected-Only Online Controller Test CTA -->
+                    <Button x:Name="OnlineTestButton"
+                            Visibility="Collapsed"
+                            Margin="0,12,0,0"
+                            Style="{StaticResource TintedActionButtonStyle}"
+                            Click="OnOnlineTestClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="OnlineTestButtonText" Text="Online Controller Test" VerticalAlignment="Center" />
+                            <Path Data="M2,8 L8,2 M3.5,2 H8 V6.5"
+                                  Width="10"
+                                  Height="10"
+                                  Margin="6,1,0,0"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Inline Error Banner (collapsed unless error occurs) -->
+                    <Border x:Name="ErrorBanner"
+                            Visibility="Collapsed"
+                            Background="{StaticResource DangerBg}"
+                            CornerRadius="8"
+                            Padding="10,8"
+                            Margin="0,12,0,0">
+                        <TextBlock x:Name="ErrorBannerText"
+                                   FontSize="12"
+                                   Foreground="{StaticResource DangerInk}"
+                                   TextWrapping="Wrap" />
+                    </Border>
+                </StackPanel>
             </Border>
-        </Grid>
 
-        <!-- Primary Status Card -->
-        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
-            <StackPanel>
+            <!-- Missing-Driver Action Banner (shown only when usbip-win2 is missing or installing) -->
+            <Border x:Name="DriverNoticeBanner"
+                    Visibility="Collapsed"
+                    Background="{StaticResource WarnBg}"
+                    BorderBrush="#FFD699"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="12,9"
+                    Margin="0,12,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="{StaticResource InkMuted}" Margin="0,1,8,0" />
-                            <TextBlock x:Name="StatusTitleText"
-                                       Text="Disconnected"
-                                       FontSize="16"
-                                       FontWeight="SemiBold"
-                                       Foreground="{StaticResource InkPrimary}" />
-                        </StackPanel>
-                        <TextBlock x:Name="StatusSubtitleText"
-                                   Text="Ready for Switch 2 Pro Controller"
-                                   FontSize="13"
-                                   Foreground="{StaticResource InkSecondary}"
-                                   TextTrimming="CharacterEllipsis"
-                                   Margin="17,3,0,0" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock x:Name="DriverLabel" Text="Virtual Driver" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource WarnInk}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="DriverStatusInlineText" Text=" · Not Installed" FontSize="12" Foreground="{StaticResource WarnInk}" VerticalAlignment="Center" />
                     </StackPanel>
 
-                    <Button x:Name="PrimaryActionButton"
+                    <Button x:Name="DriverActionButton"
                             Grid.Column="1"
-                            Content="Connect"
-                            Style="{StaticResource PrimaryButtonStyle}"
-                            VerticalAlignment="Center"
-                            MinWidth="92"
-                            Click="OnPrimaryActionClick" />
+                            Content="Install Driver"
+                            Style="{StaticResource CompactPrimaryButtonStyle}"
+                            MinWidth="104"
+                            Click="OnDriverActionClick" />
                 </Grid>
+            </Border>
 
-                <!-- 4-column Live Telemetry Bar -->
-                <Grid Margin="0,14,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="8" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="8" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="8" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
+            <!-- 3. CONNECTION CONTROLS (Spacious segmented control + crisp outline secondary action) -->
+            <Border Background="{StaticResource SubtleBg}"
+                    CornerRadius="10"
+                    Padding="3"
+                    Margin="0,14,0,0">
+                <UniformGrid Columns="3">
+                    <RadioButton x:Name="ModeAutoRadio" GroupName="ConnMode" Content="Auto" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
+                    <RadioButton x:Name="ModeBleRadio" GroupName="ConnMode" Content="Wireless BLE" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
+                    <RadioButton x:Name="ModeUsbRadio" GroupName="ConnMode" Content="Wired USB" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
+                </UniformGrid>
+            </Border>
 
-                    <Border Grid.Column="0" Background="{StaticResource SubtleBg}" CornerRadius="8" Padding="10,7">
-                        <StackPanel>
-                            <TextBlock x:Name="MetricBatteryLabel" Text="Battery" FontSize="11" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="MetricBatteryValue" Text="—" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Border>
+            <Grid Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="2" Background="{StaticResource SubtleBg}" CornerRadius="8" Padding="10,7">
-                        <StackPanel>
-                            <TextBlock x:Name="MetricRateLabel" Text="Rate" FontSize="11" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="MetricRateValue" Text="—" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Border>
+                <TextBlock x:Name="WirelessDeviceLabel"
+                           Text="Wireless"
+                           FontSize="12.5"
+                           Foreground="{StaticResource InkSecondary}"
+                           VerticalAlignment="Center"
+                           Margin="2,0,10,0" />
 
-                    <Border Grid.Column="4" Background="{StaticResource SubtleBg}" CornerRadius="8" Padding="10,7">
-                        <StackPanel>
-                            <TextBlock x:Name="MetricVirtualLabel" Text="Virtual" FontSize="11" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="MetricVirtualValue" Text="—" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Border>
+                <ComboBox x:Name="BleDeviceCombo"
+                          Grid.Column="1"
+                          Height="32"
+                          Style="{StaticResource CleanComboBoxStyle}"
+                          SelectionChanged="OnBleDeviceSelectionChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
 
-                    <Border Grid.Column="6" Background="{StaticResource SubtleBg}" CornerRadius="8" Padding="10,7">
-                        <StackPanel>
-                            <TextBlock x:Name="MetricGyroLabel" Text="Gyro" FontSize="11" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="MetricGyroValue" Text="—" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Border>
-                </Grid>
-
-                <!-- Connected-Only Online Controller Test CTA -->
-                <Button x:Name="OnlineTestButton"
+                <Border x:Name="WiredDeviceBox"
+                        Grid.Column="1"
                         Visibility="Collapsed"
-                        Margin="0,12,0,0"
-                        Style="{StaticResource TintedActionButtonStyle}"
-                        Click="OnOnlineTestClick">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="OnlineTestButtonText" Text="Online Controller Test" VerticalAlignment="Center" />
-                        <Path Data="M2,8 L8,2 M3.5,2 H8 V6.5"
-                              Width="10"
-                              Height="10"
-                              Margin="6,1,0,0"
-                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                              StrokeThickness="1.5"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              StrokeLineJoin="Round"
-                              VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-
-                <!-- Inline Error Banner (collapsed unless error occurs) -->
-                <Border x:Name="ErrorBanner"
-                        Visibility="Collapsed"
-                        Background="{StaticResource DangerBg}"
+                        Height="32"
+                        Background="{StaticResource SubtleBg}"
+                        BorderBrush="{StaticResource BorderHairline}"
+                        BorderThickness="1"
                         CornerRadius="8"
-                        Padding="10,8"
-                        Margin="0,12,0,0">
-                    <TextBlock x:Name="ErrorBannerText"
+                        Padding="10,0">
+                    <TextBlock x:Name="WiredDeviceText"
+                               Text="Switch 2 Pro (USB-C)"
                                FontSize="12"
-                               Foreground="{StaticResource DangerInk}"
-                               TextWrapping="Wrap" />
-                </Border>
-            </StackPanel>
-        </Border>
-
-        <!-- Connection Section -->
-        <TextBlock x:Name="SectionConnectionLabel" Text="Connection" Style="{StaticResource SectionLabelStyle}" />
-        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,10">
-            <StackPanel>
-                <Border Background="{StaticResource SubtleBg}" CornerRadius="8" Padding="3">
-                    <UniformGrid Columns="3">
-                        <RadioButton x:Name="ModeAutoRadio" GroupName="ConnMode" Content="Auto" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
-                        <RadioButton x:Name="ModeBleRadio" GroupName="ConnMode" Content="Wireless BLE" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
-                        <RadioButton x:Name="ModeUsbRadio" GroupName="ConnMode" Content="Wired USB" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
-                    </UniformGrid>
-                </Border>
-
-                <Grid Margin="0,12,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock x:Name="WirelessDeviceLabel"
-                               Text="Wireless Device"
-                               FontSize="13"
-                               Foreground="{StaticResource InkSecondary}"
+                               Foreground="{StaticResource InkPrimary}"
                                VerticalAlignment="Center"
-                               Margin="0,0,10,0" />
+                               TextTrimming="CharacterEllipsis" />
+                </Border>
 
-                    <ComboBox x:Name="BleDeviceCombo"
-                              Grid.Column="1"
-                              FontSize="12"
-                              Style="{StaticResource CleanComboBoxStyle}"
-                              SelectionChanged="OnBleDeviceSelectionChanged">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
+                <Button x:Name="ScanButton"
+                        Grid.Column="2"
+                        Content="Scan"
+                        Style="{StaticResource OutlineButtonStyle}"
+                        Height="32"
+                        Padding="12,5"
+                        Margin="8,0,0,0"
+                        MinWidth="68"
+                        Click="OnScanClick" />
+            </Grid>
 
-                    <Border x:Name="WiredDeviceBox"
-                            Grid.Column="1"
-                            Visibility="Collapsed"
-                            Height="32"
-                            Background="{StaticResource SubtleBg}"
-                            BorderBrush="{StaticResource BorderHairline}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="10,0">
-                        <TextBlock x:Name="WiredDeviceText"
-                                   Text="Switch 2 Pro (USB-C)"
-                                   FontSize="12.5"
-                                   Foreground="{StaticResource InkPrimary}"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" />
-                    </Border>
+            <!-- 4. PREFERENCES & SYSTEM ROWS (Airy 42px flat rows — matches Gamepadly Link) -->
+            <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,16,0,6" />
 
-                    <Button x:Name="ScanButton"
-                            Grid.Column="2"
-                            Content="Scan"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Margin="8,0,0,0"
-                            MinWidth="68"
-                            Click="OnScanClick" />
-                </Grid>
-            </StackPanel>
-        </Border>
-
-        <!-- Collapsible Tuning Disclosure Card (Collapsed by default; Apple progressive disclosure) -->
-        <Border Background="{StaticResource CardBg}"
-                BorderBrush="{StaticResource BorderHairline}"
-                BorderThickness="1"
-                CornerRadius="12"
-                Margin="0,0,0,14"
-                ClipToBounds="True">
+            <!-- Row 1: Tuning Disclosure Row (clean flat list row; expands inline) -->
             <StackPanel>
                 <ToggleButton x:Name="TuningDisclosureToggle"
+                              Height="42"
                               Style="{StaticResource DisclosureHeaderStyle}"
                               Checked="OnTuningDisclosureChanged"
                               Unchecked="OnTuningDisclosureChanged">
@@ -268,166 +319,148 @@
 
                         <TextBlock x:Name="SectionTuningLabel"
                                    Text="Tuning"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
+                                   FontSize="12.5"
                                    Foreground="{StaticResource InkPrimary}"
                                    VerticalAlignment="Center" />
 
-                        <TextBlock x:Name="TuningSummaryText"
-                                   Grid.Column="1"
-                                   Text="Deadzone 4% · Rumble 100%"
-                                   FontSize="12"
-                                   Foreground="{StaticResource InkMuted}"
-                                   HorizontalAlignment="Right"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"
-                                   Margin="12,0,8,0" />
-
-                        <Path x:Name="TuningChevron"
-                              Grid.Column="2"
-                              Data="M1,1 L5,5 L9,1"
-                              Width="10"
-                              Height="6"
-                              Stroke="{StaticResource InkMuted}"
-                              StrokeThickness="1.5"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              StrokeLineJoin="Round"
-                              VerticalAlignment="Center"
-                              RenderTransformOrigin="0.5,0.5">
-                            <Path.RenderTransform>
-                                <RotateTransform x:Name="TuningChevronRotate" Angle="0" />
-                            </Path.RenderTransform>
-                        </Path>
+                        <Border Grid.Column="2"
+                                Background="{StaticResource SubtleBg}"
+                                BorderBrush="{StaticResource BorderHairline}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Height="30"
+                                Padding="10,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="TuningSummaryText"
+                                           Text="Deadzone 4% · Rumble 100%"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource InkSecondary}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,7,0" />
+                                <Path x:Name="TuningChevron"
+                                      Data="M1,1 L4.5,4.5 L8,1"
+                                      Width="9"
+                                      Height="5.5"
+                                      Stroke="{StaticResource InkSecondary}"
+                                      StrokeThickness="1.4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5">
+                                    <Path.RenderTransform>
+                                        <RotateTransform x:Name="TuningChevronRotate" Angle="0" />
+                                    </Path.RenderTransform>
+                                </Path>
+                            </StackPanel>
+                        </Border>
                     </Grid>
                 </ToggleButton>
 
-                <StackPanel x:Name="TuningBodyPanel" Visibility="Collapsed">
-                    <Border Height="1" Background="{StaticResource BorderHairline}" Margin="16,0,16,12" />
-                    <StackPanel Margin="16,0,16,14" Grid.IsSharedSizeScope="True">
+                <Border x:Name="TuningBodyPanel"
+                        Visibility="Collapsed"
+                        Background="{StaticResource SubtleBg}"
+                        CornerRadius="10"
+                        Padding="13,11"
+                        Margin="0,4,0,6">
+                    <StackPanel Grid.IsSharedSizeScope="True">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" MinWidth="114" SharedSizeGroup="TuningLabel" />
+                                <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="TuningLabel" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="42" />
+                                <ColumnDefinition Width="40" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="DeadzoneLabel" Text="Stick Deadzone" FontSize="13" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock x:Name="DeadzoneLabel" Text="Stick Deadzone" FontSize="12" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <Slider x:Name="DeadzoneSlider" Grid.Column="1" Style="{StaticResource IosSliderStyle}" Minimum="0" Maximum="20" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="4,0,8,0" ValueChanged="OnTuningSliderChanged" />
-                            <TextBlock x:Name="DeadzoneValueText" Grid.Column="2" Text="4%" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource InkSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock x:Name="DeadzoneValueText" Grid.Column="2" Text="4%" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                         </Grid>
 
-                        <Grid Margin="0,10,0,0">
+                        <Grid Margin="0,9,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" MinWidth="114" SharedSizeGroup="TuningLabel" />
+                                <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="TuningLabel" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="42" />
+                                <ColumnDefinition Width="40" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="RumbleLabel" Text="Rumble Strength" FontSize="13" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock x:Name="RumbleLabel" Text="Rumble Strength" FontSize="12" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <Slider x:Name="RumbleSlider" Grid.Column="1" Style="{StaticResource IosSliderStyle}" Minimum="0" Maximum="150" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="4,0,8,0" ValueChanged="OnTuningSliderChanged" />
-                            <TextBlock x:Name="RumbleValueText" Grid.Column="2" Text="100%" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource InkSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock x:Name="RumbleValueText" Grid.Column="2" Text="100%" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                         </Grid>
 
-                        <UniformGrid Columns="2" Margin="0,12,0,0">
-                            <Button x:Name="ResetCenterButton" Content="Reset Stick Center" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,5,0" Click="OnResetCenterClick" />
-                            <Button x:Name="ResetGyroButton" Content="Zero Gyro Bias" Style="{StaticResource SecondaryButtonStyle}" Margin="5,0,0,0" Click="OnResetGyroClick" />
+                        <UniformGrid Columns="2" Margin="0,11,0,0">
+                            <Button x:Name="ResetCenterButton" Content="Reset Stick Center" Style="{StaticResource OutlineButtonStyle}" Height="30" FontSize="12" Padding="8,4" Margin="0,0,5,0" Click="OnResetCenterClick" />
+                            <Button x:Name="ResetGyroButton" Content="Zero Gyro Bias" Style="{StaticResource OutlineButtonStyle}" Height="30" FontSize="12" Padding="8,4" Margin="5,0,0,0" Click="OnResetGyroClick" />
                         </UniformGrid>
                     </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Row 2: Language -->
+            <Grid Height="42">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock x:Name="LanguageLabel"
+                           Text="Language"
+                           FontSize="12.5"
+                           Foreground="{StaticResource InkPrimary}"
+                           VerticalAlignment="Center" />
+
+                <ComboBox x:Name="LanguageCombo"
+                          Grid.Column="1"
+                          Width="124"
+                          Style="{StaticResource CleanComboBoxStyle}"
+                          SelectionChanged="OnLanguageSelectionChanged" />
+            </Grid>
+
+            <!-- Row 3: Launch minimized on sign-in -->
+            <CheckBox x:Name="StartWithWindowsCheck"
+                      Height="42"
+                      Content="Launch minimized on sign-in"
+                      Style="{StaticResource IosSwitchStyle}"
+                      Checked="OnStartWithWindowsChanged"
+                      Unchecked="OnStartWithWindowsChanged" />
+
+            <!-- Row 4: Auto-check updates -->
+            <CheckBox x:Name="AutoCheckUpdatesCheck"
+                      Height="42"
+                      Content="Auto-check updates"
+                      Style="{StaticResource IosSwitchStyle}"
+                      Checked="OnAutoCheckUpdatesChanged"
+                      Unchecked="OnAutoCheckUpdatesChanged" />
+
+            <!-- Row 5: Version & Check / Install Update (matches Gamepadly Link Row 5) -->
+            <Grid Height="42">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="UpdateLabel" Text="Version" FontSize="12.5" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="VersionText" Text="v0.1.0" FontFamily="Consolas" FontSize="11.5" Foreground="{StaticResource InkMuted}" Margin="8,1,0,0" VerticalAlignment="Center" />
+                    <Border x:Name="UpdateBadge" Visibility="Collapsed" Background="{StaticResource BrandBlueSoft}" CornerRadius="6" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="UpdateBadgeText" Text="" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource BrandBlue}" />
+                    </Border>
                 </StackPanel>
-            </StackPanel>
-        </Border>
 
-        <!-- System Section -->
-        <TextBlock x:Name="SectionSystemLabel" Text="System" Style="{StaticResource SectionLabelStyle}" />
-        <Border Style="{StaticResource CardBorderStyle}">
-            <StackPanel>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                <Button x:Name="UpdateActionButton"
+                        Grid.Column="1"
+                        Content="Check Updates"
+                        Style="{StaticResource CompactSecondaryButtonStyle}"
+                        MinWidth="124"
+                        Click="OnUpdateActionClick" />
+            </Grid>
 
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="DriverLabel" Text="Virtual Driver" FontSize="13" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" />
-                        <Border x:Name="DriverBadge" Background="{StaticResource SuccessBg}" CornerRadius="6" Padding="8,2" Margin="10,0,0,0">
-                            <TextBlock x:Name="DriverBadgeText" Text="Ready" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource SuccessInk}" />
-                        </Border>
-                    </StackPanel>
+            <!-- 5. BOTTOM FOOTER: Single Clean Quit Action (matches Gamepadly Link) -->
+            <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,8,0,8" />
 
-                    <Button x:Name="DriverActionButton"
-                            Grid.Column="1"
-                            Content="Refresh"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            MinWidth="76"
-                            Click="OnDriverActionClick" />
-                </Grid>
-
-                <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,11" />
-
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="UpdateLabel" Text="Updates" FontSize="13" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" />
-                        <Border x:Name="UpdateBadge" Background="{StaticResource SubtleBg}" CornerRadius="6" Padding="8,2" Margin="10,0,0,0">
-                            <TextBlock x:Name="UpdateBadgeText" Text="v0.1.0" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource InkSecondary}" />
-                        </Border>
-                    </StackPanel>
-
-                    <Button x:Name="UpdateActionButton"
-                            Grid.Column="1"
-                            Content="Check"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            MinWidth="76"
-                            Click="OnUpdateActionClick" />
-                </Grid>
-
-                <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,11" />
-
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock x:Name="LanguageLabel"
-                               Text="Language"
-                               FontSize="13"
-                               Foreground="{StaticResource InkPrimary}"
-                               VerticalAlignment="Center" />
-
-                    <ComboBox x:Name="LanguageCombo"
-                              Grid.Column="1"
-                              Width="156"
-                              FontSize="12.5"
-                              Style="{StaticResource CleanComboBoxStyle}"
-                              SelectionChanged="OnLanguageSelectionChanged" />
-                </Grid>
-
-                <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,11" />
-
-                <CheckBox x:Name="StartWithWindowsCheck"
-                          Content="Launch minimized on sign-in"
-                          Style="{StaticResource IosSwitchStyle}"
-                          Checked="OnSystemToggleChanged"
-                          Unchecked="OnSystemToggleChanged" />
-
-                <CheckBox x:Name="AutoConnectCheck"
-                          Content="Auto-connect on launch"
-                          Style="{StaticResource IosSwitchStyle}"
-                          Margin="0,10,0,0"
-                          Checked="OnSystemToggleChanged"
-                          Unchecked="OnSystemToggleChanged" />
-            </StackPanel>
-        </Border>
-
-        <!-- Standalone iOS-Style Quit Row -->
-        <Button x:Name="QuitAppButton"
-                Content="Quit"
-                Margin="0,12,0,0"
-                Style="{StaticResource QuietCardActionButtonStyle}"
-                Click="OnQuitAppClick" />
-    </StackPanel>
+            <Button x:Name="QuitAppButton"
+                    Content="Quit Gamepadly Desktop"
+                    Height="32"
+                    Style="{StaticResource FooterQuitButtonStyle}"
+                    Click="OnQuitAppClick" />
+        </StackPanel>
+    </Border>
 </Window>

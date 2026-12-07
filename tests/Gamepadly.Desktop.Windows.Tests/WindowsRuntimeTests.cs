@@ -73,7 +73,8 @@ public sealed class WindowsRuntimeTests
                 LastBleAddress = " aa:bb:cc:dd:ee:ff ",
                 StickDeadzonePercent = 99.0,
                 RumbleGain = 9.5,
-                UsbipTcpPort = 80
+                UsbipTcpPort = 80,
+                LastNotifiedUpdateVersion = " v0.2.0 "
             };
 
             BridgeSettingsStore.Save(dirty, portablePath);
@@ -85,6 +86,27 @@ public sealed class WindowsRuntimeTests
             Assert.Equal(20.0, loaded.StickDeadzonePercent);
             Assert.Equal(2.0, loaded.RumbleGain);
             Assert.Equal(3240, loaded.UsbipTcpPort);
+            Assert.True(loaded.CheckUpdatesOnLaunch);
+            Assert.Equal("0.2.0", loaded.LastNotifiedUpdateVersion);
+
+            Assert.Null(BridgeSettings.NormalizeNotifiedVersion(null));
+            Assert.Null(BridgeSettings.NormalizeNotifiedVersion("not-a-version"));
+            Assert.Null(BridgeSettings.NormalizeNotifiedVersion("0.2.0-beta.1"));
+            Assert.Equal("1.4.2", BridgeSettings.NormalizeNotifiedVersion("v1.4.2"));
+
+            // Backward compatibility: legacy settings.json with removed AutoConnectOnLaunch field loads cleanly.
+            File.WriteAllText(portablePath, """
+                {
+                  "ConnectionMode": "Usb",
+                  "AutoConnectOnLaunch": true,
+                  "CheckUpdatesOnLaunch": false,
+                  "LastNotifiedUpdateVersion": "v0.1.5"
+                }
+                """);
+            BridgeSettings legacy = BridgeSettingsStore.Load(portablePath);
+            Assert.Equal(ConnectionModePreference.Usb, legacy.ConnectionMode);
+            Assert.False(legacy.CheckUpdatesOnLaunch);
+            Assert.Equal("0.1.5", legacy.LastNotifiedUpdateVersion);
 
             Assert.Equal("auto", BridgeSettings.NormalizeLanguageCode(null));
             Assert.Equal("auto", BridgeSettings.NormalizeLanguageCode("sv-SE"));
@@ -258,5 +280,24 @@ public sealed class WindowsRuntimeTests
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("0.2.0", null, true)]
+    [InlineData("0.2.0", "", true)]
+    [InlineData("0.2.0", "0.1.0", true)]
+    [InlineData("0.3.0", "0.2.0", true)]
+    [InlineData("0.2.0", "0.2.0", false)]
+    [InlineData("0.2.0", "v0.2.0", false)]
+    [InlineData("0.2.0", "0.3.0", false)]
+    [InlineData("invalid", null, false)]
+    [InlineData("0.2.0-beta.1", null, false)]
+    [InlineData("0.2.0", "corrupt", true)]
+    public void UpdateManager_ShouldNotifyUpdate_DeduplicatesPerVersionAndNotifiesNewerReleases(
+        string? availableVersion,
+        string? lastNotifiedVersion,
+        bool expected)
+    {
+        Assert.Equal(expected, AppUpdateManager.ShouldNotifyUpdate(availableVersion, lastNotifiedVersion));
     }
 }

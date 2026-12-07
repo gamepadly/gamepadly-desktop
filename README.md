@@ -59,7 +59,7 @@ Switch 2 Pro (WinRT BLE / USB-C)
   ```powershell
   (Get-FileHash .\GamepadlyDesktop-vX.Y.Z-win-x64.exe -Algorithm SHA256).Hash.ToLowerInvariant()
   ```
-- **In-app updates & telemetry**: Update checks query GitHub Releases over HTTPS only, verify PE headers and `SHA256SUMS.txt` before applying updates, and can be disabled via `"CheckUpdatesOnLaunch": false` in `settings.json`. Contains zero telemetry or analytics. See [SECURITY.md](./SECURITY.md) for the full threat model and vulnerability reporting.
+- **In-app updates & telemetry**: Automatic update checks (enabled by default, toggleable via **Auto-check updates** or `"CheckUpdatesOnLaunch": false` in `settings.json`) query GitHub Releases over HTTPS only (at launch and every 12 hours while running), surface a one-time native Windows notification per new release, and verify PE headers and `SHA256SUMS.txt` before applying updates. Contains zero telemetry or analytics. See [SECURITY.md](./SECURITY.md) for the full threat model and vulnerability reporting.
 
 ## Build From Source & CLI
 
@@ -79,10 +79,10 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- scan
 dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble
 
 # Build standalone single-file EXE only
-.\installer\build-installer.ps1 -Version 0.1.0 -SkipInstaller
+.\installer\build-installer.ps1 -Version 0.2.0 -SkipInstaller
 
 # Build both standalone EXE and offline unified Setup EXE (requires Inno Setup 6)
-.\installer\build-installer.ps1 -Version 0.1.0
+.\installer\build-installer.ps1 -Version 0.2.0
 ```
 
 ### Project Structure

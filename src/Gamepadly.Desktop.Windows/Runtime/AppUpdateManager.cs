@@ -107,6 +107,22 @@ public static class AppUpdateManager
         return host == "github.com" || host.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
     }
 
+    public static bool ShouldNotifyUpdate(string? availableVersion, string? lastNotifiedVersion)
+    {
+        if (!AppDeploymentManager.TryParseSemVer(availableVersion, out _, out _, out _))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(lastNotifiedVersion) ||
+            !AppDeploymentManager.TryParseSemVer(lastNotifiedVersion, out _, out _, out _))
+        {
+            return true;
+        }
+
+        return AppDeploymentManager.CompareVersions(availableVersion, lastNotifiedVersion) > 0;
+    }
+
     public static async Task<AppUpdateCheckResult> CheckForUpdateAsync(
         string? currentVersion = null,
         CancellationToken ct = default)

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Windows.Runtime;
 
 namespace Gamepadly.Desktop.Windows.Settings;
 
@@ -21,9 +22,9 @@ public sealed record BridgeSettings
     public double StickDeadzonePercent { get; init; } = 4.0;
     public double RumbleGain { get; init; } = 1.0;
     public int UsbipTcpPort { get; init; } = 3240;
-    public bool AutoConnectOnLaunch { get; init; } = false;
     public bool StartWithWindows { get; init; } = false;
     public bool CheckUpdatesOnLaunch { get; init; } = true;
+    public string? LastNotifiedUpdateVersion { get; init; }
 
     public BridgeSettings Sanitize() => this with
     {
@@ -32,8 +33,17 @@ public sealed record BridgeSettings
         RumbleGain = double.IsFinite(RumbleGain) ? Math.Clamp(Math.Round(RumbleGain, 2), 0.0, 2.0) : 1.0,
         UsbipTcpPort = UsbipTcpPort is >= 1024 and <= 65535 ? UsbipTcpPort : 3240,
         LastBleAddress = string.IsNullOrWhiteSpace(LastBleAddress) ? null : LastBleAddress.Trim().ToUpperInvariant(),
-        LastBleName = string.IsNullOrWhiteSpace(LastBleName) ? null : LastBleName.Trim()
+        LastBleName = string.IsNullOrWhiteSpace(LastBleName) ? null : LastBleName.Trim(),
+        LastNotifiedUpdateVersion = NormalizeNotifiedVersion(LastNotifiedUpdateVersion)
     };
+
+    public static string? NormalizeNotifiedVersion(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return AppDeploymentManager.TryParseSemVer(raw, out int maj, out int min, out int pat)
+            ? $"{maj}.{min}.{pat}"
+            : null;
+    }
 
     public static string NormalizeLanguageCode(string? raw)
     {

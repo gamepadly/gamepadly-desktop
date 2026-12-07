@@ -76,13 +76,14 @@ internal static class UiText
         public required string LanguageLabel { get; init; }
         public required string LanguageFollowSystem { get; init; }
         public required string StartWithWindowsLabel { get; init; }
-        public required string AutoConnectLabel { get; init; }
+        public required string AutoCheckUpdatesLabel { get; init; }
 
         public required string TrayOpen { get; init; }
         public required string OnlineTestLabel { get; init; }
         public required string TrayCheckUpdate { get; init; }
         public required string TrayUpdateAvailableFmt { get; init; }
         public required string TrayQuit { get; init; }
+        public required string QuitAppLabel { get; init; }
         public required string ReadyHint { get; init; }
         public required string ScanNotFound { get; init; }
 
@@ -98,6 +99,8 @@ internal static class UiText
         public required string UpdateRestarting { get; init; }
         public required string UpdateConfirmSetupFmt { get; init; }
         public required string UpdateConfirmSwapFmt { get; init; }
+        public required string UpdateNotifyTitleFmt { get; init; }
+        public required string UpdateNotifyBody { get; init; }
 
         public required string AlreadyRunningElevatedNotice { get; init; }
         public required string UpgradeQuitOldNotice { get; init; }
@@ -246,7 +249,7 @@ internal static class UiText
     public static string LanguageLabel => S.LanguageLabel;
     public static string LanguageFollowSystem => S.LanguageFollowSystem;
     public static string StartWithWindowsLabel => S.StartWithWindowsLabel;
-    public static string AutoConnectLabel => S.AutoConnectLabel;
+    public static string AutoCheckUpdatesLabel => S.AutoCheckUpdatesLabel;
 
     public static string TrayOpen => S.TrayOpen;
     public static string OnlineTestLabel => S.OnlineTestLabel;
@@ -257,6 +260,7 @@ internal static class UiText
     public static string TrayUpdateAvailable(string version) =>
         string.Format(CultureInfo.InvariantCulture, S.TrayUpdateAvailableFmt, version);
     public static string TrayQuit => S.TrayQuit;
+    public static string QuitAppLabel => S.QuitAppLabel;
     public static string ReadyHint => S.ReadyHint;
     public static string ScanNotFound => S.ScanNotFound;
 
@@ -274,6 +278,9 @@ internal static class UiText
     public static string UpdateRestarting => S.UpdateRestarting;
     public static string UpdateConfirmBody(string version, bool useSetup) =>
         string.Format(CultureInfo.InvariantCulture, useSetup ? S.UpdateConfirmSetupFmt : S.UpdateConfirmSwapFmt, version);
+    public static string UpdateNotifyTitle(string version) =>
+        string.Format(CultureInfo.InvariantCulture, S.UpdateNotifyTitleFmt, version);
+    public static string UpdateNotifyBody => S.UpdateNotifyBody;
 
     public static string AlreadyRunningElevatedNotice => S.AlreadyRunningElevatedNotice;
     public static string UpgradeQuitOldNotice => S.UpgradeQuitOldNotice;
@@ -327,16 +334,17 @@ internal static class UiText
             LanguageLabel = "Language",
             LanguageFollowSystem = "Follow System",
             StartWithWindowsLabel = "Launch minimized on sign-in",
-            AutoConnectLabel = "Auto-connect on launch",
+            AutoCheckUpdatesLabel = "Auto-check updates",
             TrayOpen = "Open Gamepadly Desktop",
             OnlineTestLabel = "Online Controller Test",
             TrayCheckUpdate = "Check for Updates",
             TrayUpdateAvailableFmt = "Update to v{0}...",
             TrayQuit = "Quit",
+            QuitAppLabel = "Quit Gamepadly Desktop",
             ReadyHint = "Ready for Switch 2 Pro Controller",
             ScanNotFound = "No Switch 2 Pro found. Hold the top sync button and retry.",
-            UpdateLabel = "Updates",
-            BtnCheckUpdate = "Check",
+            UpdateLabel = "Version",
+            BtnCheckUpdate = "Check Updates",
             BtnCheckingUpdate = "Checking...",
             BtnUpdateNow = "Update",
             UpdateUpToDate = "Up to date",
@@ -347,6 +355,8 @@ internal static class UiText
             UpdateRestarting = "Restarting...",
             UpdateConfirmSetupFmt = "Version v{0} is available.\n\nDownload from GitHub Releases, verify SHA-256, disconnect any active controller, and launch the new installer?",
             UpdateConfirmSwapFmt = "Version v{0} is available.\n\nDownload from GitHub Releases, verify SHA-256, disconnect any active controller, and restart automatically?",
+            UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} available",
+            UpdateNotifyBody = "Click to review and install the update.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop is already running in elevated mode. Open or quit it from the system tray first.",
             UpgradeQuitOldNotice = "An older instance of Gamepadly Desktop is still running.\n\nPlease quit it from the system tray first, then run this version again."
         },
@@ -395,18 +405,19 @@ internal static class UiText
             DriverInstalling = "安装中…",
             DriverRebootNotice = "虚拟驱动已安装完成，请重启电脑一次使其生效（此后使用与软件升级均免重启）。",
             BtnRefresh = "刷新",
-            LanguageLabel = "语言",
+            LanguageLabel = "界面语言",
             LanguageFollowSystem = "跟随系统",
             StartWithWindowsLabel = "开机静默启动到托盘",
-            AutoConnectLabel = "启动后自动连接",
+            AutoCheckUpdatesLabel = "自动检查更新",
             TrayOpen = "打开主窗口",
             OnlineTestLabel = "在线手柄测试",
             TrayCheckUpdate = "检查更新",
             TrayUpdateAvailableFmt = "更新至 v{0}…",
             TrayQuit = "退出",
+            QuitAppLabel = "退出 Gamepadly Desktop",
             ReadyHint = "等待连接 Switch 2 Pro 手柄",
             ScanNotFound = "未发现 Switch 2 Pro 广播，请按住手柄顶部配对键后重试。",
-            UpdateLabel = "软件更新",
+            UpdateLabel = "当前版本",
             BtnCheckUpdate = "检查更新",
             BtnCheckingUpdate = "检查中…",
             BtnUpdateNow = "立即更新",
@@ -418,6 +429,8 @@ internal static class UiText
             UpdateRestarting = "重启中…",
             UpdateConfirmSetupFmt = "发现新版本 v{0}。\n\n将从 GitHub Releases 下载并校验 SHA-256 后启动新版安装程序（当前手柄连接会先安全断开）。是否继续？",
             UpdateConfirmSwapFmt = "发现新版本 v{0}。\n\n将从 GitHub Releases 下载并校验 SHA-256 后自动替换并重启（当前手柄连接会先安全断开）。是否继续？",
+            UpdateNotifyTitleFmt = "发现新版本 v{0}",
+            UpdateNotifyBody = "点击查看并更新 Gamepadly Desktop。",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop 已在管理员模式下运行，请从系统托盘打开或先退出后再启动。",
             UpgradeQuitOldNotice = "检测到旧版 Gamepadly Desktop 正在运行且未能自动退出。\n\n请先右键系统托盘退出旧版，再重新运行本程序。"
         },
@@ -466,18 +479,19 @@ internal static class UiText
             DriverInstalling = "安裝中…",
             DriverRebootNotice = "虛擬驅動已安裝完成，請重新啟動電腦一次使其生效（之後使用與軟體更新皆免重啟）。",
             BtnRefresh = "重新整理",
-            LanguageLabel = "語言",
+            LanguageLabel = "介面語言",
             LanguageFollowSystem = "跟隨系統",
             StartWithWindowsLabel = "開機靜默啟動至系統匣",
-            AutoConnectLabel = "啟動後自動連線",
+            AutoCheckUpdatesLabel = "自動檢查更新",
             TrayOpen = "開啟主視窗",
             OnlineTestLabel = "線上控制器測試",
             TrayCheckUpdate = "檢查更新",
             TrayUpdateAvailableFmt = "更新至 v{0}…",
             TrayQuit = "結束",
+            QuitAppLabel = "結束 Gamepadly Desktop",
             ReadyHint = "等待連線 Switch 2 Pro 控制器",
             ScanNotFound = "未偵測到 Switch 2 Pro 廣播，請長按控制器頂部配對鍵後重試。",
-            UpdateLabel = "軟體更新",
+            UpdateLabel = "目前版本",
             BtnCheckUpdate = "檢查更新",
             BtnCheckingUpdate = "檢查中…",
             BtnUpdateNow = "立即更新",
@@ -489,6 +503,8 @@ internal static class UiText
             UpdateRestarting = "重新啟動中…",
             UpdateConfirmSetupFmt = "發現新版本 v{0}。\n\n將從 GitHub Releases 下載並驗證 SHA-256 後啟動新版安裝程式（目前控制器連線會先安全中斷）。是否繼續？",
             UpdateConfirmSwapFmt = "發現新版本 v{0}。\n\n將從 GitHub Releases 下載並驗證 SHA-256 後自動替換並重啟（目前控制器連線會先安全中斷）。是否繼續？",
+            UpdateNotifyTitleFmt = "發現新版本 v{0}",
+            UpdateNotifyBody = "點擊查看並更新 Gamepadly Desktop。",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop 已在系統管理員模式下執行，請從系統匣開啟或先結束後再啟動。",
             UpgradeQuitOldNotice = "偵測到舊版 Gamepadly Desktop 仍在執行且無法自動結束。\n\n請先右鍵系統匣結束舊版，再重新執行本程式。"
         },
@@ -540,15 +556,16 @@ internal static class UiText
             LanguageLabel = "言語",
             LanguageFollowSystem = "システムに従う",
             StartWithWindowsLabel = "サインイン時に最小化起動",
-            AutoConnectLabel = "起動時に自動接続",
+            AutoCheckUpdatesLabel = "アップデートを自動確認",
             TrayOpen = "メイン画面を開く",
             OnlineTestLabel = "オンライン動作テスト",
             TrayCheckUpdate = "アップデートを確認",
             TrayUpdateAvailableFmt = "v{0} に更新…",
             TrayQuit = "終了",
+            QuitAppLabel = "Gamepadly Desktop を終了",
             ReadyHint = "Switch 2 Pro コントローラーの接続待機中",
             ScanNotFound = "Switch 2 Pro が見つかりませんでした。上部のシンクロボタンを長押しして再試行してください。",
-            UpdateLabel = "アップデート",
+            UpdateLabel = "バージョン",
             BtnCheckUpdate = "確認",
             BtnCheckingUpdate = "確認中…",
             BtnUpdateNow = "今すぐ更新",
@@ -560,6 +577,8 @@ internal static class UiText
             UpdateRestarting = "再起動中…",
             UpdateConfirmSetupFmt = "新しいバージョン v{0} が利用可能です。\n\nGitHub Releases からダウンロードして SHA-256 を検証し、接続中のコントローラーを安全に切断してインストーラーを起動しますか？",
             UpdateConfirmSwapFmt = "新しいバージョン v{0} が利用可能です。\n\nGitHub Releases からダウンロードして SHA-256 を検証し、接続中のコントローラーを安全に切断して自動的に再起動しますか？",
+            UpdateNotifyTitleFmt = "新しいバージョン v{0} が利用可能",
+            UpdateNotifyBody = "クリックして Gamepadly Desktop を更新します。",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop はすでに管理者権限で実行中です。システムトレイから開くか、終了してから再起動してください。",
             UpgradeQuitOldNotice = "古いバージョンの Gamepadly Desktop が実行中で自動終了できませんでした。\n\nシステムトレイから終了してから、このバージョンを再実行してください。"
         },
@@ -611,15 +630,16 @@ internal static class UiText
             LanguageLabel = "언어",
             LanguageFollowSystem = "시스템 언어",
             StartWithWindowsLabel = "로그인 시 트레이로 시작",
-            AutoConnectLabel = "실행 시 자동 연결",
+            AutoCheckUpdatesLabel = "자동으로 업데이트 확인",
             TrayOpen = "메인 창 열기",
             OnlineTestLabel = "온라인 컨트롤러 테스트",
             TrayCheckUpdate = "업데이트 확인",
             TrayUpdateAvailableFmt = "v{0}로 업데이트…",
             TrayQuit = "종료",
+            QuitAppLabel = "Gamepadly Desktop 종료",
             ReadyHint = "Switch 2 Pro 컨트롤러 연결 대기 중",
             ScanNotFound = "Switch 2 Pro가 감지되지 않았습니다. 상단 싱크 버튼을 길게 누른 뒤 다시 시도하세요.",
-            UpdateLabel = "업데이트",
+            UpdateLabel = "버전",
             BtnCheckUpdate = "확인",
             BtnCheckingUpdate = "확인 중…",
             BtnUpdateNow = "업데이트",
@@ -631,6 +651,8 @@ internal static class UiText
             UpdateRestarting = "재시작 중…",
             UpdateConfirmSetupFmt = "새 버전 v{0}을(를) 사용할 수 있습니다.\n\nGitHub Releases에서 다운로드 및 SHA-256 검증 후 현재 연결을 안전하게 해제하고 새 설치 프로그램을 실행할까요?",
             UpdateConfirmSwapFmt = "새 버전 v{0}을(를) 사용할 수 있습니다.\n\nGitHub Releases에서 다운로드 및 SHA-256 검증 후 현재 연결을 안전하게 해제하고 자동으로 재시작할까요?",
+            UpdateNotifyTitleFmt = "새 버전 v{0} 사용 가능",
+            UpdateNotifyBody = "클릭하여 Gamepadly Desktop을 업데이트하세요.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop이 이미 관리자 권한으로 실행 중입니다. 시스템 트레이에서 열거나 먼저 종료한 뒤 다시 실행하세요.",
             UpgradeQuitOldNotice = "이전 버전의 Gamepadly Desktop이 실행 중이며 자동으로 종료되지 않았습니다.\n\n시스템 트레이에서 먼저 종료한 뒤 이 버전을 다시 실행하세요."
         },
@@ -682,15 +704,16 @@ internal static class UiText
             LanguageLabel = "Idioma",
             LanguageFollowSystem = "Seguir sistema",
             StartWithWindowsLabel = "Iniciar minimizado al iniciar sesión",
-            AutoConnectLabel = "Conectar automáticamente al abrir",
+            AutoCheckUpdatesLabel = "Buscar actualizaciones automáticamente",
             TrayOpen = "Abrir Gamepadly Desktop",
             OnlineTestLabel = "Probar mando online",
             TrayCheckUpdate = "Buscar actualizaciones",
             TrayUpdateAvailableFmt = "Actualizar a v{0}...",
             TrayQuit = "Salir",
+            QuitAppLabel = "Salir de Gamepadly Desktop",
             ReadyHint = "Listo para Switch 2 Pro Controller",
             ScanNotFound = "No se encontró un Switch 2 Pro. Mantén pulsado el botón Sync superior e inténtalo de nuevo.",
-            UpdateLabel = "Actualizaciones",
+            UpdateLabel = "Versión",
             BtnCheckUpdate = "Buscar",
             BtnCheckingUpdate = "Buscando...",
             BtnUpdateNow = "Actualizar",
@@ -702,6 +725,8 @@ internal static class UiText
             UpdateRestarting = "Reiniciando...",
             UpdateConfirmSetupFmt = "La versión v{0} está disponible.\n\n¿Descargar desde GitHub Releases, verificar SHA-256, desconectar el mando actual e iniciar el nuevo instalador?",
             UpdateConfirmSwapFmt = "La versión v{0} está disponible.\n\n¿Descargar desde GitHub Releases, verificar SHA-256, desconectar el mando actual y reiniciar automáticamente?",
+            UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} disponible",
+            UpdateNotifyBody = "Haz clic para revisar e instalar la actualización.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop ya se está ejecutando como administrador. Ábrelo o ciérralo desde la bandeja del sistema primero.",
             UpgradeQuitOldNotice = "Una versión anterior de Gamepadly Desktop sigue en ejecución.\n\nCiérrala primero desde la bandeja del sistema y vuelve a abrir esta versión."
         },
@@ -753,15 +778,16 @@ internal static class UiText
             LanguageLabel = "Idioma",
             LanguageFollowSystem = "Seguir sistema",
             StartWithWindowsLabel = "Iniciar minimizado no login",
-            AutoConnectLabel = "Conectar automaticamente ao abrir",
+            AutoCheckUpdatesLabel = "Verificar atualizações automaticamente",
             TrayOpen = "Abrir Gamepadly Desktop",
             OnlineTestLabel = "Testar controle online",
             TrayCheckUpdate = "Verificar atualizações",
             TrayUpdateAvailableFmt = "Atualizar para v{0}...",
             TrayQuit = "Sair",
+            QuitAppLabel = "Sair do Gamepadly Desktop",
             ReadyHint = "Pronto para Switch 2 Pro Controller",
             ScanNotFound = "Nenhum Switch 2 Pro encontrado. Segure o botão Sync superior e tente novamente.",
-            UpdateLabel = "Atualizações",
+            UpdateLabel = "Versão",
             BtnCheckUpdate = "Verificar",
             BtnCheckingUpdate = "Verificando...",
             BtnUpdateNow = "Atualizar",
@@ -773,6 +799,8 @@ internal static class UiText
             UpdateRestarting = "Reiniciando...",
             UpdateConfirmSetupFmt = "A versão v{0} está disponível.\n\nBaixar do GitHub Releases, verificar SHA-256, desconectar o controle ativo e iniciar o novo instalador?",
             UpdateConfirmSwapFmt = "A versão v{0} está disponível.\n\nBaixar do GitHub Releases, verificar SHA-256, desconectar o controle ativo e reiniciar automaticamente?",
+            UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} disponível",
+            UpdateNotifyBody = "Clique para revisar e instalar a atualização.",
             AlreadyRunningElevatedNotice = "O Gamepadly Desktop já está em execução como administrador. Abra ou encerre pela bandeja do sistema primeiro.",
             UpgradeQuitOldNotice = "Uma instância anterior do Gamepadly Desktop ainda está em execução.\n\nEncerre-a primeiro pela bandeja do sistema e execute esta versão novamente."
         },
@@ -824,15 +852,16 @@ internal static class UiText
             LanguageLabel = "Sprache",
             LanguageFollowSystem = "Systemsprache",
             StartWithWindowsLabel = "Minimiert bei Anmeldung starten",
-            AutoConnectLabel = "Beim Start automatisch verbinden",
+            AutoCheckUpdatesLabel = "Automatisch nach Updates suchen",
             TrayOpen = "Gamepadly Desktop öffnen",
             OnlineTestLabel = "Online-Controller-Test",
             TrayCheckUpdate = "Nach Updates suchen",
             TrayUpdateAvailableFmt = "Auf v{0} aktualisieren...",
             TrayQuit = "Beenden",
+            QuitAppLabel = "Gamepadly Desktop beenden",
             ReadyHint = "Bereit für Switch 2 Pro Controller",
             ScanNotFound = "Kein Switch 2 Pro gefunden. Obere Sync-Taste gedrückt halten und erneut versuchen.",
-            UpdateLabel = "Updates",
+            UpdateLabel = "Version",
             BtnCheckUpdate = "Prüfen",
             BtnCheckingUpdate = "Prüft...",
             BtnUpdateNow = "Aktualisieren",
@@ -844,6 +873,8 @@ internal static class UiText
             UpdateRestarting = "Startet neu...",
             UpdateConfirmSetupFmt = "Version v{0} ist verfügbar.\n\nVon GitHub Releases herunterladen, SHA-256 prüfen, aktiven Controller trennen und neues Setup starten?",
             UpdateConfirmSwapFmt = "Version v{0} ist verfügbar.\n\nVon GitHub Releases herunterladen, SHA-256 prüfen, aktiven Controller trennen und automatisch neu starten?",
+            UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} verfügbar",
+            UpdateNotifyBody = "Klicken, um das Update zu prüfen und zu installieren.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop läuft bereits mit Administratorrechten. Bitte zuerst über das Infobereich-Symbol öffnen oder beenden.",
             UpgradeQuitOldNotice = "Eine ältere Instanz von Gamepadly Desktop läuft noch.\n\nBitte zuerst im Infobereich beenden und diese Version erneut starten."
         },
@@ -895,15 +926,16 @@ internal static class UiText
             LanguageLabel = "Langue",
             LanguageFollowSystem = "Langue système",
             StartWithWindowsLabel = "Démarrer réduit à la session",
-            AutoConnectLabel = "Connexion auto au lancement",
+            AutoCheckUpdatesLabel = "Mises à jour automatiques",
             TrayOpen = "Ouvrir Gamepadly Desktop",
             OnlineTestLabel = "Tester la manette en ligne",
             TrayCheckUpdate = "Vérifier les mises à jour",
             TrayUpdateAvailableFmt = "Mettre à jour vers v{0}...",
             TrayQuit = "Quitter",
+            QuitAppLabel = "Quitter Gamepadly Desktop",
             ReadyHint = "Prêt pour la manette Switch 2 Pro",
             ScanNotFound = "Aucune Switch 2 Pro détectée. Maintenez le bouton Sync en haut puis réessayez.",
-            UpdateLabel = "Mises à jour",
+            UpdateLabel = "Version",
             BtnCheckUpdate = "Vérifier",
             BtnCheckingUpdate = "Vérif...",
             BtnUpdateNow = "Mettre à jour",
@@ -915,6 +947,8 @@ internal static class UiText
             UpdateRestarting = "Redémarrage...",
             UpdateConfirmSetupFmt = "La version v{0} est disponible.\n\nTélécharger depuis GitHub Releases, vérifier SHA-256, déconnecter la manette active et lancer le nouvel installateur ?",
             UpdateConfirmSwapFmt = "La version v{0} est disponible.\n\nTélécharger depuis GitHub Releases, vérifier SHA-256, déconnecter la manette active et redémarrer automatiquement ?",
+            UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} disponible",
+            UpdateNotifyBody = "Cliquez pour vérifier et installer la mise à jour.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop s'exécute déjà en mode administrateur. Ouvrez-le ou quittez-le d'abord depuis la zone de notification.",
             UpgradeQuitOldNotice = "Une ancienne instance de Gamepadly Desktop est toujours active.\n\nVeuillez d'abord la quitter depuis la zone de notification, puis relancer cette version."
         },
@@ -966,15 +1000,16 @@ internal static class UiText
             LanguageLabel = "Язык",
             LanguageFollowSystem = "Язык системы",
             StartWithWindowsLabel = "Запуск свёрнутым при входе",
-            AutoConnectLabel = "Автоподключение при запуске",
+            AutoCheckUpdatesLabel = "Проверять обновления автоматически",
             TrayOpen = "Открыть Gamepadly Desktop",
             OnlineTestLabel = "Онлайн-тест геймпада",
             TrayCheckUpdate = "Проверить обновления",
             TrayUpdateAvailableFmt = "Обновить до v{0}…",
             TrayQuit = "Выход",
+            QuitAppLabel = "Выйти из Gamepadly Desktop",
             ReadyHint = "Ожидание Switch 2 Pro Controller",
             ScanNotFound = "Switch 2 Pro не найден. Удерживайте верхнюю кнопку Sync и повторите попытку.",
-            UpdateLabel = "Обновления",
+            UpdateLabel = "Версия",
             BtnCheckUpdate = "Проверить",
             BtnCheckingUpdate = "Проверка…",
             BtnUpdateNow = "Обновить",
@@ -986,6 +1021,8 @@ internal static class UiText
             UpdateRestarting = "Перезапуск…",
             UpdateConfirmSetupFmt = "Доступна версия v{0}.\n\nСкачать с GitHub Releases, проверить SHA-256, безопасно отключить геймпад и запустить новый установщик?",
             UpdateConfirmSwapFmt = "Доступна версия v{0}.\n\nСкачать с GitHub Releases, проверить SHA-256, безопасно отключить геймпад и перезапустить приложение?",
+            UpdateNotifyTitleFmt = "Доступна версия v{0}",
+            UpdateNotifyBody = "Нажмите, чтобы установить обновление Gamepadly Desktop.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop уже запущен от имени администратора. Сначала откройте или закройте его через значок в трее.",
             UpgradeQuitOldNotice = "Предыдущая версия Gamepadly Desktop всё ещё работает.\n\nЗакройте её через значок в трее, затем запустите эту версию снова."
         }

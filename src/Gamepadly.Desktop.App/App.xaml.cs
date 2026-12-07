@@ -128,13 +128,15 @@ public partial class App : WpfApp
             settingsPath,
             isPortable,
             RequestExitAsync,
-            RequestExitForUpdateAsync);
+            RequestExitForUpdateAsync,
+            isScreenshot);
 
         if (!isScreenshot)
         {
             SetupTrayIcon();
             _service.StateChanged += () => Dispatcher.BeginInvoke(UpdateTrayState);
             _mainWindow.UpdateAvailabilityChanged += release => Dispatcher.BeginInvoke(() => UpdateTrayReleaseHint(release));
+            _mainWindow.UpdateNotificationRequested += release => Dispatcher.BeginInvoke(() => ShowUpdateNotification(release));
             _mainWindow.LanguageChanged += () => Dispatcher.BeginInvoke(RefreshTrayLocalization);
         }
 
@@ -155,15 +157,7 @@ public partial class App : WpfApp
             ShowMainWindow();
         }
 
-        if (settings.AutoConnectOnLaunch)
-        {
-            _ = _mainWindow.TriggerConnectAsync();
-        }
-
-        if (settings.CheckUpdatesOnLaunch)
-        {
-            _ = _mainWindow.CheckForUpdatesSilentlyAsync();
-        }
+        _mainWindow.StartAutoUpdateMonitor();
     }
 
     private void SetupTrayIcon()
@@ -233,6 +227,31 @@ public partial class App : WpfApp
             Visible = true
         };
         _trayIcon.DoubleClick += (_, _) => Dispatcher.BeginInvoke(ShowMainWindow);
+        _trayIcon.BalloonTipClicked += (_, _) =>
+        {
+            Dispatcher.BeginInvoke(async () =>
+            {
+                ShowMainWindow();
+                if (_mainWindow is not null && _latestAvailableRelease is not null)
+                {
+                    await _mainWindow.TriggerUpdateActionAsync();
+                }
+            });
+        };
+    }
+
+    private void ShowUpdateNotification(AppReleaseInfo release)
+    {
+        if (_trayIcon is null || Volatile.Read(ref _exiting) != 0) return;
+        try
+        {
+            _trayIcon.ShowBalloonTip(
+                5000,
+                UiText.UpdateNotifyTitle(release.Version),
+                UiText.UpdateNotifyBody,
+                Forms.ToolTipIcon.Info);
+        }
+        catch { /* non-fatal if shell notification area is unavailable */ }
     }
 
     private void UpdateTrayState()
