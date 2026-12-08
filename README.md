@@ -12,10 +12,11 @@ Gamepadly Desktop connects your physical Switch 2 Pro Controller over native Win
 
 <p align="center">
   <a href="https://youtu.be/GiqeRIUGLrk" title="Watch the 70-second setup walkthrough on YouTube">
-    <img src="https://i.ytimg.com/vi/GiqeRIUGLrk/maxresdefault.jpg" alt="Gamepadly Desktop — Switch 2 Pro Wireless on PC (70-second setup walkthrough)" width="680" />
+    <img src="./assets/video-preview.webp" alt="Gamepadly Desktop — Switch 2 Pro Wireless on PC (70-second setup walkthrough)" width="680" />
   </a>
   <br />
-  <sub>▶ <a href="https://youtu.be/GiqeRIUGLrk"><strong>Watch the 70-second setup walkthrough on YouTube</strong></a> (EN / 简体中文 / 日本語 captions)</sub>
+  <br />
+  ▶ <a href="https://youtu.be/GiqeRIUGLrk"><strong>Watch the 70-second setup walkthrough on YouTube</strong></a> · EN / 简体中文 / 日本語 captions
 </p>
 
 ## Quick Start
@@ -28,10 +29,6 @@ Gamepadly Desktop connects your physical Switch 2 Pro Controller over native Win
    - **Wireless Bluetooth LE**: Hold the top **Sync** button on the controller until the LEDs flash, then click **Connect** (or **Scan** to pick a specific controller). No Windows Bluetooth pairing needed, and your Switch 2 console pairing is never overwritten.
    - **Wired USB-C**: **Close Steam first** so Steam does not exclusively lock the Switch 2 Pro vendor interface (`MI_01`), plug in via USB-C, click **Connect**, then reopen Steam normally.
 4. **Verify inputs**: Open Steam or test buttons, sticks, gyro, and HD Rumble directly in Chrome/Edge at **[gamepadly.com](https://gamepadly.com)**.
-
-<p align="center">
-  <img src="./assets/screenshot.png" alt="Gamepadly Desktop main window" width="360" />
-</p>
 
 ## Supported Features & Known Limitations
 
