@@ -233,7 +233,8 @@ public sealed class WindowsRuntimeTests
     }
 
     [Theory]
-    [InlineData("https://github.com/gamepadly/gamepadly-desktop/releases/download/v0.2.0/GamepadlyDesktop-v0.2.0-win-x64.exe", true)]
+    [InlineData("https://github.com/gamepadly/gamepadly-desktop/releases/download/v0.2.1/GamepadlyDesktop.exe", true)]
+    [InlineData("https://github.com/gamepadly/gamepadly-desktop/releases/latest/download/GamepadlyDesktop.exe", true)]
     [InlineData("https://objects.githubusercontent.com/github-production-release-asset/123", true)]
     [InlineData("http://github.com/gamepadly/gamepadly-desktop/file.exe", false)]
     [InlineData("https://evilgithub.com/file.exe", false)]
@@ -243,14 +244,30 @@ public sealed class WindowsRuntimeTests
     }
 
     [Fact]
+    public void UpdateManager_AssetNames_UseUnversionedStandardNames()
+    {
+        Assert.Equal("GamepadlyDesktop.exe", AppUpdateManager.BuildPortableAssetName());
+        Assert.Equal("GamepadlyDesktop-Setup.exe", AppUpdateManager.BuildSetupAssetName());
+    }
+
+    [Fact]
     public void UpdateManager_ParseSha256ForAsset_HandlesBomPrefixAndExactAssetMatch()
     {
         string hashPortable = new('a', 64);
         string hashSetup = new('B', 64);
-        string sums = $"\uFEFF# release checksums\n{hashPortable}  *./GamepadlyDesktop-v0.2.0-win-x64.exe\n{hashSetup}  GamepadlyDesktop-Setup-v0.2.0-x64.exe\nshort  bad.exe\n";
+        string hashLegacyPortable = new('c', 64);
+        string hashLegacySetup = new('d', 64);
+        string sums =
+            $"\uFEFF# release checksums\n" +
+            $"{hashPortable}  *./GamepadlyDesktop.exe\n" +
+            $"{hashSetup}  GamepadlyDesktop-Setup.exe\n" +
+            $"{hashLegacyPortable}  GamepadlyDesktop-v0.2.1-win-x64.exe\n" +
+            $"{hashLegacySetup}  GamepadlyDesktop-Setup-v0.2.1-x64.exe\n" +
+            $"short  bad.exe\n";
 
-        Assert.Equal(hashPortable, AppUpdateManager.ParseSha256ForAsset(sums, "GamepadlyDesktop-v0.2.0-win-x64.exe"));
-        Assert.Equal(hashSetup.ToLowerInvariant(), AppUpdateManager.ParseSha256ForAsset(sums, "GamepadlyDesktop-Setup-v0.2.0-x64.exe"));
+        Assert.Equal(hashPortable, AppUpdateManager.ParseSha256ForAsset(sums, AppUpdateManager.BuildPortableAssetName()));
+        Assert.Equal(hashSetup.ToLowerInvariant(), AppUpdateManager.ParseSha256ForAsset(sums, AppUpdateManager.BuildSetupAssetName()));
+        Assert.Equal(hashLegacyPortable, AppUpdateManager.ParseSha256ForAsset(sums, "GamepadlyDesktop-v0.2.1-win-x64.exe"));
         Assert.Equal(string.Empty, AppUpdateManager.ParseSha256ForAsset(sums, "missing.exe"));
     }
 

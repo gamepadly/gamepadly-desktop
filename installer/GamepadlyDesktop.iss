@@ -3,7 +3,7 @@
 ; BSD-2-Clause usbip-win2 installer only when usbip-win2 is not already installed.
 
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.2.1"
 #endif
 
 #ifndef PublishDir
@@ -18,6 +18,7 @@
 AppId={{8E91C73A-2F5B-4B9E-8C24-9A1D72E4F501}
 AppName=Gamepadly Desktop
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
 AppPublisher=Gamepadly
 AppPublisherURL=https://gamepadly.com
 AppSupportURL=https://github.com/gamepadly/gamepadly-desktop/issues
@@ -29,7 +30,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
 PrivilegesRequired=admin
 OutputDir={#OutputDir}
-OutputBaseFilename=GamepadlyDesktop-Setup-v{#AppVersion}-x64
+OutputBaseFilename=GamepadlyDesktop-Setup
 SetupIconFile=..\assets\app.ico
 UninstallDisplayIcon={app}\GamepadlyDesktop.exe
 LicenseFile=..\LICENSE

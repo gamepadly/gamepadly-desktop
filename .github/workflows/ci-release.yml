@@ -49,8 +49,18 @@ jobs:
         shell: pwsh
         run: |
           $ver = "${{ github.ref_name }}".TrimStart('v')
-          .\installer\build-installer.ps1 -Version $ver -RequireInstaller
-          Get-ChildItem publish\*.exe | Sort-Object Name | ForEach-Object {
+          $isTransition = ($ver -eq '0.2.1')
+          if ($isTransition) {
+            .\installer\build-installer.ps1 -Version $ver -RequireInstaller -IncludeLegacyNames
+          } else {
+            .\installer\build-installer.ps1 -Version $ver -RequireInstaller
+          }
+          $releaseAssets = @(Get-ChildItem publish\*.exe | Sort-Object Name)
+          $expectedCount = if ($isTransition) { 4 } else { 2 }
+          if ($releaseAssets.Count -ne $expectedCount) {
+            throw "Expected $expectedCount EXE assets for v$ver, found $($releaseAssets.Count): $($releaseAssets.Name -join ', ')"
+          }
+          $releaseAssets | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$h  $($_.Name)"
           } | Set-Content publish\SHA256SUMS.txt -Encoding ascii
@@ -61,6 +71,5 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            publish/GamepadlyDesktop-v*-win-x64.exe
-            publish/GamepadlyDesktop-Setup-v*-x64.exe
+            publish/*.exe
             publish/SHA256SUMS.txt

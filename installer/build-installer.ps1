@@ -1,7 +1,8 @@
 param(
-    [string]$Version = "0.2.0",
+    [string]$Version = "0.2.1",
     [switch]$SkipInstaller,
-    [switch]$RequireInstaller
+    [switch]$RequireInstaller,
+    [switch]$IncludeLegacyNames
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,9 +31,15 @@ dotnet publish (Join-Path $Root "src\Gamepadly.Desktop.App\Gamepadly.Desktop.App
 
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed." }
 
-$PortableExe = Join-Path $OutDir "GamepadlyDesktop-v$Version-win-x64.exe"
+$PortableExe = Join-Path $OutDir "GamepadlyDesktop.exe"
 Copy-Item (Join-Path $PublishDir "GamepadlyDesktop.exe") $PortableExe -Force
 Write-Host "  -> Portable binary: $PortableExe" -ForegroundColor Green
+
+if ($IncludeLegacyNames) {
+    $LegacyPortableExe = Join-Path $OutDir "GamepadlyDesktop-v$Version-win-x64.exe"
+    Copy-Item $PortableExe $LegacyPortableExe -Force
+    Write-Host "  -> Legacy compatibility alias: $LegacyPortableExe" -ForegroundColor DarkCyan
+}
 
 if ($SkipInstaller) {
     exit 0
@@ -99,4 +106,12 @@ $IsccArgs += (Join-Path $PSScriptRoot "GamepadlyDesktop.iss")
 & $Iscc @IsccArgs
 
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+
+$SetupExe = Join-Path $OutDir "GamepadlyDesktop-Setup.exe"
+if ($IncludeLegacyNames -and (Test-Path $SetupExe)) {
+    $LegacySetupExe = Join-Path $OutDir "GamepadlyDesktop-Setup-v$Version-x64.exe"
+    Copy-Item $SetupExe $LegacySetupExe -Force
+    Write-Host "  -> Legacy compatibility alias: $LegacySetupExe" -ForegroundColor DarkCyan
+}
+
 Write-Host "Done! Artifacts written to $OutDir" -ForegroundColor Green

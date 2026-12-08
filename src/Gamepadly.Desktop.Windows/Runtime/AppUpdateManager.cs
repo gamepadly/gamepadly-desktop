@@ -86,11 +86,12 @@ public static class AppUpdateManager
         return "0.1.0";
     }
 
-    public static string BuildPortableAssetName(string normalizedVersion) =>
-        $"GamepadlyDesktop-v{normalizedVersion}-win-x64.exe";
+    public const string PortableAssetFileName = "GamepadlyDesktop.exe";
+    public const string SetupAssetFileName = "GamepadlyDesktop-Setup.exe";
 
-    public static string BuildSetupAssetName(string normalizedVersion) =>
-        $"GamepadlyDesktop-Setup-v{normalizedVersion}-x64.exe";
+    public static string BuildPortableAssetName() => PortableAssetFileName;
+
+    public static string BuildSetupAssetName() => SetupAssetFileName;
 
     public static bool IsAllowedApiUri(Uri? uri) =>
         uri is not null &&
@@ -201,8 +202,8 @@ public static class AppUpdateManager
                 string normalized = $"{maj}.{min}.{pat}";
                 string escapedTag = Uri.EscapeDataString(tagName);
                 string downloadBase = $"{ExpectedRepoPrefix}releases/download/{escapedTag}/";
-                string portableName = BuildPortableAssetName(normalized);
-                string setupName = BuildSetupAssetName(normalized);
+                string portableName = BuildPortableAssetName();
+                string setupName = BuildSetupAssetName();
 
                 var release = new AppReleaseInfo(
                     Version: normalized,
@@ -270,8 +271,8 @@ public static class AppUpdateManager
                 htmlUrl = ReleasesPageUrl;
             }
 
-            string portableName = BuildPortableAssetName(normalized);
-            string setupName = BuildSetupAssetName(normalized);
+            string portableName = BuildPortableAssetName();
+            string setupName = BuildSetupAssetName();
             string portableUrl = string.Empty;
             string setupUrl = string.Empty;
             string sumsUrl = string.Empty;
