@@ -4,13 +4,18 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-34C759.svg)](./LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-1C1C1E.svg)](#quick-start)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
+[![YouTube Walkthrough](https://img.shields.io/badge/YouTube-70s%20Walkthrough-FF0000.svg?logo=youtube&logoColor=white)](https://youtu.be/GiqeRIUGLrk)
 
 **Open-source Windows desktop companion for PC controllers — starting with wireless Bluetooth LE & wired USB-C Nintendo Switch 2 Pro Controller support on Windows 10/11.**
 
 Gamepadly Desktop connects your physical Switch 2 Pro Controller over native Windows Bluetooth LE or USB-C and exposes it locally as a standard **Switch Pro (`057E:2009`)** USB HID controller for Steam, emulators, and PC games — with 12-bit calibrated sticks, 6-axis motion, battery telemetry, player LEDs, and dual-band HD Rumble translation.
 
 <p align="center">
-  <img src="./assets/screenshot.png" alt="Gamepadly Desktop main window" width="380" />
+  <a href="https://youtu.be/GiqeRIUGLrk" title="Watch the 70-second setup walkthrough on YouTube">
+    <img src="https://i.ytimg.com/vi/GiqeRIUGLrk/maxresdefault.jpg" alt="Gamepadly Desktop — Switch 2 Pro Wireless on PC (70-second setup walkthrough)" width="680" />
+  </a>
+  <br />
+  <sub>▶ <a href="https://youtu.be/GiqeRIUGLrk"><strong>Watch the 70-second setup walkthrough on YouTube</strong></a> (EN / 简体中文 / 日本語 captions)</sub>
 </p>
 
 ## Quick Start
@@ -23,6 +28,10 @@ Gamepadly Desktop connects your physical Switch 2 Pro Controller over native Win
    - **Wireless Bluetooth LE**: Hold the top **Sync** button on the controller until the LEDs flash, then click **Connect** (or **Scan** to pick a specific controller). No Windows Bluetooth pairing needed, and your Switch 2 console pairing is never overwritten.
    - **Wired USB-C**: **Close Steam first** so Steam does not exclusively lock the Switch 2 Pro vendor interface (`MI_01`), plug in via USB-C, click **Connect**, then reopen Steam normally.
 4. **Verify inputs**: Open Steam or test buttons, sticks, gyro, and HD Rumble directly in Chrome/Edge at **[gamepadly.com](https://gamepadly.com)**.
+
+<p align="center">
+  <img src="./assets/screenshot.png" alt="Gamepadly Desktop main window" width="360" />
+</p>
 
 ## Supported Features & Known Limitations
 
