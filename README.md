@@ -37,11 +37,12 @@ Gamepadly Desktop connects your physical Switch 2 Pro Controller over native Win
 | Wireless Bluetooth LE | Supported | Native Windows WinRT BLE — does not replace system Bluetooth drivers |
 | Wired USB-C | Supported | Native WinUSB + HID (close Steam before connecting, reopen after) |
 | Buttons & 12-bit Sticks | Supported | Auto-center learning + configurable 0–20% inner deadzone |
+| GL / GR Back Buttons | Supported | Live remapping to any of the 18 standard Switch Pro buttons (BLE & USB-C, persisted in `settings.json`, CLI `--gl` / `--gr`) |
 | 6-Axis Motion (Gyro & Accel) | Supported | 2-second stationary zero-bias calibration; works with Steam Input & emulators |
 | Dual-Band HD Rumble 2 | Supported | Real-time Switch Pro 1 → Switch 2 Pro translation, 0–150% gain, safe stop-rumble on exit |
 | Battery & Player LEDs | Supported | Live level/charging indicator + host-driven player LED sync |
 | UI Languages & Auto-Updates | Supported | 10 languages: English, 简体中文, 繁體中文, 日本語, 한국어, Español, Português, Deutsch, Français & Русский (follows Windows UI language, switchable in-app) + SHA-256 verified in-app updates |
-| GL / GR / C Buttons & 3.5mm Audio | Not yet | Virtual device emulates standard Switch Pro (`057E:2009`), which does not define these fields |
+| C Button & 3.5mm Audio | Not yet | Virtual device emulates standard Switch Pro (`057E:2009`), which does not define these fields |
 
 ## How It Works & Hardware Safety
 
@@ -82,13 +83,13 @@ dotnet run --project src/Gamepadly.Desktop.App
 # Or use the CLI directly
 dotnet run --project src/Gamepadly.Desktop.Cli -- doctor
 dotnet run --project src/Gamepadly.Desktop.Cli -- scan
-dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble
+dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --gl l3 --gr r3
 
 # Build standalone single-file EXE only
-.\installer\build-installer.ps1 -Version 0.2.1 -SkipInstaller
+.\installer\build-installer.ps1 -Version 0.3.0 -SkipInstaller
 
 # Build both standalone EXE and offline unified Setup EXE (requires Inno Setup 6)
-.\installer\build-installer.ps1 -Version 0.2.1
+.\installer\build-installer.ps1 -Version 0.3.0
 ```
 
 ### Project Structure
