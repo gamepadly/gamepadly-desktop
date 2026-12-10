@@ -64,6 +64,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
     private int? _attachedVhciPort;
     private int _activeTcpPort = UsbipLocalServer.DefaultPort;
     private double _rumbleGain = 1.0;
+    private BackButtonMapping _backButtonMapping = BackButtonMapping.None;
 
     public event Action? StateChanged;
     public event Action<string>? LogEmitted;
@@ -120,6 +121,18 @@ public sealed class BridgeControllerService : IAsyncDisposable
         }
     }
 
+    public void ApplyBackButtonMapping(BackButtonMapping mapping)
+    {
+        BackButtonMapping clean = mapping.Sanitize();
+        lock (_snapshotGate)
+        {
+            _backButtonMapping = clean;
+        }
+
+        Switch2ToPro1Pipeline? activePipeline = _pipeline;
+        activePipeline?.SetBackButtonMapping(clean);
+    }
+
     public void RecalibrateStickCenter()
     {
         _stickNormalizer.ResetAutoCenter();
@@ -165,6 +178,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
             lock (_snapshotGate) _driverInstalled = true;
             ApplyTuning(clean.StickDeadzonePercent, clean.RumbleGain);
+            ApplyBackButtonMapping(clean.GetBackButtonMapping());
             _activeTcpPort = clean.UsbipTcpPort;
 
             try
@@ -181,8 +195,10 @@ public sealed class BridgeControllerService : IAsyncDisposable
                     await usbip.DetachPortAsync(stalePort, ct).ConfigureAwait(false);
                 }
 
+                BackButtonMapping activeBackButtons;
+                lock (_snapshotGate) activeBackButtons = _backButtonMapping;
                 var virtualDev = new VirtualSwitchPro1Device(busId: VirtualBusId, devNum: 1, log: Log);
-                var pipeline = new Switch2ToPro1Pipeline(transport, virtualDev, Log);
+                var pipeline = new Switch2ToPro1Pipeline(transport, virtualDev, Log, activeBackButtons);
                 var server = new UsbipLocalServer(virtualDev, _activeTcpPort, Log);
 
                 _virtualDevice = virtualDev;

@@ -57,6 +57,8 @@ internal static class Program
               --address <MAC>       Connect directly to a known Switch 2 Pro BLE MAC (e.g. AA:BB:CC:DD:EE:FF)
               --deadzone <0..20>    Stick inner deadzone percentage (default: 4)
               --rumble-gain <0..2>  HD Rumble 2 output gain multiplier (default: 1.0)
+              --gl <button>         Map left back button GL (e.g. a, b, x, y, l3, r3, zl, zr, none)
+              --gr <button>         Map right back button GR (e.g. a, b, x, y, l3, r3, zl, zr, none)
               --port <1024..65535>  Localhost USB/IP TCP port (default: 3240)
               --scan-seconds <N>    BLE scan window in seconds (default: 10)
               --no-attach           Start USB/IP server without invoking usbip.exe attach
@@ -128,6 +130,8 @@ internal static class Program
         ulong? bleAddress = null;
         double deadzone = 4.0;
         double rumbleGain = 1.0;
+        BackButtonTarget gripLeftTarget = BackButtonTarget.None;
+        BackButtonTarget gripRightTarget = BackButtonTarget.None;
         int tcpPort = UsbipLocalServer.DefaultPort;
         int scanSeconds = 10;
         bool autoAttach = true;
@@ -157,6 +161,22 @@ internal static class Program
                     break;
                 case "--rumble-gain" when i + 1 < args.Length:
                     if (double.TryParse(args[++i], CultureInfo.InvariantCulture, out double rg)) rumbleGain = rg;
+                    break;
+                case "--gl" when i + 1 < args.Length:
+                    string glArg = args[++i];
+                    if (!BackButtonMapping.TryParseTarget(glArg, out gripLeftTarget))
+                    {
+                        Console.Error.WriteLine($"Invalid --gl button target: {glArg}");
+                        return 1;
+                    }
+                    break;
+                case "--gr" when i + 1 < args.Length:
+                    string grArg = args[++i];
+                    if (!BackButtonMapping.TryParseTarget(grArg, out gripRightTarget))
+                    {
+                        Console.Error.WriteLine($"Invalid --gr button target: {grArg}");
+                        return 1;
+                    }
                     break;
                 case "--port" when i + 1 < args.Length:
                     if (int.TryParse(args[++i], out int p) && p is >= 1024 and <= 65535) tcpPort = p;
@@ -199,9 +219,15 @@ internal static class Program
             }
 
             const string busId = "1-1";
+            var backButtons = new BackButtonMapping(gripLeftTarget, gripRightTarget).Sanitize();
+            if (backButtons.IsActive)
+            {
+                Console.WriteLine($"[MAIN] Back buttons: GL -> {backButtons.GripLeft}, GR -> {backButtons.GripRight}");
+            }
+
             using var virtualPro1 = new VirtualSwitchPro1Device(busId: busId, devNum: 1, log: Console.WriteLine);
 
-            await using var pipeline = new Switch2ToPro1Pipeline(transport, virtualPro1, Console.WriteLine);
+            await using var pipeline = new Switch2ToPro1Pipeline(transport, virtualPro1, Console.WriteLine, backButtons);
             await using var server = new UsbipLocalServer(virtualPro1, tcpPort, Console.WriteLine, trace);
 
             // Detach any stale virtual ports left over from an abnormal previous exit on this TCP port.

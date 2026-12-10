@@ -16,11 +16,13 @@ public sealed class Switch2ToPro1Pipeline : IAsyncDisposable
     private readonly Action<string> _log;
     private readonly CancellationTokenSource _cts = new();
 
-    private ControllerState _latestState = ControllerState.Neutral();
+    private volatile ControllerState _latestState = ControllerState.Neutral();
+    private int _packedBackButtonMapping;
     private long _forwardedFrames;
     private long _translatedRumbles;
 
     public ControllerState LatestState => _latestState;
+    public BackButtonMapping BackButtonMapping => BackButtonMapping.Unpack(Volatile.Read(ref _packedBackButtonMapping));
     public long ForwardedFrames => Volatile.Read(ref _forwardedFrames);
     public long TranslatedRumbles => Volatile.Read(ref _translatedRumbles);
     public VirtualSwitchPro1Device VirtualDevice => _virtualDevice;
@@ -29,11 +31,13 @@ public sealed class Switch2ToPro1Pipeline : IAsyncDisposable
     public Switch2ToPro1Pipeline(
         IPro2Transport? transport,
         VirtualSwitchPro1Device virtualDevice,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        BackButtonMapping? initialBackButtonMapping = null)
     {
         _transport = transport;
         _virtualDevice = virtualDevice;
         _log = log ?? (_ => { });
+        _packedBackButtonMapping = (initialBackButtonMapping ?? BackButtonMapping.None).Pack();
 
         if (_transport is not null)
         {
@@ -45,11 +49,44 @@ public sealed class Switch2ToPro1Pipeline : IAsyncDisposable
         _virtualDevice.HostAttachmentChanged += OnHostAttachmentChanged;
     }
 
+    /// <summary>
+    /// Updates GL / GR back-button remapping live without reconnecting.
+    /// Re-evaluates the latest physical input immediately so held back buttons reflect changes right away.
+    /// </summary>
+    public void SetBackButtonMapping(BackButtonMapping mapping)
+    {
+        BackButtonMapping clean = mapping.Sanitize();
+        Volatile.Write(ref _packedBackButtonMapping, clean.Pack());
+
+        if (Volatile.Read(ref _forwardedFrames) > 0)
+        {
+            _virtualDevice.UpdateInputState(ApplyBackButtonMapping(_latestState, clean));
+        }
+    }
+
     private void OnPhysicalStateReceived(ControllerState state)
     {
         _latestState = state;
         Interlocked.Increment(ref _forwardedFrames);
-        _virtualDevice.UpdateInputState(state);
+        _virtualDevice.UpdateInputState(ApplyBackButtonMapping(state, BackButtonMapping));
+    }
+
+    private static ControllerState ApplyBackButtonMapping(ControllerState state, BackButtonMapping mapping)
+    {
+        if (!mapping.IsActive)
+        {
+            return state;
+        }
+
+        ControllerButtons mapped = mapping.Apply(state.Buttons);
+        if (mapped == state.Buttons)
+        {
+            return state;
+        }
+
+        ControllerState copy = state.Clone();
+        copy.Buttons = mapped;
+        return copy;
     }
 
     private void OnVirtualRumbleReceived(ReadOnlyMemory<byte> pro1Rumble8)

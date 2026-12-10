@@ -221,6 +221,12 @@ public partial class MainWindow : Window
             ScanButton.Content = UiText.BtnScan;
         }
 
+        SectionBackButtonsLabel.Text = UiText.SectionBackButtons;
+        GripLeftLabel.Text = UiText.GripLeftLabel;
+        GripRightLabel.Text = UiText.GripRightLabel;
+        ClearBackButtonsButton.Content = UiText.BtnClearBackButtons;
+        UpdateBackButtonsSummary();
+
         SectionTuningLabel.Text = UiText.SectionTuning;
         DeadzoneLabel.Text = UiText.StickDeadzoneLabel;
         RumbleLabel.Text = UiText.RumbleGainLabel;
@@ -252,6 +258,7 @@ public partial class MainWindow : Window
         ModeUsbRadio.IsChecked = _settings.ConnectionMode == ConnectionModePreference.Usb;
 
         RebuildBleDeviceList(_lastBleCandidates, selectedAddress: _settings.LastBleAddress);
+        RebuildBackButtonLists(_settings.GripLeftTarget, _settings.GripRightTarget);
         RebuildLanguageList(selectedCode: _settings.Language);
 
         DeadzoneSlider.Value = _settings.StickDeadzonePercent;
@@ -260,12 +267,44 @@ public partial class MainWindow : Window
         double rumblePct = Math.Clamp(Math.Round(_settings.RumbleGain * 100.0), 0, 150);
         RumbleSlider.Value = rumblePct;
         RumbleValueText.Text = $"{rumblePct:F0}%";
+        UpdateBackButtonsSummary();
         UpdateTuningSummary();
 
         StartWithWindowsCheck.IsChecked = _isScreenshot ? _settings.StartWithWindows : StartupRegistration.IsEnabled();
         AutoCheckUpdatesCheck.IsChecked = _settings.CheckUpdatesOnLaunch;
 
         _service.ApplyTuning(_settings.StickDeadzonePercent, _settings.RumbleGain);
+        _service.ApplyBackButtonMapping(_settings.GetBackButtonMapping());
+    }
+
+    private void RebuildBackButtonLists(BackButtonTarget leftTarget, BackButtonTarget rightTarget)
+    {
+        IReadOnlyList<BackButtonChoice> choices = UiText.GetBackButtonChoices();
+        bool prevInit = _initializing;
+        _initializing = true;
+        try
+        {
+            GripLeftCombo.ItemsSource = choices;
+            GripRightCombo.ItemsSource = choices;
+            GripLeftCombo.SelectedIndex = FindBackButtonChoiceIndex(choices, leftTarget);
+            GripRightCombo.SelectedIndex = FindBackButtonChoiceIndex(choices, rightTarget);
+        }
+        finally
+        {
+            _initializing = prevInit;
+        }
+    }
+
+    private static int FindBackButtonChoiceIndex(IReadOnlyList<BackButtonChoice> choices, BackButtonTarget target)
+    {
+        for (int i = 0; i < choices.Count; i++)
+        {
+            if (choices[i].Target == target)
+            {
+                return i;
+            }
+        }
+        return 0;
     }
 
     private void RebuildLanguageList(string selectedCode)
@@ -878,6 +917,7 @@ public partial class MainWindow : Window
         UiText.SetLanguagePreference(choice.Code);
         ApplyLocalizedLabels();
         RebuildLanguageList(selectedCode: choice.Code);
+        RebuildBackButtonLists(_settings.GripLeftTarget, _settings.GripRightTarget);
         RebuildBleDeviceList(_lastBleCandidates, selectedAddress: _settings.LastBleAddress);
         RefreshFromService();
         LanguageChanged?.Invoke();
@@ -895,6 +935,61 @@ public partial class MainWindow : Window
             };
             SaveSettingsSafe();
         }
+    }
+
+    private void OnBackButtonsDisclosureChanged(object sender, RoutedEventArgs e)
+    {
+        bool expanded = BackButtonsDisclosureToggle.IsChecked == true;
+        BackButtonsBodyPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        BackButtonsChevronRotate.Angle = expanded ? 180 : 0;
+    }
+
+    private void UpdateBackButtonsSummary()
+    {
+        BackButtonMapping mapping = _settings.GetBackButtonMapping();
+        BackButtonsSummaryText.Text = UiText.BackButtonsSummary(mapping);
+        BackButtonsSummaryText.Foreground = (WpfBrush)FindResource(mapping.IsActive ? "InkPrimary" : "InkSecondary");
+        BackButtonsSummaryText.FontWeight = mapping.IsActive ? FontWeights.SemiBold : FontWeights.Normal;
+        ClearBackButtonsButton.IsEnabled = mapping.IsActive;
+    }
+
+    private void OnBackButtonSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+
+        BackButtonTarget leftTarget = (GripLeftCombo.SelectedItem as BackButtonChoice)?.Target ?? BackButtonTarget.None;
+        BackButtonTarget rightTarget = (GripRightCombo.SelectedItem as BackButtonChoice)?.Target ?? BackButtonTarget.None;
+        if (leftTarget == _settings.GripLeftTarget && rightTarget == _settings.GripRightTarget)
+        {
+            return;
+        }
+
+        _settings = _settings with
+        {
+            GripLeftTarget = leftTarget,
+            GripRightTarget = rightTarget
+        };
+        UpdateBackButtonsSummary();
+        _service.ApplyBackButtonMapping(_settings.GetBackButtonMapping());
+        SaveSettingsSafe();
+    }
+
+    private void OnClearBackButtonsClick(object sender, RoutedEventArgs e)
+    {
+        if (!_settings.GetBackButtonMapping().IsActive)
+        {
+            return;
+        }
+
+        _settings = _settings with
+        {
+            GripLeftTarget = BackButtonTarget.None,
+            GripRightTarget = BackButtonTarget.None
+        };
+        RebuildBackButtonLists(BackButtonTarget.None, BackButtonTarget.None);
+        UpdateBackButtonsSummary();
+        _service.ApplyBackButtonMapping(BackButtonMapping.None);
+        SaveSettingsSafe();
     }
 
     private void OnTuningDisclosureChanged(object sender, RoutedEventArgs e)

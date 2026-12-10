@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Windows.Driver;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Settings;
@@ -73,6 +74,8 @@ public sealed class WindowsRuntimeTests
                 LastBleAddress = " aa:bb:cc:dd:ee:ff ",
                 StickDeadzonePercent = 99.0,
                 RumbleGain = 9.5,
+                GripLeftTarget = BackButtonTarget.L3,
+                GripRightTarget = BackButtonTarget.B,
                 UsbipTcpPort = 80,
                 LastNotifiedUpdateVersion = " v0.2.0 "
             };
@@ -85,6 +88,9 @@ public sealed class WindowsRuntimeTests
             Assert.Equal("AA:BB:CC:DD:EE:FF", loaded.LastBleAddress);
             Assert.Equal(20.0, loaded.StickDeadzonePercent);
             Assert.Equal(2.0, loaded.RumbleGain);
+            Assert.Equal(BackButtonTarget.L3, loaded.GripLeftTarget);
+            Assert.Equal(BackButtonTarget.B, loaded.GripRightTarget);
+            Assert.Equal(new BackButtonMapping(BackButtonTarget.L3, BackButtonTarget.B), loaded.GetBackButtonMapping());
             Assert.Equal(3240, loaded.UsbipTcpPort);
             Assert.True(loaded.CheckUpdatesOnLaunch);
             Assert.Equal("0.2.0", loaded.LastNotifiedUpdateVersion);
@@ -94,17 +100,22 @@ public sealed class WindowsRuntimeTests
             Assert.Null(BridgeSettings.NormalizeNotifiedVersion("0.2.0-beta.1"));
             Assert.Equal("1.4.2", BridgeSettings.NormalizeNotifiedVersion("v1.4.2"));
 
-            // Backward compatibility: legacy settings.json with removed AutoConnectOnLaunch field loads cleanly.
+            // Backward compatibility: legacy settings.json with removed AutoConnectOnLaunch field
+            // and missing or invalid back-button targets loads cleanly without resetting other fields.
             File.WriteAllText(portablePath, """
                 {
                   "ConnectionMode": "Usb",
                   "AutoConnectOnLaunch": true,
+                  "GripLeftTarget": "InvalidButtonName",
+                  "GripRightTarget": "right_stick",
                   "CheckUpdatesOnLaunch": false,
                   "LastNotifiedUpdateVersion": "v0.1.5"
                 }
                 """);
             BridgeSettings legacy = BridgeSettingsStore.Load(portablePath);
             Assert.Equal(ConnectionModePreference.Usb, legacy.ConnectionMode);
+            Assert.Equal(BackButtonTarget.None, legacy.GripLeftTarget);
+            Assert.Equal(BackButtonTarget.R3, legacy.GripRightTarget);
             Assert.False(legacy.CheckUpdatesOnLaunch);
             Assert.Equal("0.1.5", legacy.LastNotifiedUpdateVersion);
 

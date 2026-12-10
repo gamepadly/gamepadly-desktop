@@ -1,4 +1,5 @@
 using System.Globalization;
+using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Windows.Settings;
 
 namespace Gamepadly.Desktop.App;
@@ -18,6 +19,11 @@ internal enum AppLanguage
 }
 
 internal sealed record LanguageChoice(string Code, string Label)
+{
+    public override string ToString() => Label;
+}
+
+internal sealed record BackButtonChoice(BackButtonTarget Target, string Label)
 {
     public override string ToString() => Label;
 }
@@ -54,6 +60,23 @@ internal static class UiText
         public required string WiredDeviceLabel { get; init; }
         public required string NoDeviceRemembered { get; init; }
         public required string NoUsbDeviceDetected { get; init; }
+
+        public required string SectionBackButtons { get; init; }
+        public required string BackButtonsUnmapped { get; init; }
+        public required string GripLeftLabel { get; init; }
+        public required string GripRightLabel { get; init; }
+        public required string BtnClearBackButtons { get; init; }
+        public required string TargetNone { get; init; }
+        public required string TargetL3 { get; init; }
+        public required string TargetR3 { get; init; }
+        public required string TargetDPadUp { get; init; }
+        public required string TargetDPadDown { get; init; }
+        public required string TargetDPadLeft { get; init; }
+        public required string TargetDPadRight { get; init; }
+        public required string TargetPlus { get; init; }
+        public required string TargetMinus { get; init; }
+        public required string TargetHome { get; init; }
+        public required string TargetCapture { get; init; }
 
         public required string SectionTuning { get; init; }
         public required string TuningSummaryFmt { get; init; }
@@ -226,6 +249,64 @@ internal static class UiText
     public static string NoDeviceRemembered => S.NoDeviceRemembered;
     public static string NoUsbDeviceDetected => S.NoUsbDeviceDetected;
 
+    public static IReadOnlyList<BackButtonChoice> GetBackButtonChoices()
+    {
+        var list = new List<BackButtonChoice>(BackButtonMapping.AllTargets.Count);
+        foreach (BackButtonTarget target in BackButtonMapping.AllTargets)
+        {
+            list.Add(new BackButtonChoice(target, FormatBackButtonTarget(target)));
+        }
+        return list;
+    }
+
+    public static string FormatBackButtonTarget(BackButtonTarget target) => target switch
+    {
+        BackButtonTarget.None => S.TargetNone,
+        BackButtonTarget.A => "A",
+        BackButtonTarget.B => "B",
+        BackButtonTarget.X => "X",
+        BackButtonTarget.Y => "Y",
+        BackButtonTarget.L => "L",
+        BackButtonTarget.R => "R",
+        BackButtonTarget.ZL => "ZL",
+        BackButtonTarget.ZR => "ZR",
+        BackButtonTarget.L3 => S.TargetL3,
+        BackButtonTarget.R3 => S.TargetR3,
+        BackButtonTarget.DPadUp => S.TargetDPadUp,
+        BackButtonTarget.DPadDown => S.TargetDPadDown,
+        BackButtonTarget.DPadLeft => S.TargetDPadLeft,
+        BackButtonTarget.DPadRight => S.TargetDPadRight,
+        BackButtonTarget.Plus => S.TargetPlus,
+        BackButtonTarget.Minus => S.TargetMinus,
+        BackButtonTarget.Home => S.TargetHome,
+        BackButtonTarget.Capture => S.TargetCapture,
+        _ => S.TargetNone
+    };
+
+    public static string BackButtonsSummary(BackButtonMapping mapping)
+    {
+        BackButtonMapping clean = mapping.Sanitize();
+        if (!clean.IsActive)
+        {
+            return S.BackButtonsUnmapped;
+        }
+
+        if (clean.GripLeft != BackButtonTarget.None && clean.GripRight != BackButtonTarget.None)
+        {
+            return $"GL→{BackButtonMapping.ToShortSymbol(clean.GripLeft)} · GR→{BackButtonMapping.ToShortSymbol(clean.GripRight)}";
+        }
+
+        return clean.GripLeft != BackButtonTarget.None
+            ? $"GL→{BackButtonMapping.ToShortSymbol(clean.GripLeft)}"
+            : $"GR→{BackButtonMapping.ToShortSymbol(clean.GripRight)}";
+    }
+
+    public static string SectionBackButtons => S.SectionBackButtons;
+    public static string BackButtonsUnmapped => S.BackButtonsUnmapped;
+    public static string GripLeftLabel => S.GripLeftLabel;
+    public static string GripRightLabel => S.GripRightLabel;
+    public static string BtnClearBackButtons => S.BtnClearBackButtons;
+
     public static string SectionTuning => S.SectionTuning;
     public static string TuningSummary(double deadzonePct, double rumblePct) =>
         string.Format(CultureInfo.InvariantCulture, S.TuningSummaryFmt, deadzonePct, rumblePct);
@@ -314,6 +395,22 @@ internal static class UiText
             WiredDeviceLabel = "Wired",
             NoDeviceRemembered = "Auto-discover nearby",
             NoUsbDeviceDetected = "No USB-C controller detected",
+            SectionBackButtons = "Back Buttons",
+            BackButtonsUnmapped = "Off",
+            GripLeftLabel = "Left Back",
+            GripRightLabel = "Right Back",
+            BtnClearBackButtons = "Clear Mapping",
+            TargetNone = "Unmapped",
+            TargetL3 = "L3 (Left Stick)",
+            TargetR3 = "R3 (Right Stick)",
+            TargetDPadUp = "D-Pad Up",
+            TargetDPadDown = "D-Pad Down",
+            TargetDPadLeft = "D-Pad Left",
+            TargetDPadRight = "D-Pad Right",
+            TargetPlus = "+ (Plus)",
+            TargetMinus = "- (Minus)",
+            TargetHome = "Home",
+            TargetCapture = "Capture",
             SectionTuning = "Tuning",
             TuningSummaryFmt = "Deadzone {0:F0}% · Rumble {1:F0}%",
             StickDeadzoneLabel = "Stick Deadzone",
@@ -388,6 +485,22 @@ internal static class UiText
             WiredDeviceLabel = "有线手柄",
             NoDeviceRemembered = "自动搜索附近手柄",
             NoUsbDeviceDetected = "未检测到 USB-C 手柄",
+            SectionBackButtons = "背键映射",
+            BackButtonsUnmapped = "未设置",
+            GripLeftLabel = "左背键",
+            GripRightLabel = "右背键",
+            BtnClearBackButtons = "清空映射",
+            TargetNone = "未映射",
+            TargetL3 = "L3（左摇杆按下）",
+            TargetR3 = "R3（右摇杆按下）",
+            TargetDPadUp = "十字键 ↑",
+            TargetDPadDown = "十字键 ↓",
+            TargetDPadLeft = "十字键 ←",
+            TargetDPadRight = "十字键 →",
+            TargetPlus = "+（加号）",
+            TargetMinus = "-（减号）",
+            TargetHome = "Home",
+            TargetCapture = "截图键",
             SectionTuning = "调校",
             TuningSummaryFmt = "死区 {0:F0}% · 震动 {1:F0}%",
             StickDeadzoneLabel = "摇杆死区",
@@ -462,6 +575,22 @@ internal static class UiText
             WiredDeviceLabel = "有線裝置",
             NoDeviceRemembered = "自動搜尋附近控制器",
             NoUsbDeviceDetected = "未偵測到 USB-C 控制器",
+            SectionBackButtons = "背鍵對應",
+            BackButtonsUnmapped = "未設定",
+            GripLeftLabel = "左背鍵",
+            GripRightLabel = "右背鍵",
+            BtnClearBackButtons = "清除對應",
+            TargetNone = "未對應",
+            TargetL3 = "L3（左搖桿按下）",
+            TargetR3 = "R3（右搖桿按下）",
+            TargetDPadUp = "十字鍵 ↑",
+            TargetDPadDown = "十字鍵 ↓",
+            TargetDPadLeft = "十字鍵 ←",
+            TargetDPadRight = "十字鍵 →",
+            TargetPlus = "+（加號）",
+            TargetMinus = "-（減號）",
+            TargetHome = "Home",
+            TargetCapture = "擷圖鍵",
             SectionTuning = "調校",
             TuningSummaryFmt = "死區 {0:F0}% · 震動 {1:F0}%",
             StickDeadzoneLabel = "搖桿死區",
@@ -536,6 +665,22 @@ internal static class UiText
             WiredDeviceLabel = "有線機器",
             NoDeviceRemembered = "近くのコントローラーを自動検索",
             NoUsbDeviceDetected = "USB-C コントローラー未検出",
+            SectionBackButtons = "背面ボタン",
+            BackButtonsUnmapped = "オフ",
+            GripLeftLabel = "左背面",
+            GripRightLabel = "右背面",
+            BtnClearBackButtons = "割り当てを解除",
+            TargetNone = "割り当てなし",
+            TargetL3 = "L3（Lスティック）",
+            TargetR3 = "R3（Rスティック）",
+            TargetDPadUp = "十字ボタン ↑",
+            TargetDPadDown = "十字ボタン ↓",
+            TargetDPadLeft = "十字ボタン ←",
+            TargetDPadRight = "十字ボタン →",
+            TargetPlus = "+ ボタン",
+            TargetMinus = "- ボタン",
+            TargetHome = "HOME",
+            TargetCapture = "キャプチャー",
             SectionTuning = "調整",
             TuningSummaryFmt = "デッドゾーン {0:F0}% · 振動 {1:F0}%",
             StickDeadzoneLabel = "スティックデッドゾーン",
@@ -610,6 +755,22 @@ internal static class UiText
             WiredDeviceLabel = "유선 장치",
             NoDeviceRemembered = "주변 컨트롤러 자동 검색",
             NoUsbDeviceDetected = "USB-C 컨트롤러 미감지",
+            SectionBackButtons = "백 버튼",
+            BackButtonsUnmapped = "꺼짐",
+            GripLeftLabel = "왼쪽 백",
+            GripRightLabel = "오른쪽 백",
+            BtnClearBackButtons = "매핑 초기화",
+            TargetNone = "지정 안 함",
+            TargetL3 = "L3 (왼쪽 스틱)",
+            TargetR3 = "R3 (오른쪽 스틱)",
+            TargetDPadUp = "십자키 ↑",
+            TargetDPadDown = "십자키 ↓",
+            TargetDPadLeft = "십자키 ←",
+            TargetDPadRight = "십자키 →",
+            TargetPlus = "+ (플러스)",
+            TargetMinus = "- (마이너스)",
+            TargetHome = "Home",
+            TargetCapture = "캡처",
             SectionTuning = "보정",
             TuningSummaryFmt = "데드존 {0:F0}% · 진동 {1:F0}%",
             StickDeadzoneLabel = "스틱 데드존",
@@ -684,6 +845,22 @@ internal static class UiText
             WiredDeviceLabel = "Por cable",
             NoDeviceRemembered = "Detectar automáticamente",
             NoUsbDeviceDetected = "No se detecta mando USB-C",
+            SectionBackButtons = "Botones traseros",
+            BackButtonsUnmapped = "Desactivado",
+            GripLeftLabel = "Trasero izq.",
+            GripRightLabel = "Trasero der.",
+            BtnClearBackButtons = "Borrar asignación",
+            TargetNone = "Sin asignar",
+            TargetL3 = "L3 (Stick izq.)",
+            TargetR3 = "R3 (Stick der.)",
+            TargetDPadUp = "Cruceta ↑",
+            TargetDPadDown = "Cruceta ↓",
+            TargetDPadLeft = "Cruceta ←",
+            TargetDPadRight = "Cruceta →",
+            TargetPlus = "+ (Más)",
+            TargetMinus = "- (Menos)",
+            TargetHome = "Home",
+            TargetCapture = "Captura",
             SectionTuning = "Ajustes",
             TuningSummaryFmt = "Zona muerta {0:F0}% · Vibración {1:F0}%",
             StickDeadzoneLabel = "Zona muerta",
@@ -758,6 +935,22 @@ internal static class UiText
             WiredDeviceLabel = "Com fio",
             NoDeviceRemembered = "Descobrir automaticamente",
             NoUsbDeviceDetected = "Nenhum controle USB-C detectado",
+            SectionBackButtons = "Botões traseiros",
+            BackButtonsUnmapped = "Desativado",
+            GripLeftLabel = "Traseiro esq.",
+            GripRightLabel = "Traseiro dir.",
+            BtnClearBackButtons = "Limpar mapeamento",
+            TargetNone = "Sem função",
+            TargetL3 = "L3 (Analógico esq.)",
+            TargetR3 = "R3 (Analógico dir.)",
+            TargetDPadUp = "Direcional ↑",
+            TargetDPadDown = "Direcional ↓",
+            TargetDPadLeft = "Direcional ←",
+            TargetDPadRight = "Direcional →",
+            TargetPlus = "+ (Mais)",
+            TargetMinus = "- (Menos)",
+            TargetHome = "Home",
+            TargetCapture = "Captura",
             SectionTuning = "Ajustes",
             TuningSummaryFmt = "Zona morta {0:F0}% · Vibração {1:F0}%",
             StickDeadzoneLabel = "Zona morta",
@@ -832,6 +1025,22 @@ internal static class UiText
             WiredDeviceLabel = "Kabel",
             NoDeviceRemembered = "Automatisch suchen",
             NoUsbDeviceDetected = "Kein USB-C-Controller erkannt",
+            SectionBackButtons = "Rückseiten-Tasten",
+            BackButtonsUnmapped = "Aus",
+            GripLeftLabel = "Hinten links",
+            GripRightLabel = "Hinten rechts",
+            BtnClearBackButtons = "Belegung löschen",
+            TargetNone = "Nicht belegt",
+            TargetL3 = "L3 (Linker Stick)",
+            TargetR3 = "R3 (Rechter Stick)",
+            TargetDPadUp = "Steuerkreuz ↑",
+            TargetDPadDown = "Steuerkreuz ↓",
+            TargetDPadLeft = "Steuerkreuz ←",
+            TargetDPadRight = "Steuerkreuz →",
+            TargetPlus = "+ (Plus)",
+            TargetMinus = "- (Minus)",
+            TargetHome = "Home",
+            TargetCapture = "Aufnahme",
             SectionTuning = "Feinabstimmung",
             TuningSummaryFmt = "Totzone {0:F0}% · Vibration {1:F0}%",
             StickDeadzoneLabel = "Totzone",
@@ -906,6 +1115,22 @@ internal static class UiText
             WiredDeviceLabel = "Filaire",
             NoDeviceRemembered = "Détection automatique",
             NoUsbDeviceDetected = "Aucune manette USB-C détectée",
+            SectionBackButtons = "Boutons arrière",
+            BackButtonsUnmapped = "Désactivé",
+            GripLeftLabel = "Arrière gauche",
+            GripRightLabel = "Arrière droit",
+            BtnClearBackButtons = "Réinitialiser",
+            TargetNone = "Non assigné",
+            TargetL3 = "L3 (Stick gauche)",
+            TargetR3 = "R3 (Stick droit)",
+            TargetDPadUp = "Croix ↑",
+            TargetDPadDown = "Croix ↓",
+            TargetDPadLeft = "Croix ←",
+            TargetDPadRight = "Croix →",
+            TargetPlus = "+ (Plus)",
+            TargetMinus = "- (Moins)",
+            TargetHome = "Home",
+            TargetCapture = "Capture",
             SectionTuning = "Réglages",
             TuningSummaryFmt = "Zone morte {0:F0}% · Vibration {1:F0}%",
             StickDeadzoneLabel = "Zone morte",
@@ -980,6 +1205,22 @@ internal static class UiText
             WiredDeviceLabel = "Кабель",
             NoDeviceRemembered = "Автопоиск поблизости",
             NoUsbDeviceDetected = "Геймпад USB-C не обнаружен",
+            SectionBackButtons = "Задние кнопки",
+            BackButtonsUnmapped = "Выкл.",
+            GripLeftLabel = "Левая задняя",
+            GripRightLabel = "Правая задняя",
+            BtnClearBackButtons = "Сбросить",
+            TargetNone = "Не назначено",
+            TargetL3 = "L3 (Левый стик)",
+            TargetR3 = "R3 (Правый стик)",
+            TargetDPadUp = "Крестовина ↑",
+            TargetDPadDown = "Крестовина ↓",
+            TargetDPadLeft = "Крестовина ←",
+            TargetDPadRight = "Крестовина →",
+            TargetPlus = "+ (Плюс)",
+            TargetMinus = "- (Минус)",
+            TargetHome = "Home",
+            TargetCapture = "Снимок",
             SectionTuning = "Настройка",
             TuningSummaryFmt = "Мёртвая зона {0:F0}% · Вибрация {1:F0}%",
             StickDeadzoneLabel = "Мёртвая зона",

@@ -21,16 +21,23 @@ public sealed record BridgeSettings
     public string? LastBleName { get; init; }
     public double StickDeadzonePercent { get; init; } = 4.0;
     public double RumbleGain { get; init; } = 1.0;
+    public BackButtonTarget GripLeftTarget { get; init; } = BackButtonTarget.None;
+    public BackButtonTarget GripRightTarget { get; init; } = BackButtonTarget.None;
     public int UsbipTcpPort { get; init; } = 3240;
     public bool StartWithWindows { get; init; } = false;
     public bool CheckUpdatesOnLaunch { get; init; } = true;
     public string? LastNotifiedUpdateVersion { get; init; }
+
+    public BackButtonMapping GetBackButtonMapping() =>
+        new BackButtonMapping(GripLeftTarget, GripRightTarget).Sanitize();
 
     public BridgeSettings Sanitize() => this with
     {
         Language = NormalizeLanguageCode(Language),
         StickDeadzonePercent = StickDeadzoneConfig.ClampPercent(StickDeadzonePercent),
         RumbleGain = double.IsFinite(RumbleGain) ? Math.Clamp(Math.Round(RumbleGain, 2), 0.0, 2.0) : 1.0,
+        GripLeftTarget = BackButtonMapping.SanitizeTarget(GripLeftTarget),
+        GripRightTarget = BackButtonMapping.SanitizeTarget(GripRightTarget),
         UsbipTcpPort = UsbipTcpPort is >= 1024 and <= 65535 ? UsbipTcpPort : 3240,
         LastBleAddress = string.IsNullOrWhiteSpace(LastBleAddress) ? null : LastBleAddress.Trim().ToUpperInvariant(),
         LastBleName = string.IsNullOrWhiteSpace(LastBleName) ? null : LastBleName.Trim(),
