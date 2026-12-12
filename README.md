@@ -86,10 +86,10 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- scan
 dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --gl l3 --gr r3
 
 # Build standalone single-file EXE only
-.\installer\build-installer.ps1 -Version 0.3.0 -SkipInstaller
+.\installer\build-installer.ps1 -Version 0.3.1 -SkipInstaller
 
 # Build both standalone EXE and offline unified Setup EXE (requires Inno Setup 6)
-.\installer\build-installer.ps1 -Version 0.3.0
+.\installer\build-installer.ps1 -Version 0.3.1
 ```
 
 ### Project Structure
