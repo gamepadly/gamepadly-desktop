@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
@@ -8,9 +9,40 @@ using Gamepadly.Desktop.Core.Transport;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using Windows.Devices.Radios;
 using Windows.Storage.Streams;
 
 namespace Gamepadly.Desktop.Windows.Transport;
+
+public enum BleScanFailureReason
+{
+    NoBluetoothAdapter,
+    BluetoothLowEnergyUnsupported,
+    BluetoothRadioOff,
+    BluetoothDisabledByPolicy,
+    BluetoothWatcherError
+}
+
+public sealed class BleScanException : IOException
+{
+    public BleScanFailureReason Reason { get; }
+    public BluetoothError? NativeError { get; }
+
+    public BleScanException(BleScanFailureReason reason, string message, BluetoothError? nativeError = null, Exception? innerException = null)
+        : base(message, innerException)
+    {
+        Reason = reason;
+        NativeError = nativeError;
+    }
+}
+
+public sealed record BleAdapterStatus(
+    bool AdapterPresent,
+    bool LowEnergySupported,
+    bool CentralRoleSupported,
+    bool ExtendedAdvertisingSupported,
+    bool? RadioOn,
+    string Summary);
 
 public sealed record BleScanCandidate(
     ulong Address,
@@ -85,6 +117,138 @@ public sealed class Pro2BleTransport : IPro2Transport
         _log = log ?? (_ => { });
     }
 
+    public static async Task<BleAdapterStatus> ProbeAdapterAsync(CancellationToken ct = default)
+    {
+        BluetoothAdapter? adapter;
+        try
+        {
+            adapter = await BluetoothAdapter.GetDefaultAsync().AsTask(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new BleAdapterStatus(
+                AdapterPresent: false,
+                LowEnergySupported: false,
+                CentralRoleSupported: false,
+                ExtendedAdvertisingSupported: false,
+                RadioOn: null,
+                Summary: $"Bluetooth adapter query failed: {ex.Message}");
+        }
+
+        if (adapter is null)
+        {
+            return new BleAdapterStatus(
+                AdapterPresent: false,
+                LowEnergySupported: false,
+                CentralRoleSupported: false,
+                ExtendedAdvertisingSupported: false,
+                RadioOn: null,
+                Summary: "No Bluetooth adapter detected");
+        }
+
+        bool leSupported = adapter.IsLowEnergySupported;
+        bool centralSupported = adapter.IsCentralRoleSupported;
+        bool extAdvSupported = false;
+        try
+        {
+            extAdvSupported = adapter.IsExtendedAdvertisingSupported;
+        }
+        catch
+        {
+            extAdvSupported = false;
+        }
+
+        bool? radioOn = null;
+        string radioStateLabel = "Unknown";
+        try
+        {
+            Radio? radio = await adapter.GetRadioAsync().AsTask(ct).ConfigureAwait(false);
+            if (radio is not null)
+            {
+                radioStateLabel = radio.State.ToString();
+                radioOn = radio.State switch
+                {
+                    RadioState.On => true,
+                    RadioState.Off or RadioState.Disabled => false,
+                    _ => null
+                };
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Radio query may be unavailable on some drivers/permissions even when BLE scan works.
+        }
+
+        return new BleAdapterStatus(
+            AdapterPresent: true,
+            LowEnergySupported: leSupported,
+            CentralRoleSupported: centralSupported,
+            ExtendedAdvertisingSupported: extAdvSupported,
+            RadioOn: radioOn,
+            Summary: $"BLE={leSupported}, Central={centralSupported}, ExtendedAdv={extAdvSupported}, Radio={radioStateLabel}");
+    }
+
+    public static void EnsureAdapterReadyForScan(BleAdapterStatus status)
+    {
+        if (!status.AdapterPresent)
+        {
+            throw new BleScanException(
+                BleScanFailureReason.NoBluetoothAdapter,
+                "No Bluetooth adapter detected. Turn on Bluetooth, plug in a Bluetooth LE adapter, or connect via USB-C.");
+        }
+
+        if (!status.LowEnergySupported || !status.CentralRoleSupported)
+        {
+            throw new BleScanException(
+                BleScanFailureReason.BluetoothLowEnergyUnsupported,
+                "This Bluetooth adapter does not support Bluetooth LE (BLE) scanning. Use a BLE-capable adapter or connect via USB-C.");
+        }
+
+        if (status.RadioOn == false)
+        {
+            throw new BleScanException(
+                BleScanFailureReason.BluetoothRadioOff,
+                "Windows Bluetooth is turned off. Enable Bluetooth in Windows Settings and retry.");
+        }
+    }
+
+    public static bool ShouldFallbackFromExtendedAdvertising(BluetoothError error) =>
+        error is BluetoothError.NotSupported or BluetoothError.TransportNotSupported or BluetoothError.OtherError;
+
+    public static BleScanFailureReason ClassifyWatcherStoppedError(BluetoothError error) =>
+        error switch
+        {
+            BluetoothError.RadioNotAvailable or BluetoothError.DisabledByUser => BleScanFailureReason.BluetoothRadioOff,
+            BluetoothError.DisabledByPolicy or BluetoothError.ConsentRequired => BleScanFailureReason.BluetoothDisabledByPolicy,
+            BluetoothError.NotSupported or BluetoothError.TransportNotSupported => BleScanFailureReason.BluetoothLowEnergyUnsupported,
+            _ => BleScanFailureReason.BluetoothWatcherError
+        };
+
+    public static BleScanException CreateWatcherStoppedException(BluetoothError error)
+    {
+        BleScanFailureReason reason = ClassifyWatcherStoppedError(error);
+        string message = reason switch
+        {
+            BleScanFailureReason.BluetoothRadioOff =>
+                $"Windows Bluetooth is turned off or unavailable ({error}). Enable Bluetooth in Windows Settings and retry.",
+            BleScanFailureReason.BluetoothDisabledByPolicy =>
+                $"Bluetooth scanning is blocked by Windows privacy or system policy ({error}).",
+            BleScanFailureReason.BluetoothLowEnergyUnsupported =>
+                $"This Bluetooth adapter or driver does not support BLE scanning ({error}). Update the Bluetooth driver or connect via USB-C.",
+            _ =>
+                $"Bluetooth LE scan stopped unexpectedly ({error}). Check your Bluetooth adapter or retry."
+        };
+        return new BleScanException(reason, message, error);
+    }
+
     public static async Task<IReadOnlyList<BleScanCandidate>> ScanAsync(
         TimeSpan duration,
         Action<string>? log = null,
@@ -92,15 +256,87 @@ public sealed class Pro2BleTransport : IPro2Transport
         bool stopEarlyOnExactMatch = false)
     {
         log ??= _ => { };
+        BleAdapterStatus adapterStatus = await ProbeAdapterAsync(ct).ConfigureAwait(false);
+        log($"[BLE] Adapter: {adapterStatus.Summary}");
+        EnsureAdapterReadyForScan(adapterStatus);
+
+        return await ScanWithFallbackAsync(
+            duration,
+            adapterStatus.ExtendedAdvertisingSupported,
+            log,
+            ct,
+            stopEarlyOnExactMatch).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<BleScanCandidate>> ScanWithFallbackAsync(
+        TimeSpan duration,
+        bool preferExtendedAdvertising,
+        Action<string> log,
+        CancellationToken ct,
+        bool stopEarlyOnExactMatch)
+    {
+        bool allowExtended = preferExtendedAdvertising;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                return await RunScanPassAsync(duration, allowExtended, log, ct, stopEarlyOnExactMatch)
+                    .ConfigureAwait(false);
+            }
+            catch (BleScanException ex) when (
+                allowExtended &&
+                attempt == 0 &&
+                ex.NativeError.HasValue &&
+                ShouldFallbackFromExtendedAdvertising(ex.NativeError.Value))
+            {
+                log($"[BLE] Extended advertising scan failed ({ex.NativeError.Value}); retrying with legacy BLE scan...");
+                allowExtended = false;
+            }
+            catch (Exception ex) when (
+                allowExtended &&
+                attempt == 0 &&
+                ex is COMException or NotSupportedException or ArgumentException)
+            {
+                log($"[BLE] Extended advertising scan unavailable ({ex.Message}); retrying with legacy BLE scan...");
+                allowExtended = false;
+            }
+        }
+
+        return [];
+    }
+
+    private static async Task<IReadOnlyList<BleScanCandidate>> RunScanPassAsync(
+        TimeSpan duration,
+        bool allowExtended,
+        Action<string> log,
+        CancellationToken ct,
+        bool stopEarlyOnExactMatch)
+    {
         var found = new Dictionary<ulong, BleScanCandidate>();
         var gate = new object();
-        using var earlyCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var scanCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         int earlyTriggered = 0;
+        int stoppingIntentionally = 0;
+        BluetoothError? unexpectedStopError = null;
 
         var watcher = new BluetoothLEAdvertisementWatcher
         {
             ScanningMode = BluetoothLEScanningMode.Active,
-            AllowExtendedAdvertisements = true
+            AllowExtendedAdvertisements = allowExtended
+        };
+
+        watcher.Stopped += (_, args) =>
+        {
+            if (Volatile.Read(ref stoppingIntentionally) != 0)
+            {
+                return;
+            }
+
+            if (args.Error != BluetoothError.Success)
+            {
+                unexpectedStopError = args.Error;
+                try { scanCts.Cancel(); } catch { /* ignored */ }
+            }
         };
 
         watcher.Received += (_, args) =>
@@ -168,19 +404,31 @@ public sealed class Pro2BleTransport : IPro2Transport
 
             if (shouldStopEarly)
             {
-                earlyCts.CancelAfter(TimeSpan.FromMilliseconds(400));
+                try { scanCts.CancelAfter(TimeSpan.FromMilliseconds(400)); } catch { /* ignored */ }
             }
         };
 
         watcher.Start();
         try
         {
-            await Task.Delay(duration, earlyCts.Token).ConfigureAwait(false);
+            await Task.Delay(duration, scanCts.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            if (unexpectedStopError.HasValue)
+            {
+                throw CreateWatcherStoppedException(unexpectedStopError.Value);
+            }
+        }
         finally
         {
-            watcher.Stop();
+            Volatile.Write(ref stoppingIntentionally, 1);
+            try { watcher.Stop(); } catch { /* ignored */ }
+        }
+
+        if (unexpectedStopError.HasValue && found.Count == 0)
+        {
+            throw CreateWatcherStoppedException(unexpectedStopError.Value);
         }
 
         lock (gate)
@@ -192,41 +440,90 @@ public sealed class Pro2BleTransport : IPro2Transport
         }
     }
 
-    private static async Task<bool> WaitForAdvertisementAsync(ulong targetAddress, TimeSpan timeout, CancellationToken ct)
+    private static async Task<bool> WaitForAdvertisementAsync(
+        ulong targetAddress,
+        TimeSpan timeout,
+        bool preferExtendedAdvertising,
+        Action<string> log,
+        CancellationToken ct)
     {
-        var seenTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var watcher = new BluetoothLEAdvertisementWatcher
+        bool allowExtended = preferExtendedAdvertising;
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            ScanningMode = BluetoothLEScanningMode.Active,
-            AllowExtendedAdvertisements = true
-        };
+            var seenTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            int stoppingIntentionally = 0;
+            BluetoothError? unexpectedStopError = null;
 
-        watcher.Received += (_, args) =>
-        {
-            if (args.BluetoothAddress == targetAddress)
+            var watcher = new BluetoothLEAdvertisementWatcher
             {
-                seenTcs.TrySetResult(true);
-            }
-        };
+                ScanningMode = BluetoothLEScanningMode.Active,
+                AllowExtendedAdvertisements = allowExtended
+            };
 
-        watcher.Start();
-        try
-        {
-            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            Task delayTask = Task.Delay(timeout, delayCts.Token);
-            Task done = await Task.WhenAny(seenTcs.Task, delayTask).ConfigureAwait(false);
-            if (done == seenTcs.Task)
+            watcher.Stopped += (_, args) =>
             {
-                delayCts.Cancel();
-                return true;
+                if (Volatile.Read(ref stoppingIntentionally) != 0) return;
+                if (args.Error != BluetoothError.Success)
+                {
+                    unexpectedStopError = args.Error;
+                    try { waitCts.Cancel(); } catch { /* ignored */ }
+                }
+            };
+
+            watcher.Received += (_, args) =>
+            {
+                if (args.BluetoothAddress == targetAddress)
+                {
+                    seenTcs.TrySetResult(true);
+                }
+            };
+
+            try
+            {
+                watcher.Start();
             }
-            ct.ThrowIfCancellationRequested();
-            return false;
+            catch (Exception ex) when (
+                allowExtended &&
+                attempt == 0 &&
+                ex is COMException or NotSupportedException or ArgumentException)
+            {
+                log($"[BLE] Extended advertising wait unavailable ({ex.Message}); retrying with legacy BLE scan...");
+                allowExtended = false;
+                continue;
+            }
+
+            try
+            {
+                Task delayTask = Task.Delay(timeout, waitCts.Token);
+                Task done = await Task.WhenAny(seenTcs.Task, delayTask).ConfigureAwait(false);
+                if (done == seenTcs.Task)
+                {
+                    waitCts.Cancel();
+                    return true;
+                }
+
+                ct.ThrowIfCancellationRequested();
+                if (unexpectedStopError.HasValue)
+                {
+                    if (allowExtended && attempt == 0 && ShouldFallbackFromExtendedAdvertising(unexpectedStopError.Value))
+                    {
+                        log($"[BLE] Extended advertising wait failed ({unexpectedStopError.Value}); retrying with legacy BLE scan...");
+                        allowExtended = false;
+                        continue;
+                    }
+                    throw CreateWatcherStoppedException(unexpectedStopError.Value);
+                }
+                return false;
+            }
+            finally
+            {
+                Volatile.Write(ref stoppingIntentionally, 1);
+                try { watcher.Stop(); } catch { /* ignored */ }
+            }
         }
-        finally
-        {
-            watcher.Stop();
-        }
+
+        return false;
     }
 
     public static bool TryParseBluetoothAddress(string text, out ulong address)
@@ -247,6 +544,10 @@ public sealed class Pro2BleTransport : IPro2Transport
 
     public async Task ConnectAsync(ulong? targetAddress, TimeSpan scanTimeout, CancellationToken ct)
     {
+        BleAdapterStatus adapterStatus = await ProbeAdapterAsync(ct).ConfigureAwait(false);
+        _log($"[BLE] Adapter: {adapterStatus.Summary}");
+        EnsureAdapterReadyForScan(adapterStatus);
+
         ulong address;
         string? scannedName = null;
         if (targetAddress.HasValue)
@@ -254,8 +555,12 @@ public sealed class Pro2BleTransport : IPro2Transport
             address = targetAddress.Value;
             _log($"[BLE] Waiting for remembered Switch 2 Pro {FormatBluetoothAddress(address)}...");
             // Refresh Windows' unpaired BLE cache by briefly waiting for an advertisement from this MAC.
-            bool heard = await WaitForAdvertisementAsync(address, TimeSpan.FromSeconds(Math.Min(6.0, Math.Max(2.0, scanTimeout.TotalSeconds))), ct)
-                .ConfigureAwait(false);
+            bool heard = await WaitForAdvertisementAsync(
+                address,
+                TimeSpan.FromSeconds(Math.Min(6.0, Math.Max(2.0, scanTimeout.TotalSeconds))),
+                adapterStatus.ExtendedAdvertisingSupported,
+                _log,
+                ct).ConfigureAwait(false);
             _log(heard
                 ? $"[BLE] Heard advertisement from {FormatBluetoothAddress(address)}; opening GATT..."
                 : $"[BLE] No advertisement heard yet for {FormatBluetoothAddress(address)}; attempting direct GATT connect...");
@@ -263,8 +568,9 @@ public sealed class Pro2BleTransport : IPro2Transport
         else
         {
             _log($"[BLE] Scanning for Switch 2 Pro ({scanTimeout.TotalSeconds:F0}s)... Press the sync button or wake the controller.");
-            IReadOnlyList<BleScanCandidate> candidates = await ScanAsync(
+            IReadOnlyList<BleScanCandidate> candidates = await ScanWithFallbackAsync(
                 scanTimeout,
+                adapterStatus.ExtendedAdvertisingSupported,
                 _log,
                 ct,
                 stopEarlyOnExactMatch: true).ConfigureAwait(false);

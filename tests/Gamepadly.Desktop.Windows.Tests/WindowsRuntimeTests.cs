@@ -4,6 +4,7 @@ using Gamepadly.Desktop.Windows.Driver;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Settings;
 using Gamepadly.Desktop.Windows.Transport;
+using Windows.Devices.Bluetooth;
 using Xunit;
 
 namespace Gamepadly.Desktop.Windows.Tests;
@@ -327,5 +328,63 @@ public sealed class WindowsRuntimeTests
         bool expected)
     {
         Assert.Equal(expected, AppUpdateManager.ShouldNotifyUpdate(availableVersion, lastNotifiedVersion));
+    }
+
+    [Fact]
+    public void BleTransport_EnsureAdapterReadyForScan_ValidatesAdapterAndAllowsLegacyBle4Adapters()
+    {
+        var missing = new BleAdapterStatus(false, false, false, false, null, "none");
+        var missingEx = Assert.Throws<BleScanException>(() => Pro2BleTransport.EnsureAdapterReadyForScan(missing));
+        Assert.Equal(BleScanFailureReason.NoBluetoothAdapter, missingEx.Reason);
+
+        var noBle = new BleAdapterStatus(true, false, true, false, true, "no-ble");
+        var noBleEx = Assert.Throws<BleScanException>(() => Pro2BleTransport.EnsureAdapterReadyForScan(noBle));
+        Assert.Equal(BleScanFailureReason.BluetoothLowEnergyUnsupported, noBleEx.Reason);
+
+        var noCentral = new BleAdapterStatus(true, true, false, false, true, "no-central");
+        var noCentralEx = Assert.Throws<BleScanException>(() => Pro2BleTransport.EnsureAdapterReadyForScan(noCentral));
+        Assert.Equal(BleScanFailureReason.BluetoothLowEnergyUnsupported, noCentralEx.Reason);
+
+        var radioOff = new BleAdapterStatus(true, true, true, false, false, "off");
+        var radioOffEx = Assert.Throws<BleScanException>(() => Pro2BleTransport.EnsureAdapterReadyForScan(radioOff));
+        Assert.Equal(BleScanFailureReason.BluetoothRadioOff, radioOffEx.Reason);
+
+        // Bluetooth 4.x adapter (no Extended Advertising) with RadioOn=true or unknown must pass.
+        Pro2BleTransport.EnsureAdapterReadyForScan(new BleAdapterStatus(true, true, true, false, true, "bt4-on"));
+        Pro2BleTransport.EnsureAdapterReadyForScan(new BleAdapterStatus(true, true, true, false, null, "bt4-unknown"));
+        Pro2BleTransport.EnsureAdapterReadyForScan(new BleAdapterStatus(true, true, true, true, true, "bt5-on"));
+    }
+
+    [Theory]
+    [InlineData(BluetoothError.NotSupported, true)]
+    [InlineData(BluetoothError.TransportNotSupported, true)]
+    [InlineData(BluetoothError.OtherError, true)]
+    [InlineData(BluetoothError.RadioNotAvailable, false)]
+    [InlineData(BluetoothError.DisabledByUser, false)]
+    [InlineData(BluetoothError.DisabledByPolicy, false)]
+    [InlineData(BluetoothError.Success, false)]
+    public void BleTransport_ShouldFallbackFromExtendedAdvertising_MatchesTransientAndUnsupportedErrors(
+        BluetoothError error,
+        bool expected)
+    {
+        Assert.Equal(expected, Pro2BleTransport.ShouldFallbackFromExtendedAdvertising(error));
+    }
+
+    [Theory]
+    [InlineData(BluetoothError.RadioNotAvailable, BleScanFailureReason.BluetoothRadioOff)]
+    [InlineData(BluetoothError.DisabledByUser, BleScanFailureReason.BluetoothRadioOff)]
+    [InlineData(BluetoothError.DisabledByPolicy, BleScanFailureReason.BluetoothDisabledByPolicy)]
+    [InlineData(BluetoothError.ConsentRequired, BleScanFailureReason.BluetoothDisabledByPolicy)]
+    [InlineData(BluetoothError.NotSupported, BleScanFailureReason.BluetoothLowEnergyUnsupported)]
+    [InlineData(BluetoothError.TransportNotSupported, BleScanFailureReason.BluetoothLowEnergyUnsupported)]
+    [InlineData(BluetoothError.ResourceInUse, BleScanFailureReason.BluetoothWatcherError)]
+    public void BleTransport_ClassifyWatcherStoppedError_MapsNativeErrorsToDiagnosticReasons(
+        BluetoothError nativeError,
+        BleScanFailureReason expectedReason)
+    {
+        Assert.Equal(expectedReason, Pro2BleTransport.ClassifyWatcherStoppedError(nativeError));
+        BleScanException ex = Pro2BleTransport.CreateWatcherStoppedException(nativeError);
+        Assert.Equal(expectedReason, ex.Reason);
+        Assert.Equal(nativeError, ex.NativeError);
     }
 }

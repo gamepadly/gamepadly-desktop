@@ -1,6 +1,7 @@
 using System.Globalization;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Windows.Settings;
+using Gamepadly.Desktop.Windows.Transport;
 
 namespace Gamepadly.Desktop.App;
 
@@ -109,6 +110,10 @@ internal static class UiText
         public required string QuitAppLabel { get; init; }
         public required string ReadyHint { get; init; }
         public required string ScanNotFound { get; init; }
+        public required string BleNoAdapter { get; init; }
+        public required string BleUnsupported { get; init; }
+        public required string BleRadioOff { get; init; }
+        public required string BleBlockedByPolicy { get; init; }
 
         public required string UpdateLabel { get; init; }
         public required string BtnCheckUpdate { get; init; }
@@ -345,6 +350,15 @@ internal static class UiText
     public static string ReadyHint => S.ReadyHint;
     public static string ScanNotFound => S.ScanNotFound;
 
+    public static string FormatBleScanError(BleScanFailureReason reason, string? fallback) => reason switch
+    {
+        BleScanFailureReason.NoBluetoothAdapter => S.BleNoAdapter,
+        BleScanFailureReason.BluetoothLowEnergyUnsupported => S.BleUnsupported,
+        BleScanFailureReason.BluetoothRadioOff => S.BleRadioOff,
+        BleScanFailureReason.BluetoothDisabledByPolicy => S.BleBlockedByPolicy,
+        _ => string.IsNullOrWhiteSpace(fallback) ? S.ScanNotFound : fallback
+    };
+
     public static string UpdateLabel => S.UpdateLabel;
     public static string BtnCheckUpdate => S.BtnCheckUpdate;
     public static string BtnCheckingUpdate => S.BtnCheckingUpdate;
@@ -439,7 +453,11 @@ internal static class UiText
             TrayQuit = "Quit",
             QuitAppLabel = "Quit Gamepadly Desktop",
             ReadyHint = "Ready for Switch 2 Pro Controller",
-            ScanNotFound = "No Switch 2 Pro found. Hold the top sync button and retry.",
+            ScanNotFound = "No Switch 2 Pro found. Hold the top sync button (remove from Windows Bluetooth if previously paired) and retry.",
+            BleNoAdapter = "No Bluetooth adapter detected. Turn on Bluetooth, connect a BLE adapter, or use USB-C.",
+            BleUnsupported = "This Bluetooth adapter does not support Bluetooth LE (BLE). Use a BLE adapter or connect via USB-C.",
+            BleRadioOff = "Windows Bluetooth is turned off. Enable Bluetooth in Windows Settings and retry.",
+            BleBlockedByPolicy = "Bluetooth scanning is blocked by Windows privacy or system policy.",
             UpdateLabel = "Version",
             BtnCheckUpdate = "Check Updates",
             BtnCheckingUpdate = "Checking...",
@@ -529,7 +547,11 @@ internal static class UiText
             TrayQuit = "退出",
             QuitAppLabel = "退出 Gamepadly Desktop",
             ReadyHint = "等待连接 Switch 2 Pro 手柄",
-            ScanNotFound = "未发现 Switch 2 Pro 广播，请按住手柄顶部配对键后重试。",
+            ScanNotFound = "未发现 Switch 2 Pro 广播，请长按手柄顶部配对键至指示灯闪烁后重试（若已在系统蓝牙配对请先删除）。",
+            BleNoAdapter = "未检测到蓝牙适配器，请开启蓝牙、插入支持 BLE 的蓝牙接收器，或改用 USB-C 有线连接。",
+            BleUnsupported = "当前蓝牙适配器不支持低功耗蓝牙（BLE）扫描，请更换蓝牙适配器或改用 USB-C 有线连接。",
+            BleRadioOff = "Windows 蓝牙已关闭，请在系统设置中开启蓝牙后重试。",
+            BleBlockedByPolicy = "蓝牙扫描已被 Windows 隐私设置或系统策略拦截。",
             UpdateLabel = "当前版本",
             BtnCheckUpdate = "检查更新",
             BtnCheckingUpdate = "检查中…",
@@ -619,7 +641,11 @@ internal static class UiText
             TrayQuit = "結束",
             QuitAppLabel = "結束 Gamepadly Desktop",
             ReadyHint = "等待連線 Switch 2 Pro 控制器",
-            ScanNotFound = "未偵測到 Switch 2 Pro 廣播，請長按控制器頂部配對鍵後重試。",
+            ScanNotFound = "未偵測到 Switch 2 Pro 廣播，請長按控制器頂部配對鍵至指示燈閃爍後重試（若已在系統藍牙配對請先移除）。",
+            BleNoAdapter = "未偵測到藍牙介面卡，請開啟藍牙、插入支援 BLE 的藍牙接收器，或改用 USB-C 有線連線。",
+            BleUnsupported = "此藍牙介面卡不支援低功耗藍牙（BLE）掃描，請更換介面卡或改用 USB-C 有線連線。",
+            BleRadioOff = "Windows 藍牙已關閉，請在系統設定中開啟藍牙後重試。",
+            BleBlockedByPolicy = "藍牙掃描已被 Windows 隱私設定或系統原則封鎖。",
             UpdateLabel = "目前版本",
             BtnCheckUpdate = "檢查更新",
             BtnCheckingUpdate = "檢查中…",
@@ -709,7 +735,11 @@ internal static class UiText
             TrayQuit = "終了",
             QuitAppLabel = "Gamepadly Desktop を終了",
             ReadyHint = "Switch 2 Pro コントローラーの接続待機中",
-            ScanNotFound = "Switch 2 Pro が見つかりませんでした。上部のシンクロボタンを長押しして再試行してください。",
+            ScanNotFound = "Switch 2 Pro が見つかりませんでした。上部のシンクロボタンを長押ししてランプ点滅後に再試行してください（Windows の Bluetooth に登録済みの場合は削除してください）。",
+            BleNoAdapter = "Bluetooth アダプターが見つかりません。Bluetooth を有効にするか、BLE 対応アダプターまたは USB-C で接続してください。",
+            BleUnsupported = "この Bluetooth アダプターは Bluetooth LE (BLE) スキャンに非対応です。対応アダプターまたは USB-C をご利用ください。",
+            BleRadioOff = "Windows の Bluetooth がオフです。設定で Bluetooth をオンにしてから再試行してください。",
+            BleBlockedByPolicy = "Bluetooth スキャンが Windows のプライバシー設定またはポリシーによりブロックされています。",
             UpdateLabel = "バージョン",
             BtnCheckUpdate = "確認",
             BtnCheckingUpdate = "確認中…",
@@ -799,7 +829,11 @@ internal static class UiText
             TrayQuit = "종료",
             QuitAppLabel = "Gamepadly Desktop 종료",
             ReadyHint = "Switch 2 Pro 컨트롤러 연결 대기 중",
-            ScanNotFound = "Switch 2 Pro가 감지되지 않았습니다. 상단 싱크 버튼을 길게 누른 뒤 다시 시도하세요.",
+            ScanNotFound = "Switch 2 Pro가 감지되지 않았습니다. 상단 싱크 버튼을 LED가 깜박일 때까지 길게 누른 뒤 다시 시도하세요 (Windows 블루투스에 페어링되어 있다면 먼저 제거하세요).",
+            BleNoAdapter = "블루투스 어댑터가 감지되지 않았습니다. 블루투스를 켜거나 BLE 어댑터 또는 USB-C를 사용하세요.",
+            BleUnsupported = "현재 블루투스 어댑터는 Bluetooth LE(BLE) 스캔을 지원하지 않습니다. BLE 어댑터나 USB-C를 사용하세요.",
+            BleRadioOff = "Windows 블루투스가 꺼져 있습니다. 설정에서 블루투스를 켠 뒤 다시 시도하세요.",
+            BleBlockedByPolicy = "Windows 개인 정보 설정 또는 시스템 정책으로 블루투스 스캔이 차단되었습니다.",
             UpdateLabel = "버전",
             BtnCheckUpdate = "확인",
             BtnCheckingUpdate = "확인 중…",
@@ -889,7 +923,11 @@ internal static class UiText
             TrayQuit = "Salir",
             QuitAppLabel = "Salir de Gamepadly Desktop",
             ReadyHint = "Listo para Switch 2 Pro Controller",
-            ScanNotFound = "No se encontró un Switch 2 Pro. Mantén pulsado el botón Sync superior e inténtalo de nuevo.",
+            ScanNotFound = "No se encontró un Switch 2 Pro. Mantén pulsado el botón Sync superior hasta que parpadeen los LED (si ya estaba emparejado en Windows, elimínalo primero) e inténtalo de nuevo.",
+            BleNoAdapter = "No se detectó ningún adaptador Bluetooth. Activa el Bluetooth, conecta un adaptador BLE o usa USB-C.",
+            BleUnsupported = "Este adaptador Bluetooth no admite escaneo Bluetooth LE (BLE). Usa un adaptador BLE o conéctalo por USB-C.",
+            BleRadioOff = "El Bluetooth de Windows está desactivado. Actívalo en Configuración de Windows e inténtalo de nuevo.",
+            BleBlockedByPolicy = "El escaneo Bluetooth está bloqueado por la privacidad o directiva de Windows.",
             UpdateLabel = "Versión",
             BtnCheckUpdate = "Buscar",
             BtnCheckingUpdate = "Buscando...",
@@ -979,7 +1017,11 @@ internal static class UiText
             TrayQuit = "Sair",
             QuitAppLabel = "Sair do Gamepadly Desktop",
             ReadyHint = "Pronto para Switch 2 Pro Controller",
-            ScanNotFound = "Nenhum Switch 2 Pro encontrado. Segure o botão Sync superior e tente novamente.",
+            ScanNotFound = "Nenhum Switch 2 Pro encontrado. Segure o botão Sync superior até os LEDs piscarem (se já estiver pareado no Windows, remova-o antes) e tente novamente.",
+            BleNoAdapter = "Nenhum adaptador Bluetooth detectado. Ative o Bluetooth, conecte um adaptador BLE ou use USB-C.",
+            BleUnsupported = "Este adaptador Bluetooth não oferece suporte a Bluetooth LE (BLE). Use um adaptador BLE ou conecte via USB-C.",
+            BleRadioOff = "O Bluetooth do Windows está desativado. Ative o Bluetooth nas Configurações do Windows e tente novamente.",
+            BleBlockedByPolicy = "A busca Bluetooth está bloqueada pelas configurações de privacidade ou política do Windows.",
             UpdateLabel = "Versão",
             BtnCheckUpdate = "Verificar",
             BtnCheckingUpdate = "Verificando...",
@@ -1069,7 +1111,11 @@ internal static class UiText
             TrayQuit = "Beenden",
             QuitAppLabel = "Gamepadly Desktop beenden",
             ReadyHint = "Bereit für Switch 2 Pro Controller",
-            ScanNotFound = "Kein Switch 2 Pro gefunden. Obere Sync-Taste gedrückt halten und erneut versuchen.",
+            ScanNotFound = "Kein Switch 2 Pro gefunden. Obere Sync-Taste gedrückt halten, bis die LEDs blinken (falls bereits in Windows gekoppelt, zuerst entfernen) und erneut versuchen.",
+            BleNoAdapter = "Kein Bluetooth-Adapter erkannt. Bluetooth aktivieren, einen BLE-Adapter anschließen oder USB-C verwenden.",
+            BleUnsupported = "Dieser Bluetooth-Adapter unterstützt kein Bluetooth LE (BLE). Bitte einen BLE-Adapter oder USB-C verwenden.",
+            BleRadioOff = "Windows-Bluetooth ist deaktiviert. Bluetooth in den Windows-Einstellungen einschalten und erneut versuchen.",
+            BleBlockedByPolicy = "Bluetooth-Suche wird durch Windows-Datenschutz oder Systemrichtlinien blockiert.",
             UpdateLabel = "Version",
             BtnCheckUpdate = "Prüfen",
             BtnCheckingUpdate = "Prüft...",
@@ -1159,7 +1205,11 @@ internal static class UiText
             TrayQuit = "Quitter",
             QuitAppLabel = "Quitter Gamepadly Desktop",
             ReadyHint = "Prêt pour la manette Switch 2 Pro",
-            ScanNotFound = "Aucune Switch 2 Pro détectée. Maintenez le bouton Sync en haut puis réessayez.",
+            ScanNotFound = "Aucune Switch 2 Pro détectée. Maintenez le bouton Sync en haut jusqu'au clignotement des voyants (supprimez-la du Bluetooth Windows si déjà appairée) puis réessayez.",
+            BleNoAdapter = "Aucun adaptateur Bluetooth détecté. Activez le Bluetooth, branchez un adaptateur BLE ou utilisez USB-C.",
+            BleUnsupported = "Cet adaptateur Bluetooth ne prend pas en charge le Bluetooth LE (BLE). Utilisez un adaptateur BLE ou USB-C.",
+            BleRadioOff = "Le Bluetooth Windows est désactivé. Activez-le dans les paramètres Windows puis réessayez.",
+            BleBlockedByPolicy = "L'analyse Bluetooth est bloquée par les paramètres de confidentialité ou la stratégie Windows.",
             UpdateLabel = "Version",
             BtnCheckUpdate = "Vérifier",
             BtnCheckingUpdate = "Vérif...",
@@ -1249,7 +1299,11 @@ internal static class UiText
             TrayQuit = "Выход",
             QuitAppLabel = "Выйти из Gamepadly Desktop",
             ReadyHint = "Ожидание Switch 2 Pro Controller",
-            ScanNotFound = "Switch 2 Pro не найден. Удерживайте верхнюю кнопку Sync и повторите попытку.",
+            ScanNotFound = "Switch 2 Pro не найден. Удерживайте верхнюю кнопку Sync до мигания индикаторов (если уже сопряжён в Windows, сначала удалите) и повторите попытку.",
+            BleNoAdapter = "Адаптер Bluetooth не найден. Включите Bluetooth, подключите адаптер BLE или используйте USB-C.",
+            BleUnsupported = "Этот адаптер Bluetooth не поддерживает Bluetooth LE (BLE). Используйте адаптер BLE или подключение по USB-C.",
+            BleRadioOff = "Bluetooth в Windows отключён. Включите Bluetooth в параметрах Windows и повторите попытку.",
+            BleBlockedByPolicy = "Поиск Bluetooth заблокирован настройками конфиденциальности или политикой Windows.",
             UpdateLabel = "Версия",
             BtnCheckUpdate = "Проверить",
             BtnCheckingUpdate = "Проверка…",

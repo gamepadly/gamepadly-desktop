@@ -92,6 +92,9 @@ internal static class Program
             Console.WriteLine($"  - {d.ProductName} | {d.PhysicalParentId} (in={d.InputReportLength}B out={d.OutputReportLength}B)");
         }
 
+        BleAdapterStatus bleStatus = await Pro2BleTransport.ProbeAdapterAsync().ConfigureAwait(false);
+        Console.WriteLine($"Bluetooth LE adapter: {bleStatus.Summary}");
+
         return usbip is null ? 1 : 0;
     }
 

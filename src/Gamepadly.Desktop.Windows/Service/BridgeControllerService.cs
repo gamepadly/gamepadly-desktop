@@ -33,7 +33,8 @@ public sealed record BridgeStatusSnapshot(
     byte PlayerLedMask,
     double InputRateHz,
     long TranslatedRumbles,
-    ControllerState LatestState);
+    ControllerState LatestState,
+    BleScanFailureReason? ErrorReason = null);
 
 /// <summary>
 /// Thread-safe session controller shared by desktop UI hosts to connect, monitor, tune, and cleanly disconnect
@@ -52,6 +53,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
     private BridgeLifecycleState _lifecycle = BridgeLifecycleState.Disconnected;
     private string _statusDetail = "";
     private string? _errorMessage;
+    private BleScanFailureReason? _errorReason;
     private bool _driverInstalled;
     private string? _driverVersion;
     private volatile bool _disposed;
@@ -231,7 +233,8 @@ public sealed class BridgeControllerService : IAsyncDisposable
             {
                 Log($"[ERROR] {ex.Message}");
                 await TeardownLockedAsync().ConfigureAwait(false);
-                SetLifecycle(BridgeLifecycleState.Error, "Connection failed", ex.Message);
+                BleScanFailureReason? reason = ex is BleScanException bleEx ? bleEx.Reason : null;
+                SetLifecycle(BridgeLifecycleState.Error, "Connection failed", ex.Message, reason);
             }
         }
         finally
@@ -270,6 +273,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
         BridgeLifecycleState lifecycle;
         string detail;
         string? error;
+        BleScanFailureReason? errorReason;
         bool driverInstalled;
         string? driverVersion;
         lock (_snapshotGate)
@@ -277,6 +281,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             lifecycle = _lifecycle;
             detail = _statusDetail;
             error = _errorMessage;
+            errorReason = _errorReason;
             driverInstalled = _driverInstalled;
             driverVersion = _driverVersion;
         }
@@ -296,7 +301,8 @@ public sealed class BridgeControllerService : IAsyncDisposable
             PlayerLedMask: vd?.PlayerLedMask ?? 0x01,
             InputRateHz: tr?.InputRateHz ?? 0.0,
             TranslatedRumbles: pipe?.TranslatedRumbles ?? 0,
-            LatestState: pipe?.LatestState ?? ControllerState.Neutral());
+            LatestState: pipe?.LatestState ?? ControllerState.Neutral(),
+            ErrorReason: errorReason);
     }
 
     private async Task<IPro2Transport> ConnectPhysicalTransportAsync(
@@ -345,7 +351,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 await directBle.ConnectAsync(parsedAddr, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
                 return directBle;
             }
-            catch (Exception ex) when (explicitBleAddress is null && !ct.IsCancellationRequested)
+            catch (Exception ex) when (explicitBleAddress is null && ex is not BleScanException && !ct.IsCancellationRequested)
             {
                 Log($"[BLE] Saved address reconnect failed ({ex.Message}); scanning for controller...");
                 await directBle.DisposeAsync().ConfigureAwait(false);
@@ -453,13 +459,14 @@ public sealed class BridgeControllerService : IAsyncDisposable
         _virtualDevice = null;
     }
 
-    private void SetLifecycle(BridgeLifecycleState state, string detail, string? error)
+    private void SetLifecycle(BridgeLifecycleState state, string detail, string? error, BleScanFailureReason? errorReason = null)
     {
         lock (_snapshotGate)
         {
             _lifecycle = state;
             _statusDetail = detail;
             _errorMessage = error;
+            _errorReason = errorReason;
         }
         StateChanged?.Invoke();
     }

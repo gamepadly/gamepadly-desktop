@@ -467,7 +467,12 @@ public partial class MainWindow : Window
         }
 
         // Error banner
-        if (!string.IsNullOrWhiteSpace(snap.ErrorMessage))
+        if (snap.ErrorReason.HasValue)
+        {
+            ErrorBannerText.Text = UiText.FormatBleScanError(snap.ErrorReason.Value, snap.ErrorMessage);
+            ErrorBanner.Visibility = Visibility.Visible;
+        }
+        else if (!string.IsNullOrWhiteSpace(snap.ErrorMessage))
         {
             ErrorBannerText.Text = snap.ErrorMessage;
             ErrorBanner.Visibility = Visibility.Visible;
@@ -827,6 +832,11 @@ public partial class MainWindow : Window
                 await TriggerConnectAsync();
             }
         }
+        catch (BleScanException bleEx)
+        {
+            ErrorBannerText.Text = UiText.FormatBleScanError(bleEx.Reason, bleEx.Message);
+            ErrorBanner.Visibility = Visibility.Visible;
+        }
         catch (Exception ex)
         {
             ErrorBannerText.Text = ex.Message;
@@ -871,6 +881,11 @@ public partial class MainWindow : Window
                 };
                 SaveSettingsSafe();
             }
+        }
+        catch (BleScanException bleEx)
+        {
+            ErrorBannerText.Text = UiText.FormatBleScanError(bleEx.Reason, bleEx.Message);
+            ErrorBanner.Visibility = Visibility.Visible;
         }
         catch (Exception ex)
         {
