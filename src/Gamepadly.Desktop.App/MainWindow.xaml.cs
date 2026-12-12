@@ -51,6 +51,9 @@ public partial class MainWindow : Window
     private bool _checkingOrUpdating;
     private bool _scanningBle;
     private bool _settingsDirty;
+    private bool _localScanNotFound;
+    private BleScanFailureReason? _localErrorReason;
+    private string? _localErrorMessage;
 
     public event Action<AppReleaseInfo?>? UpdateAvailabilityChanged;
     public event Action<AppReleaseInfo>? UpdateNotificationRequested;
@@ -380,6 +383,10 @@ public partial class MainWindow : Window
             bool wasActive = _lastLifecycle is BridgeLifecycleState.Connected or BridgeLifecycleState.Connecting or BridgeLifecycleState.Disconnecting;
             bool nowInactive = snap.Lifecycle is BridgeLifecycleState.Disconnected or BridgeLifecycleState.Error;
             _lastLifecycle = snap.Lifecycle;
+            if (snap.Lifecycle is BridgeLifecycleState.Connecting or BridgeLifecycleState.Connected or BridgeLifecycleState.Error)
+            {
+                ClearLocalError();
+            }
             if (wasActive && nowInactive)
             {
                 _detectedUsbDevices = _service.GetConnectedUsbDevices();
@@ -466,8 +473,23 @@ public partial class MainWindow : Window
             MetricGyroValue.Text = "—";
         }
 
-        // Error banner
-        if (snap.ErrorReason.HasValue)
+        // Error banner (local scan diagnostics take precedence until cleared by next action)
+        if (_localScanNotFound)
+        {
+            ErrorBannerText.Text = UiText.ScanNotFound;
+            ErrorBanner.Visibility = Visibility.Visible;
+        }
+        else if (_localErrorReason.HasValue)
+        {
+            ErrorBannerText.Text = UiText.FormatBleScanError(_localErrorReason.Value, _localErrorMessage);
+            ErrorBanner.Visibility = Visibility.Visible;
+        }
+        else if (!string.IsNullOrWhiteSpace(_localErrorMessage))
+        {
+            ErrorBannerText.Text = _localErrorMessage;
+            ErrorBanner.Visibility = Visibility.Visible;
+        }
+        else if (snap.ErrorReason.HasValue)
         {
             ErrorBannerText.Text = UiText.FormatBleScanError(snap.ErrorReason.Value, snap.ErrorMessage);
             ErrorBanner.Visibility = Visibility.Visible;
@@ -556,8 +578,16 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ClearLocalError()
+    {
+        _localScanNotFound = false;
+        _localErrorReason = null;
+        _localErrorMessage = null;
+    }
+
     public async Task TriggerConnectAsync()
     {
+        ClearLocalError();
         ErrorBanner.Visibility = Visibility.Collapsed;
         _connectCts?.Cancel();
         _connectCts?.Dispose();
@@ -569,6 +599,7 @@ public partial class MainWindow : Window
 
     public async Task TriggerDisconnectAsync()
     {
+        ClearLocalError();
         _connectCts?.Cancel();
         await _service.DisconnectAsync();
     }
@@ -846,6 +877,7 @@ public partial class MainWindow : Window
 
     private async void OnScanClick(object sender, RoutedEventArgs e)
     {
+        ClearLocalError();
         if (_settings.ConnectionMode == ConnectionModePreference.Usb)
         {
             ErrorBanner.Visibility = Visibility.Collapsed;
@@ -867,8 +899,7 @@ public partial class MainWindow : Window
                 stopEarlyOnExactMatch: true);
             if (found.Count == 0)
             {
-                ErrorBannerText.Text = UiText.ScanNotFound;
-                ErrorBanner.Visibility = Visibility.Visible;
+                _localScanNotFound = true;
             }
             else
             {
@@ -884,13 +915,12 @@ public partial class MainWindow : Window
         }
         catch (BleScanException bleEx)
         {
-            ErrorBannerText.Text = UiText.FormatBleScanError(bleEx.Reason, bleEx.Message);
-            ErrorBanner.Visibility = Visibility.Visible;
+            _localErrorReason = bleEx.Reason;
+            _localErrorMessage = bleEx.Message;
         }
         catch (Exception ex)
         {
-            ErrorBannerText.Text = ex.Message;
-            ErrorBanner.Visibility = Visibility.Visible;
+            _localErrorMessage = ex.Message;
         }
         finally
         {
@@ -903,6 +933,7 @@ public partial class MainWindow : Window
     private void OnModeChanged(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
+        ClearLocalError();
         ConnectionModePreference mode = ModeBleRadio.IsChecked == true
             ? ConnectionModePreference.Ble
             : ModeUsbRadio.IsChecked == true

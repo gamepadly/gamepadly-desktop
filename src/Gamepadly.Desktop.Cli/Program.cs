@@ -114,17 +114,30 @@ internal static class Program
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
         Console.WriteLine($"Scanning BLE advertisements for {seconds}s... Put Switch 2 Pro in sync/wake mode.");
-        IReadOnlyList<BleScanCandidate> list = await Pro2BleTransport.ScanAsync(
-            TimeSpan.FromSeconds(seconds),
-            Console.WriteLine,
-            cts.Token).ConfigureAwait(false);
-
-        Console.WriteLine($"\nFound {list.Count} candidate(s):");
-        foreach (BleScanCandidate c in list)
+        try
         {
-            Console.WriteLine($"  {c.FormattedAddress}  RSSI={c.Rssi,4} dBm  Score={c.Score,3}  NintendoMfg={c.HasNintendoCompanyId}  Name=\"{c.Name}\"");
+            IReadOnlyList<BleScanCandidate> list = await Pro2BleTransport.ScanAsync(
+                TimeSpan.FromSeconds(seconds),
+                Console.WriteLine,
+                cts.Token).ConfigureAwait(false);
+
+            Console.WriteLine($"\nFound {list.Count} candidate(s):");
+            foreach (BleScanCandidate c in list)
+            {
+                Console.WriteLine($"  {c.FormattedAddress}  RSSI={c.Rssi,4} dBm  Score={c.Score,3}  NintendoMfg={c.HasNintendoCompanyId}  Name=\"{c.Name}\"");
+            }
+            return 0;
         }
-        return 0;
+        catch (OperationCanceledException)
+        {
+            Console.WriteLine("\n[SCAN] Cancelled.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ERROR] {ex.Message}");
+            return 1;
+        }
     }
 
     private static async Task<int> RunBridgeAsync(string[] args)

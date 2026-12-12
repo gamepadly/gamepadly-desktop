@@ -349,6 +349,19 @@ public sealed class WindowsRuntimeTests
         var radioOffEx = Assert.Throws<BleScanException>(() => Pro2BleTransport.EnsureAdapterReadyForScan(radioOff));
         Assert.Equal(BleScanFailureReason.BluetoothRadioOff, radioOffEx.Reason);
 
+        // Some drivers report capability flags as false while Bluetooth radio is turned off;
+        // RadioOn == false must take precedence over BluetoothLowEnergyUnsupported.
+        var radioOffCapsFalse = new BleAdapterStatus(true, false, false, false, false, "off-caps-false");
+        var radioOffCapsEx = Assert.Throws<BleScanException>(() => Pro2BleTransport.EnsureAdapterReadyForScan(radioOffCapsFalse));
+        Assert.Equal(BleScanFailureReason.BluetoothRadioOff, radioOffCapsEx.Reason);
+
+        var accessDenied = new BleAdapterStatus(false, false, false, false, null, "denied", ProbeFailed: true, AccessDenied: true);
+        var accessDeniedEx = Assert.Throws<BleScanException>(() => Pro2BleTransport.EnsureAdapterReadyForScan(accessDenied));
+        Assert.Equal(BleScanFailureReason.BluetoothDisabledByPolicy, accessDeniedEx.Reason);
+
+        // Transient adapter probe errors should not hard-block a legacy BLE scan attempt.
+        Pro2BleTransport.EnsureAdapterReadyForScan(new BleAdapterStatus(false, false, false, false, null, "transient", ProbeFailed: true));
+
         // Bluetooth 4.x adapter (no Extended Advertising) with RadioOn=true or unknown must pass.
         Pro2BleTransport.EnsureAdapterReadyForScan(new BleAdapterStatus(true, true, true, false, true, "bt4-on"));
         Pro2BleTransport.EnsureAdapterReadyForScan(new BleAdapterStatus(true, true, true, false, null, "bt4-unknown"));
