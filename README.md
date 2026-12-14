@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <strong>Use your Nintendo Switch 2 Pro Controller wirelessly on Windows.</strong><br />
-  Native Bluetooth LE &amp; USB-C support for Steam, emulators, and PC games — without touching system Bluetooth drivers or console pairing.
+  <strong>Use your Nintendo Switch 1 &amp; 2 Pro Controllers on Windows.</strong><br />
+  Native Bluetooth &amp; USB-C bridge to virtual <strong>Xbox 360 (XInput)</strong> or <strong>Switch Pro</strong> with live mode hot-swap, 6-axis gyro, HD Rumble, and anti-cheat auto-release.
 </p>
 
 <p align="center">
@@ -36,22 +36,23 @@
 
 1. **Download** `GamepadlyDesktop.exe` from the **[Latest Release](https://github.com/gamepadly/gamepadly-desktop/releases/latest)** (self-contained, no separate `.NET` install needed; an offline `GamepadlyDesktop-Setup.exe` is also available).
 2. **Install the virtual USB driver (one-time)**: Click **Install Driver** in the app to silently install the official Microsoft WHLK-signed `usbip-win2` driver (verified by pinned SHA-256). *A one-time reboot may be required after first install.*
-3. **Connect your Switch 2 Pro Controller**:
-   - **Wireless (Bluetooth LE)**: Hold the top **Sync** button until the LEDs flash, then click **Connect** (or **Scan**). No Windows Bluetooth pairing needed, and your Switch 2 console pairing stays intact.
-   - **Wired (USB-C)**: Close Steam first so it does not lock the controller's vendor interface, plug in via USB-C, click **Connect**, then reopen Steam.
-4. **Play or verify**: Open Steam, or test sticks, gyro, and HD Rumble in Chrome/Edge at **[gamepadly.com](https://gamepadly.com)**.
+3. **Connect your Switch 1 or 2 Pro Controller**:
+   - **Switch 2 Pro (Wireless BLE / USB-C)**: Hold the top **Sync** button until the LEDs flash, then click **Connect** (or **Scan**). No Windows Bluetooth pairing needed, and your Switch 2 console pairing stays intact. For USB-C, close Steam first so it does not lock the controller's vendor interface.
+   - **Switch 1 Pro (Classic Bluetooth / USB-C)**: Hold **Sync** to discover and pair directly in-app (or plug in via USB-C). Uses read-only factory &amp; user SPI stick/IMU calibration.
+4. **Choose output mode &amp; play**: Switch live between **Xbox 360 (XInput)** (for Game Pass, Epic, non-Steam &amp; legacy PC games, with positional/literal ABXY toggle) and **Switch Pro** (for Steam, emulators &amp; WebHID motion/HD Rumble), or verify at **[gamepadly.com](https://gamepadly.com)**.
 
 ## Supported Features
 
 | Feature | Details |
 | :--- | :--- |
-| **Wireless BLE & Wired USB-C** | Native Windows WinRT BLE (keeps system Bluetooth untouched) & WinUSB/HID |
-| **Buttons & 12-bit Sticks** | Auto-center learning + configurable 0–20% inner deadzone |
-| **GL / GR Back Buttons** | Live remapping to any of the 18 standard Switch Pro buttons (persisted & CLI-supported) |
-| **6-Axis Motion (Gyro & Accel)** | 2-second stationary zero-bias calibration; works with Steam Input & emulators |
-| **Dual-Band HD Rumble 2** | Real-time Switch Pro → Switch 2 Pro translation, 0–150% gain, safe stop-rumble on exit |
-| **Battery & Player LEDs** | Live battery/charging indicator + host-driven player LED sync |
-| **10 Languages & Auto-Updates** | Follows Windows UI language (switchable in-app) + optional SHA-256 verified updates |
+| **Switch 1 &amp; 2 Pro (Wireless &amp; USB-C)** | Switch 2 Pro via native WinRT BLE &amp; WinUSB/HID; Switch 1 Pro via Classic Bluetooth (with in-app pairing) &amp; USB-C HID |
+| **Dual Virtual Output (Live Hot-Swap)** | Switch live while connected between **Xbox 360 (`045E:028E`, XInput)** and **Switch Pro (`057E:2009`)**, plus positional/literal ABXY layout toggle |
+| **Sticks, Calibration &amp; Tuning** | Read-only SPI factory/user stick calibration, auto-center learning, 0–20% inner deadzone, 0–150% rumble gain, and one-click reset defaults |
+| **GL / GR Back Buttons (Switch 2 Pro)** | Live remapping to any of the 18 standard Switch Pro buttons (shown automatically for Switch 2 Pro, persisted &amp; CLI-supported) |
+| **6-Axis Motion (Gyro &amp; Accel)** | 2-second stationary zero-bias calibration; works with Steam Input &amp; emulators in Switch Pro mode |
+| **Dual-Band HD Rumble &amp; XInput Synthesis** | Real-time Switch Pro ↔ Switch 2 Pro HD Rumble translation plus XInput dual-motor to HD Rumble synthesis (clamped `≤ 0.85` on Switch 1 Pro LRAs, safe stop-rumble on exit) |
+| **Anti-Cheat Auto-Release** | Automatically disconnects and releases the virtual USB controller when strict kernel anti-cheat games (such as VALORANT / League of Legends) launch, and blocks reconnect while running |
+| **Battery, LEDs, 10 Languages &amp; Auto-Updates** | Live battery/charging readout, host-driven player LEDs, 10 UI languages, and SHA-256 verified updates |
 
 *Not yet supported: C button and 3.5mm audio (the virtual device emulates a standard Switch Pro `057E:2009`, which does not define these).*
 
@@ -66,10 +67,11 @@
 <summary><strong>How it works, portable mode, checksums &amp; clean uninstall</strong></summary>
 
 ```text
-Switch 2 Pro (WinRT BLE / USB-C)
+Switch 1 / 2 Pro (WinRT BLE / Classic BT / USB-C)
   └─► Gamepadly Desktop (single tray process, 127.0.0.1 USB/IP v1.1.1 server)
-        └─► usbip-win2 (Microsoft WHLK-signed, BSD-2-Clause virtual USB driver)
-              └─► Native Switch Pro (057E:2009) in Windows, Steam, SDL & Chrome WebHID
+        └─► usbip-win2 (Microsoft WHQL-signed, BSD-2-Clause virtual USB driver)
+              ├─► Virtual Xbox 360 (045E:028E → Windows xusb22.sys / XInput)
+              └─► Virtual Switch Pro (057E:2009 → Steam, SDL, Emulators & WebHID)
 ```
 
 - **Portable mode**: By default, `GamepadlyDesktop.exe` standardizes into `%LocalAppData%\Gamepadly\Desktop\` to keep one Windows 11 tray entry across upgrades. Place an empty `gamepadly-desktop.portable` file (or `portable` in a dedicated folder) next to the EXE, or pass `--portable` to run strictly in place.
