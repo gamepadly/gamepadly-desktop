@@ -123,8 +123,11 @@ Source: "{#UsbipInstallerPath}"; DestDir: "{tmp}"; DestName: "usbip-win2-setup.e
 #endif
 
 [Icons]
-Name: "{autoprograms}\Gamepadly Desktop"; Filename: "{app}\GamepadlyDesktop.exe"
-Name: "{autodesktop}\Gamepadly Desktop"; Filename: "{app}\GamepadlyDesktop.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Gamepadly Desktop"; Filename: "{app}\GamepadlyDesktop.exe"; AppUserModelID: "Gamepadly.Desktop"
+Name: "{autodesktop}\Gamepadly Desktop"; Filename: "{app}\GamepadlyDesktop.exe"; AppUserModelID: "Gamepadly.Desktop"; Tasks: desktopicon
+
+[InstallDelete]
+Type: files; Name: "{localappdata}\Gamepadly\Desktop\GamepadlyDesktop.exe"; Check: ShouldCleanLegacyStandalone
 
 [Registry]
 Root: HKCU; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "GamepadlyDesktop"; ValueData: """{app}\GamepadlyDesktop.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart
@@ -136,6 +139,16 @@ Type: filesandordirs; Name: "{localappdata}\GamepadlyDesktop"
 Filename: "{app}\GamepadlyDesktop.exe"; Description: "{cm:LaunchProgram,Gamepadly Desktop}"; Flags: nowait postinstall skipifsilent; Check: not DriverRebootRequired
 
 [Code]
+const
+  EVENT_MODIFY_STATE = $0002;
+
+function Win32OpenEvent(dwDesiredAccess: DWORD; bInheritHandle: BOOL; lpName: String): THandle;
+  external 'OpenEventW@kernel32.dll stdcall';
+function Win32SetEvent(hEvent: THandle): BOOL;
+  external 'SetEvent@kernel32.dll stdcall';
+function Win32CloseHandle(hObject: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
 var
   UsbipExitCode: Integer;
   UsbipRan: Boolean;
@@ -157,23 +170,174 @@ begin
   Result := DriverRebootRequired();
 end;
 
+function ShouldCleanLegacyStandalone(): Boolean;
+begin
+  Result :=
+    CompareText(
+      RemoveBackslashUnlessRoot(ExpandConstant('{localappdata}\Gamepadly\Desktop')),
+      RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0;
+end;
+
+procedure RequestRunningDesktopShutdown();
+var
+  EventHandle: THandle;
+  Attempt: Integer;
+begin
+  EventHandle := Win32OpenEvent(EVENT_MODIFY_STATE, False, 'Local\Gamepadly.Desktop.Shutdown');
+  if EventHandle = 0 then
+    Exit;
+
+  try
+    Win32SetEvent(EventHandle);
+  finally
+    Win32CloseHandle(EventHandle);
+  end;
+
+  // Wait up to 6.0s (matching the 5s USB/IP detach budget + buffer) for clean hardware teardown.
+  for Attempt := 1 to 30 do
+  begin
+    Sleep(200);
+    EventHandle := Win32OpenEvent(EVENT_MODIFY_STATE, False, 'Local\Gamepadly.Desktop.Shutdown');
+    if EventHandle = 0 then
+    begin
+      // Allow WPF/CLR to finish releasing its executable file lock after closing the IPC event handle.
+      Sleep(400);
+      Break;
+    end;
+    Win32CloseHandle(EventHandle);
+  end;
+end;
+
+procedure CleanupLegacyStandaloneInstall();
+var
+  LegacyDir: String;
+  LegacyExe: String;
+  InstalledDir: String;
+  InstalledExe: String;
+  UserProgramsDir: String;
+  AutoProgramsDir: String;
+  UserShortcut: String;
+  ExistingRun: String;
+  FindRec: TFindRec;
+  Attempt: Integer;
+begin
+  InstalledDir := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+  InstalledExe := AddBackslash(InstalledDir) + 'GamepadlyDesktop.exe';
+  LegacyDir := RemoveBackslashUnlessRoot(ExpandConstant('{localappdata}\Gamepadly\Desktop'));
+  LegacyExe := AddBackslash(LegacyDir) + 'GamepadlyDesktop.exe';
+
+  // Remove parallel %LocalAppData%\Gamepadly\Desktop standalone copy so only one tray path remains.
+  if CompareText(LegacyDir, InstalledDir) <> 0 then
+  begin
+    if FileExists(LegacyExe) then
+    begin
+      for Attempt := 1 to 10 do
+      begin
+        if DeleteFile(LegacyExe) then
+          Break;
+        Sleep(200);
+      end;
+    end;
+
+    if FileExists(LegacyExe + '.new') then
+      DeleteFile(LegacyExe + '.new');
+
+    if FindFirst(AddBackslash(LegacyDir) + 'GamepadlyDesktop.exe.old*', FindRec) then
+    begin
+      try
+        repeat
+          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+            DeleteFile(AddBackslash(LegacyDir) + FindRec.Name);
+        until not FindNext(FindRec);
+      finally
+        FindClose(FindRec);
+      end;
+    end;
+
+    // RemoveDir only deletes empty directories (never touches %LocalAppData%\Gamepadly\Link).
+    if DirExists(LegacyDir) then
+      RemoveDir(LegacyDir);
+    if DirExists(ExpandConstant('{localappdata}\Gamepadly')) then
+      RemoveDir(ExpandConstant('{localappdata}\Gamepadly'));
+  end;
+
+  // Remove duplicate per-user Start Menu shortcut created by standalone mode when installing system-wide.
+  UserProgramsDir := RemoveBackslashUnlessRoot(ExpandConstant('{userprograms}'));
+  AutoProgramsDir := RemoveBackslashUnlessRoot(ExpandConstant('{autoprograms}'));
+  if CompareText(UserProgramsDir, AutoProgramsDir) <> 0 then
+  begin
+    UserShortcut := AddBackslash(UserProgramsDir) + 'Gamepadly Desktop.lnk';
+    if FileExists(UserShortcut) then
+      DeleteFile(UserShortcut);
+  end;
+
+  // If the user previously enabled autostart from the standalone copy, repoint it to the installed EXE.
+  if RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'GamepadlyDesktop', ExistingRun) then
+  begin
+    if Pos(AnsiLowercase(LegacyExe), AnsiLowercase(ExistingRun)) > 0 then
+    begin
+      RegWriteStringValue(
+        HKCU,
+        'SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
+        'GamepadlyDesktop',
+        '"' + InstalledExe + '" --minimized');
+    end;
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  InstalledExe: String;
+  ExistingRun: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    InstalledExe := AddBackslash(RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) + 'GamepadlyDesktop.exe';
+    if RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'GamepadlyDesktop', ExistingRun) then
+    begin
+      if Pos(AnsiLowercase(InstalledExe), AnsiLowercase(ExistingRun)) > 0 then
+      begin
+        RegDeleteValue(HKCU, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'GamepadlyDesktop');
+      end;
+    end;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  // Ask any running installed or standalone GamepadlyDesktop instance to detach virtual hardware
+  // and exit cleanly before Inno Setup touches binaries or cleans up legacy standalone files.
+  RequestRunningDesktopShutdown();
+  Result := '';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   SetupPath: String;
   ResultCode: Integer;
+  CommonShortcutPath: String;
+  HadCommonShortcut: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
+    CleanupLegacyStandaloneInstall();
+
     UsbipRan := False;
     UsbipExitCode := 0;
     SetupPath := ExpandConstant('{tmp}\usbip-win2-setup.exe');
     if FileExists(SetupPath) and NeedsUsbipInstall() then
     begin
       WizardForm.StatusLabel.Caption := ExpandConstant('{cm:InstallingUsbipDriver}');
+      CommonShortcutPath := ExpandConstant('{commondesktop}\USBip.lnk');
+      HadCommonShortcut := FileExists(CommonShortcutPath);
       UsbipRan := True;
-      if Exec(SetupPath, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      if Exec(SetupPath, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /MERGETASKS="!desktopicon"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       begin
         UsbipExitCode := ResultCode;
+        if (not HadCommonShortcut) and FileExists(CommonShortcutPath) then
+        begin
+          DeleteFile(CommonShortcutPath);
+        end;
       end
       else
       begin

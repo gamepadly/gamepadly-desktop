@@ -18,6 +18,10 @@
     <Description>Open-source Windows desktop companion for Switch 2 Pro and PC controllers</Description>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug' or '$(GamepadlyDevBuild)' == 'true'">
+    <DefineConstants>$(DefineConstants);GAMEPADLY_DEV_BUILD</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Gamepadly.Desktop.Core\Gamepadly.Desktop.Core.csproj" />
     <ProjectReference Include="..\Gamepadly.Desktop.Windows\Gamepadly.Desktop.Windows.csproj" />

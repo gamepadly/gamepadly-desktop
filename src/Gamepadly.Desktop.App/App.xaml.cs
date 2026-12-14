@@ -12,6 +12,14 @@ namespace Gamepadly.Desktop.App;
 
 public partial class App : WpfApp
 {
+#if GAMEPADLY_DEV_BUILD
+    internal static bool IsDevBuild => true;
+#else
+    internal static bool IsDevBuild => false;
+#endif
+
+    internal static string AppDisplayName => IsDevBuild ? $"{UiText.AppTitle} [Dev]" : UiText.AppTitle;
+
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _activateEvent;
     private EventWaitHandle? _shutdownEvent;
@@ -33,6 +41,7 @@ public partial class App : WpfApp
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        AppDeploymentManager.TrySetProcessAppUserModelId(IsDevBuild);
         string? cliLang = GetArgValue(e.Args, "--lang");
         UiText.SetCliLanguageOverride(cliLang);
 
@@ -57,7 +66,6 @@ public partial class App : WpfApp
         string? screenshotPath = GetArgValue(e.Args, "--screenshot");
         bool isScreenshot = !string.IsNullOrWhiteSpace(screenshotPath);
         bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
-        bool forcePortable = e.Args.Any(a => a.Equals("--portable", StringComparison.OrdinalIgnoreCase));
         int waitPid = int.TryParse(GetArgValue(e.Args, "--wait-pid"), out int parsedPid) ? parsedPid : 0;
 
         string currentExe = Environment.ProcessPath ?? string.Empty;
@@ -68,7 +76,8 @@ public partial class App : WpfApp
             RelocationOutcome relocation = AppDeploymentManager.EnsureCanonicalLocationIfNeeded(
                 currentExe,
                 currentVersion,
-                e.Args);
+                e.Args,
+                skipRelocation: IsDevBuild);
 
             switch (relocation)
             {
@@ -118,7 +127,18 @@ public partial class App : WpfApp
         }
 
         bool isPortable = AppDeploymentManager.IsPortableMode(currentExe, e.Args);
-        string settingsPath = BridgeSettingsStore.ResolveDefaultFilePath(AppContext.BaseDirectory, forcePortable);
+        if (!isScreenshot && !isPortable)
+        {
+            string? launchDir = string.IsNullOrWhiteSpace(currentExe)
+                ? AppContext.BaseDirectory
+                : Path.GetDirectoryName(currentExe);
+            AppDeploymentManager.TryMigrateMisfiledSharedFolderSettings(launchDir, BridgeSettingsStore.StandardFilePath);
+        }
+
+        string settingsBaseDir = string.IsNullOrWhiteSpace(currentExe)
+            ? AppContext.BaseDirectory
+            : Path.GetDirectoryName(currentExe) ?? AppContext.BaseDirectory;
+        string settingsPath = BridgeSettingsStore.ResolveDefaultFilePath(settingsBaseDir, forcePortable: isPortable);
         BridgeSettings settings = isScreenshot ? new BridgeSettings() : BridgeSettingsStore.Load(settingsPath);
         UiText.SetLanguagePreference(settings.Language);
         _service = new BridgeControllerService();
@@ -157,7 +177,10 @@ public partial class App : WpfApp
             ShowMainWindow();
         }
 
-        _mainWindow.StartAutoUpdateMonitor();
+        if (!IsDevBuild)
+        {
+            _mainWindow.StartAutoUpdateMonitor();
+        }
     }
 
     private void SetupTrayIcon()
@@ -222,7 +245,7 @@ public partial class App : WpfApp
         _trayIcon = new Forms.NotifyIcon
         {
             Icon = _idleIcon,
-            Text = UiText.AppTitle,
+            Text = AppDisplayName,
             ContextMenuStrip = menu,
             Visible = true
         };
@@ -262,15 +285,23 @@ public partial class App : WpfApp
         bool isConnected = snap.Lifecycle == BridgeLifecycleState.Connected;
         bool isBusy = snap.Lifecycle is BridgeLifecycleState.Connecting or BridgeLifecycleState.Disconnecting;
 
-        _trayIcon.Icon = isConnected ? _connectedIcon : _idleIcon;
+        System.Drawing.Icon? desiredIcon = isConnected ? _connectedIcon : _idleIcon;
+        if (!ReferenceEquals(_trayIcon.Icon, desiredIcon))
+        {
+            _trayIcon.Icon = desiredIcon;
+        }
         string stateText = snap.Lifecycle switch
         {
-            BridgeLifecycleState.Connected => $"{UiText.AppTitle} · {UiText.Connected} ({snap.InputRateHz:F0} Hz)",
-            BridgeLifecycleState.Connecting => $"{UiText.AppTitle} · {UiText.Connecting}",
-            BridgeLifecycleState.Error => $"{UiText.AppTitle} · {UiText.ErrorTitle}",
-            _ => $"{UiText.AppTitle} · {UiText.Disconnected}"
+            BridgeLifecycleState.Connected => $"{AppDisplayName} · {UiText.Connected} ({snap.InputRateHz:F0} Hz)",
+            BridgeLifecycleState.Connecting => $"{AppDisplayName} · {UiText.Connecting}",
+            BridgeLifecycleState.Error => $"{AppDisplayName} · {UiText.ErrorTitle}",
+            _ => $"{AppDisplayName} · {UiText.Disconnected}"
         };
-        _trayIcon.Text = stateText.Length > 63 ? stateText[..63] : stateText;
+        string trimmedText = stateText.Length > 63 ? stateText[..63] : stateText;
+        if (!string.Equals(_trayIcon.Text, trimmedText, StringComparison.Ordinal))
+        {
+            _trayIcon.Text = trimmedText;
+        }
 
         if (_trayConnectItem is not null)
         {

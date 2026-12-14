@@ -29,6 +29,16 @@ internal sealed record BackButtonChoice(BackButtonTarget Target, string Label)
     public override string ToString() => Label;
 }
 
+internal sealed record OutputProfileChoice(VirtualOutputProfile Profile, string Label)
+{
+    public override string ToString() => Label;
+}
+
+internal sealed record FaceButtonLayoutChoice(FaceButtonLayout Layout, string Label)
+{
+    public override string ToString() => Label;
+}
+
 internal static class UiText
 {
     private sealed record UiStrings
@@ -61,6 +71,20 @@ internal static class UiText
         public required string WiredDeviceLabel { get; init; }
         public required string NoDeviceRemembered { get; init; }
         public required string NoUsbDeviceDetected { get; init; }
+        public required string UnpairedTag { get; init; }
+        public required string PairingPro1Status { get; init; }
+
+        public required string OutputLabel { get; init; }
+        public required string OutputXbox360 { get; init; }
+        public required string OutputSwitchPro { get; init; }
+        public required string FaceLayoutLabel { get; init; }
+        public required string FaceLayoutXbox { get; init; }
+        public required string FaceLayoutNintendo { get; init; }
+        public required string AntiCheatAutoPauseLabel { get; init; }
+        public required string AntiCheatAutoPauseTooltipFmt { get; init; }
+        public required string Pro1BluetoothHint { get; init; }
+        public required string Pro1ConflictHintFmt { get; init; }
+        public required string AntiCheatPausedHintFmt { get; init; }
 
         public required string SectionBackButtons { get; init; }
         public required string BackButtonsUnmapped { get; init; }
@@ -85,8 +109,15 @@ internal static class UiText
         public required string RumbleGainLabel { get; init; }
         public required string BtnResetCenter { get; init; }
         public required string BtnResetGyro { get; init; }
+        public required string BtnResetTuningDefaults { get; init; }
+        public required string ResetCenterTooltip { get; init; }
+        public required string ResetGyroTooltip { get; init; }
 
         public required string SectionSystem { get; init; }
+        public required string SettingsTitle { get; init; }
+        public required string BackTooltip { get; init; }
+        public required string SettingsGroupProtection { get; init; }
+        public required string SettingsGroupGeneral { get; init; }
         public required string DriverLabel { get; init; }
         public required string DriverReady { get; init; }
         public required string DriverMissing { get; init; }
@@ -184,6 +215,18 @@ internal static class UiText
         new("ru", "Русский")
     ];
 
+    public static IReadOnlyList<OutputProfileChoice> GetOutputProfileChoices() =>
+    [
+        new(VirtualOutputProfile.Xbox360, S.OutputXbox360),
+        new(VirtualOutputProfile.SwitchPro1, S.OutputSwitchPro)
+    ];
+
+    public static IReadOnlyList<FaceButtonLayoutChoice> GetFaceButtonLayoutChoices() =>
+    [
+        new(FaceButtonLayout.PositionalXbox, S.FaceLayoutXbox),
+        new(FaceButtonLayout.LiteralNintendo, S.FaceLayoutNintendo)
+    ];
+
     private static AppLanguage ResolveSystemLanguage(CultureInfo culture)
     {
         string name = culture.Name;
@@ -253,6 +296,19 @@ internal static class UiText
     public static string WiredDeviceLabel => S.WiredDeviceLabel;
     public static string NoDeviceRemembered => S.NoDeviceRemembered;
     public static string NoUsbDeviceDetected => S.NoUsbDeviceDetected;
+    public static string UnpairedTag => S.UnpairedTag;
+    public static string PairingPro1Status => S.PairingPro1Status;
+
+    public static string OutputLabel => S.OutputLabel;
+    public static string FaceLayoutLabel => S.FaceLayoutLabel;
+    public static string AntiCheatAutoPauseLabel => S.AntiCheatAutoPauseLabel;
+    public static string FormatAntiCheatAutoPauseTooltip(string games) =>
+        string.Format(CultureInfo.InvariantCulture, S.AntiCheatAutoPauseTooltipFmt, games);
+    public static string Pro1BluetoothHint => S.Pro1BluetoothHint;
+    public static string FormatPro1ConflictHint(string appList) =>
+        string.Format(CultureInfo.InvariantCulture, S.Pro1ConflictHintFmt, appList);
+    public static string FormatAntiCheatPausedHint(string processName) =>
+        string.Format(CultureInfo.InvariantCulture, S.AntiCheatPausedHintFmt, processName);
 
     public static IReadOnlyList<BackButtonChoice> GetBackButtonChoices()
     {
@@ -319,8 +375,15 @@ internal static class UiText
     public static string RumbleGainLabel => S.RumbleGainLabel;
     public static string BtnResetCenter => S.BtnResetCenter;
     public static string BtnResetGyro => S.BtnResetGyro;
+    public static string BtnResetTuningDefaults => S.BtnResetTuningDefaults;
+    public static string ResetCenterTooltip => S.ResetCenterTooltip;
+    public static string ResetGyroTooltip => S.ResetGyroTooltip;
 
     public static string SectionSystem => S.SectionSystem;
+    public static string SettingsTitle => S.SettingsTitle;
+    public static string BackTooltip => S.BackTooltip;
+    public static string SettingsGroupProtection => S.SettingsGroupProtection;
+    public static string SettingsGroupGeneral => S.SettingsGroupGeneral;
     public static string DriverLabel => S.DriverLabel;
     public static string DriverReady => S.DriverReady;
     public static string DriverMissing => S.DriverMissing;
@@ -339,9 +402,12 @@ internal static class UiText
 
     public static string TrayOpen => S.TrayOpen;
     public static string OnlineTestLabel => S.OnlineTestLabel;
-    public static string OnlineTestUrl => ActiveLanguage is AppLanguage.ZhCn or AppLanguage.ZhTw
-        ? "https://gamepadly.com/zh/"
-        : "https://gamepadly.com/";
+    public static string OnlineTestUrl => ActiveLanguage switch
+    {
+        AppLanguage.ZhCn or AppLanguage.ZhTw => "https://gamepadly.com/zh/",
+        AppLanguage.Ja => "https://gamepadly.com/ja/",
+        _ => "https://gamepadly.com/"
+    };
     public static string TrayCheckUpdate => S.TrayCheckUpdate;
     public static string TrayUpdateAvailable(string version) =>
         string.Format(CultureInfo.InvariantCulture, S.TrayUpdateAvailableFmt, version);
@@ -403,12 +469,25 @@ internal static class UiText
             ChargingSuffix = " CHG",
             SectionConnection = "Connection",
             ModeAuto = "Auto",
-            ModeBle = "Wireless BLE",
+            ModeBle = "Wireless",
             ModeUsb = "Wired USB",
-            WirelessDeviceLabel = "Wireless",
+            WirelessDeviceLabel = "Controller",
             WiredDeviceLabel = "Wired",
             NoDeviceRemembered = "Auto-discover nearby",
             NoUsbDeviceDetected = "No USB-C controller detected",
+            UnpairedTag = "Pair",
+            PairingPro1Status = "Pairing Switch Pro (Bluetooth)...",
+            OutputLabel = "Output Mode",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "ABXY Layout",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "Nintendo (A→A)",
+            AntiCheatAutoPauseLabel = "Auto-release for anti-cheat",
+            AntiCheatAutoPauseTooltipFmt = "Automatically disconnects the virtual controller when {0} launches.",
+            Pro1BluetoothHint = "Switch Pro wireless requires Windows Bluetooth pairing first. USB-C keeps console pairing.",
+            Pro1ConflictHintFmt = "{0} detected. Disconnect for native Switch Pro input to avoid double input.",
+            AntiCheatPausedHintFmt = "Paused for {0}: virtual controller safely released.",
             SectionBackButtons = "Back Buttons",
             BackButtonsUnmapped = "Off",
             GripLeftLabel = "Left Back",
@@ -431,7 +510,14 @@ internal static class UiText
             RumbleGainLabel = "Rumble Strength",
             BtnResetCenter = "Reset Stick Center",
             BtnResetGyro = "Zero Gyro Bias",
+            BtnResetTuningDefaults = "Reset Defaults",
+            ResetCenterTooltip = "Release both sticks and click to recapture resting center in memory (never writes controller firmware).",
+            ResetGyroTooltip = "Place the controller flat on a desk for ~2s to re-zero gyro drift in Switch Pro mode.",
             SectionSystem = "System",
+            SettingsTitle = "Settings",
+            BackTooltip = "Back",
+            SettingsGroupProtection = "Protection",
+            SettingsGroupGeneral = "General",
             DriverLabel = "Virtual Driver",
             DriverReady = "Ready",
             DriverMissing = "Not Installed",
@@ -452,8 +538,8 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Update to v{0}...",
             TrayQuit = "Quit",
             QuitAppLabel = "Quit Gamepadly Desktop",
-            ReadyHint = "Ready for Switch 2 Pro Controller",
-            ScanNotFound = "No Switch 2 Pro found. Hold the top sync button (remove from Windows Bluetooth if previously paired) and retry.",
+            ReadyHint = "Ready for Switch 1 / 2 Pro Controller",
+            ScanNotFound = "No Switch 1 or 2 Pro found. Hold the top sync button until the LEDs flash and retry (for Switch 2 Pro, remove it from Windows Bluetooth if previously paired).",
             BleNoAdapter = "No Bluetooth adapter detected. Turn on Bluetooth, connect a BLE adapter, or use USB-C.",
             BleUnsupported = "This Bluetooth adapter does not support Bluetooth LE (BLE). Use a BLE adapter or connect via USB-C.",
             BleRadioOff = "Windows Bluetooth is turned off. Enable Bluetooth in Windows Settings and retry.",
@@ -497,12 +583,25 @@ internal static class UiText
             ChargingSuffix = " 充电",
             SectionConnection = "连接",
             ModeAuto = "自动",
-            ModeBle = "无线 BLE",
+            ModeBle = "无线",
             ModeUsb = "有线 USB",
-            WirelessDeviceLabel = "无线手柄",
+            WirelessDeviceLabel = "手柄",
             WiredDeviceLabel = "有线手柄",
             NoDeviceRemembered = "自动搜索附近手柄",
             NoUsbDeviceDetected = "未检测到 USB-C 手柄",
+            UnpairedTag = "未配对",
+            PairingPro1Status = "正在蓝牙配对 Switch Pro…",
+            OutputLabel = "输出模式",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "ABXY 布局",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "任天堂 (A→A)",
+            AntiCheatAutoPauseLabel = "反作弊游戏自动释放",
+            AntiCheatAutoPauseTooltipFmt = "检测到 {0} 启动时自动断开虚拟手柄。",
+            Pro1BluetoothHint = "一代 Pro 无线需先在 Windows 蓝牙配对；插 USB-C 不影响主机配对。",
+            Pro1ConflictHintFmt = "检测到 {0} 运行中：建议点「断开」直通原生输入，避免双输入冲突。",
+            AntiCheatPausedHintFmt = "检测到 {0}，已自动释放虚拟手柄。",
             SectionBackButtons = "背键映射",
             BackButtonsUnmapped = "未设置",
             GripLeftLabel = "左背键",
@@ -525,7 +624,14 @@ internal static class UiText
             RumbleGainLabel = "震动强度",
             BtnResetCenter = "重置摇杆居中",
             BtnResetGyro = "重置陀螺仪零偏",
+            BtnResetTuningDefaults = "恢复默认",
+            ResetCenterTooltip = "放开左右摇杆后点击，仅在内存中重新采集静止原点（不修改手柄固件）。",
+            ResetGyroTooltip = "将手柄放平桌面静止约 2 秒，重新消除 Switch Pro 模式下的体感微漂移。",
             SectionSystem = "系统",
+            SettingsTitle = "设置",
+            BackTooltip = "返回",
+            SettingsGroupProtection = "安全与保护",
+            SettingsGroupGeneral = "通用",
             DriverLabel = "虚拟驱动",
             DriverReady = "已就绪",
             DriverMissing = "未安装",
@@ -546,8 +652,8 @@ internal static class UiText
             TrayUpdateAvailableFmt = "更新至 v{0}…",
             TrayQuit = "退出",
             QuitAppLabel = "退出 Gamepadly Desktop",
-            ReadyHint = "等待连接 Switch 2 Pro 手柄",
-            ScanNotFound = "未发现 Switch 2 Pro 广播，请长按手柄顶部配对键至指示灯闪烁后重试（若已在系统蓝牙配对请先删除）。",
+            ReadyHint = "等待连接 Switch 1 / 2 Pro 手柄",
+            ScanNotFound = "未发现 Switch 1 / 2 Pro 手柄。请长按顶部配对键至指示灯闪烁后重试（Switch 2 Pro 若已在系统蓝牙配对请先删除）。",
             BleNoAdapter = "未检测到蓝牙适配器，请开启蓝牙、插入支持 BLE 的蓝牙接收器，或改用 USB-C 有线连接。",
             BleUnsupported = "当前蓝牙适配器不支持低功耗蓝牙（BLE）扫描，请更换蓝牙适配器或改用 USB-C 有线连接。",
             BleRadioOff = "Windows 蓝牙已关闭，请在系统设置中开启蓝牙后重试。",
@@ -591,12 +697,25 @@ internal static class UiText
             ChargingSuffix = " 充電",
             SectionConnection = "連線",
             ModeAuto = "自動",
-            ModeBle = "無線 BLE",
+            ModeBle = "無線",
             ModeUsb = "有線 USB",
-            WirelessDeviceLabel = "無線裝置",
+            WirelessDeviceLabel = "控制器",
             WiredDeviceLabel = "有線裝置",
             NoDeviceRemembered = "自動搜尋附近控制器",
             NoUsbDeviceDetected = "未偵測到 USB-C 控制器",
+            UnpairedTag = "未配對",
+            PairingPro1Status = "正在藍牙配對 Switch Pro…",
+            OutputLabel = "輸出模式",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "ABXY 配置",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "任天堂 (A→A)",
+            AntiCheatAutoPauseLabel = "防作弊遊戲自動釋放",
+            AntiCheatAutoPauseTooltipFmt = "偵測到 {0} 啟動時自動斷開虛擬控制器。",
+            Pro1BluetoothHint = "一代 Pro 無線須先在 Windows 藍牙配對；插 USB-C 不影響主機配對。",
+            Pro1ConflictHintFmt = "偵測到 {0} 執行中：建議按「中斷」直通原生輸入，避免雙重輸入。",
+            AntiCheatPausedHintFmt = "偵測到 {0}，已自動釋放虛擬控制器。",
             SectionBackButtons = "背鍵對應",
             BackButtonsUnmapped = "未設定",
             GripLeftLabel = "左背鍵",
@@ -619,7 +738,14 @@ internal static class UiText
             RumbleGainLabel = "震動強度",
             BtnResetCenter = "重設搖桿中心",
             BtnResetGyro = "重設陀螺儀零偏",
+            BtnResetTuningDefaults = "恢復預設",
+            ResetCenterTooltip = "放開左右搖桿後點擊，僅在記憶體中重新採集靜止原點（不寫入手把韌體）。",
+            ResetGyroTooltip = "將手把平放桌面靜止約 2 秒，重新消除 Switch Pro 模式下的體感微漂移。",
             SectionSystem = "系統",
+            SettingsTitle = "設定",
+            BackTooltip = "返回",
+            SettingsGroupProtection = "安全與保護",
+            SettingsGroupGeneral = "一般",
             DriverLabel = "虛擬驅動",
             DriverReady = "已就緒",
             DriverMissing = "未安裝",
@@ -640,8 +766,8 @@ internal static class UiText
             TrayUpdateAvailableFmt = "更新至 v{0}…",
             TrayQuit = "結束",
             QuitAppLabel = "結束 Gamepadly Desktop",
-            ReadyHint = "等待連線 Switch 2 Pro 控制器",
-            ScanNotFound = "未偵測到 Switch 2 Pro 廣播，請長按控制器頂部配對鍵至指示燈閃爍後重試（若已在系統藍牙配對請先移除）。",
+            ReadyHint = "等待連線 Switch 1 / 2 Pro 控制器",
+            ScanNotFound = "未偵測到 Switch 1 / 2 Pro 控制器。請長按頂部配對鍵至指示燈閃爍後重試（Switch 2 Pro 若已在系統藍牙配對請先移除）。",
             BleNoAdapter = "未偵測到藍牙介面卡，請開啟藍牙、插入支援 BLE 的藍牙接收器，或改用 USB-C 有線連線。",
             BleUnsupported = "此藍牙介面卡不支援低功耗藍牙（BLE）掃描，請更換介面卡或改用 USB-C 有線連線。",
             BleRadioOff = "Windows 藍牙已關閉，請在系統設定中開啟藍牙後重試。",
@@ -685,12 +811,25 @@ internal static class UiText
             ChargingSuffix = " 充電",
             SectionConnection = "接続",
             ModeAuto = "自動",
-            ModeBle = "無線 BLE",
+            ModeBle = "無線",
             ModeUsb = "有線 USB",
-            WirelessDeviceLabel = "無線機器",
+            WirelessDeviceLabel = "機器",
             WiredDeviceLabel = "有線機器",
             NoDeviceRemembered = "近くのコントローラーを自動検索",
             NoUsbDeviceDetected = "USB-C コントローラー未検出",
+            UnpairedTag = "未ペアリング",
+            PairingPro1Status = "Switch Pro を Bluetooth ペアリング中…",
+            OutputLabel = "出力モード",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "ABXY 配置",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "任天堂 (A→A)",
+            AntiCheatAutoPauseLabel = "アンチチート起動時に自動解放",
+            AntiCheatAutoPauseTooltipFmt = "{0} の起動を検出すると仮想コントローラーを自動切断します。",
+            Pro1BluetoothHint = "初代 Pro の無線は Windows の Bluetooth ペアリングが必要です。USB-C なら本体登録を維持できます。",
+            Pro1ConflictHintFmt = "{0} が起動中です。二重入力を防ぐため、ネイティブ対応時は「切断」をおすすめします。",
+            AntiCheatPausedHintFmt = "{0} を検出したため仮想コントローラーを安全に解放しました。",
             SectionBackButtons = "背面ボタン",
             BackButtonsUnmapped = "オフ",
             GripLeftLabel = "左背面",
@@ -713,7 +852,14 @@ internal static class UiText
             RumbleGainLabel = "振動の強さ",
             BtnResetCenter = "スティック中心をリセット",
             BtnResetGyro = "ジャイロ補正をリセット",
+            BtnResetTuningDefaults = "初期値に戻す",
+            ResetCenterTooltip = "スティックから指を離して押すと、メモリ上の中心位置を再取得します（本体ファームウェアは書き換えません）。",
+            ResetGyroTooltip = "平らな場所に約 2 秒置いて押すと、Switch Pro モードのジャイロ微ドリフトを再補正します。",
             SectionSystem = "システム",
+            SettingsTitle = "設定",
+            BackTooltip = "戻る",
+            SettingsGroupProtection = "保護",
+            SettingsGroupGeneral = "一般",
             DriverLabel = "仮想ドライバー",
             DriverReady = "準備完了",
             DriverMissing = "未インストール",
@@ -734,14 +880,14 @@ internal static class UiText
             TrayUpdateAvailableFmt = "v{0} に更新…",
             TrayQuit = "終了",
             QuitAppLabel = "Gamepadly Desktop を終了",
-            ReadyHint = "Switch 2 Pro コントローラーの接続待機中",
-            ScanNotFound = "Switch 2 Pro が見つかりませんでした。上部のシンクロボタンを長押ししてランプ点滅後に再試行してください（Windows の Bluetooth に登録済みの場合は削除してください）。",
+            ReadyHint = "Switch 1 / 2 Pro コントローラーの接続待機中",
+            ScanNotFound = "Switch 1 / 2 Pro が見つかりませんでした。上部のシンクロボタンをランプが点滅するまで長押しして再試行してください（Switch 2 Pro が Windows の Bluetooth に登録済みの場合は削除してください）。",
             BleNoAdapter = "Bluetooth アダプターが見つかりません。Bluetooth を有効にするか、BLE 対応アダプターまたは USB-C で接続してください。",
             BleUnsupported = "この Bluetooth アダプターは Bluetooth LE (BLE) スキャンに非対応です。対応アダプターまたは USB-C をご利用ください。",
             BleRadioOff = "Windows の Bluetooth がオフです。設定で Bluetooth をオンにしてから再試行してください。",
             BleBlockedByPolicy = "Bluetooth スキャンが Windows のプライバシー設定またはポリシーによりブロックされています。",
             UpdateLabel = "バージョン",
-            BtnCheckUpdate = "確認",
+            BtnCheckUpdate = "アップデートを確認",
             BtnCheckingUpdate = "確認中…",
             BtnUpdateNow = "今すぐ更新",
             UpdateUpToDate = "最新です",
@@ -779,12 +925,25 @@ internal static class UiText
             ChargingSuffix = " 충전",
             SectionConnection = "연결",
             ModeAuto = "자동",
-            ModeBle = "무선 BLE",
+            ModeBle = "무선",
             ModeUsb = "유선 USB",
-            WirelessDeviceLabel = "무선 장치",
+            WirelessDeviceLabel = "장치",
             WiredDeviceLabel = "유선 장치",
             NoDeviceRemembered = "주변 컨트롤러 자동 검색",
             NoUsbDeviceDetected = "USB-C 컨트롤러 미감지",
+            UnpairedTag = "미페어링",
+            PairingPro1Status = "Switch Pro 블루투스 페어링 중…",
+            OutputLabel = "출력 모드",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "ABXY 배열",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "닌텐도 (A→A)",
+            AntiCheatAutoPauseLabel = "안티치트 실행 시 자동 해제",
+            AntiCheatAutoPauseTooltipFmt = "{0} 실행이 감지되면 가상 컨트롤러를 자동으로 해제합니다.",
+            Pro1BluetoothHint = "Switch Pro 무선은 먼저 Windows 블루투스에 페어링해야 합니다. USB-C는 콘솔 페어링을 유지합니다.",
+            Pro1ConflictHintFmt = "{0} 실행 중: 이중 입력을 피하려면 네이티브 지원 시 연결 해제를 권장합니다.",
+            AntiCheatPausedHintFmt = "{0} 감지됨: 가상 컨트롤러를 안전하게 해제했습니다.",
             SectionBackButtons = "백 버튼",
             BackButtonsUnmapped = "꺼짐",
             GripLeftLabel = "왼쪽 백",
@@ -807,7 +966,14 @@ internal static class UiText
             RumbleGainLabel = "진동 세기",
             BtnResetCenter = "스틱 중심 재설정",
             BtnResetGyro = "자이로 영점 재설정",
+            BtnResetTuningDefaults = "기본값 복원",
+            ResetCenterTooltip = "양쪽 스틱에서 손을 뗀 뒤 누르면 메모리상의 정지 중심을 다시 측정합니다(펌웨어는 수정하지 않음).",
+            ResetGyroTooltip = "컨트롤러를 평평한 곳에 약 2초간 올려두고 눌러 Switch Pro 모드의 자이로 미세 드리프트를 보정합니다.",
             SectionSystem = "시스템",
+            SettingsTitle = "설정",
+            BackTooltip = "뒤로",
+            SettingsGroupProtection = "보호",
+            SettingsGroupGeneral = "일반",
             DriverLabel = "가상 드라이버",
             DriverReady = "준비됨",
             DriverMissing = "미설치",
@@ -828,14 +994,14 @@ internal static class UiText
             TrayUpdateAvailableFmt = "v{0}로 업데이트…",
             TrayQuit = "종료",
             QuitAppLabel = "Gamepadly Desktop 종료",
-            ReadyHint = "Switch 2 Pro 컨트롤러 연결 대기 중",
-            ScanNotFound = "Switch 2 Pro가 감지되지 않았습니다. 상단 싱크 버튼을 LED가 깜박일 때까지 길게 누른 뒤 다시 시도하세요 (Windows 블루투스에 페어링되어 있다면 먼저 제거하세요).",
+            ReadyHint = "Switch 1 / 2 Pro 컨트롤러 연결 대기 중",
+            ScanNotFound = "Switch 1 / 2 Pro가 감지되지 않았습니다. 상단 싱크 버튼을 LED가 깜박일 때까지 길게 누른 뒤 다시 시도하세요 (Switch 2 Pro가 Windows 블루투스에 페어링되어 있다면 먼저 제거하세요).",
             BleNoAdapter = "블루투스 어댑터가 감지되지 않았습니다. 블루투스를 켜거나 BLE 어댑터 또는 USB-C를 사용하세요.",
             BleUnsupported = "현재 블루투스 어댑터는 Bluetooth LE(BLE) 스캔을 지원하지 않습니다. BLE 어댑터나 USB-C를 사용하세요.",
             BleRadioOff = "Windows 블루투스가 꺼져 있습니다. 설정에서 블루투스를 켠 뒤 다시 시도하세요.",
             BleBlockedByPolicy = "Windows 개인 정보 설정 또는 시스템 정책으로 블루투스 스캔이 차단되었습니다.",
             UpdateLabel = "버전",
-            BtnCheckUpdate = "확인",
+            BtnCheckUpdate = "업데이트 확인",
             BtnCheckingUpdate = "확인 중…",
             BtnUpdateNow = "업데이트",
             UpdateUpToDate = "최신 버전",
@@ -873,12 +1039,25 @@ internal static class UiText
             ChargingSuffix = " CRG",
             SectionConnection = "Conexión",
             ModeAuto = "Auto",
-            ModeBle = "BLE sin cable",
+            ModeBle = "Sin cable",
             ModeUsb = "Cable USB",
-            WirelessDeviceLabel = "Sin cable",
+            WirelessDeviceLabel = "Mando",
             WiredDeviceLabel = "Por cable",
             NoDeviceRemembered = "Detectar automáticamente",
             NoUsbDeviceDetected = "No se detecta mando USB-C",
+            UnpairedTag = "Sin vincular",
+            PairingPro1Status = "Emparejando Switch Pro (Bluetooth)...",
+            OutputLabel = "Modo salida",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "Botones ABXY",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "Nintendo (A→A)",
+            AntiCheatAutoPauseLabel = "Liberar al abrir antitrampas",
+            AntiCheatAutoPauseTooltipFmt = "Desconecta automáticamente el mando virtual al iniciar {0}.",
+            Pro1BluetoothHint = "Switch Pro inalámbrico requiere emparejar primero en Bluetooth de Windows. USB-C conserva la consola.",
+            Pro1ConflictHintFmt = "{0} activo: desconecta para usar entrada nativa Switch Pro y evitar entrada doble.",
+            AntiCheatPausedHintFmt = "Pausado por {0}: mando virtual liberado con seguridad.",
             SectionBackButtons = "Botones traseros",
             BackButtonsUnmapped = "Desactivado",
             GripLeftLabel = "Trasero izq.",
@@ -901,7 +1080,14 @@ internal static class UiText
             RumbleGainLabel = "Vibración",
             BtnResetCenter = "Centrar sticks",
             BtnResetGyro = "Calibrar giroscopio",
+            BtnResetTuningDefaults = "Restablecer valores",
+            ResetCenterTooltip = "Suelta ambos sticks y pulsa para recapturar el centro en memoria (no modifica el firmware).",
+            ResetGyroTooltip = "Deja el mando plano sobre la mesa ~2 s para recalibrar la deriva del giroscopio en modo Switch Pro.",
             SectionSystem = "Sistema",
+            SettingsTitle = "Ajustes",
+            BackTooltip = "Atrás",
+            SettingsGroupProtection = "Protección",
+            SettingsGroupGeneral = "General",
             DriverLabel = "Controlador",
             DriverReady = "Listo",
             DriverMissing = "Sin instalar",
@@ -922,14 +1108,14 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Actualizar a v{0}...",
             TrayQuit = "Salir",
             QuitAppLabel = "Salir de Gamepadly Desktop",
-            ReadyHint = "Listo para Switch 2 Pro Controller",
-            ScanNotFound = "No se encontró un Switch 2 Pro. Mantén pulsado el botón Sync superior hasta que parpadeen los LED (si ya estaba emparejado en Windows, elimínalo primero) e inténtalo de nuevo.",
+            ReadyHint = "Listo para Switch 1 / 2 Pro Controller",
+            ScanNotFound = "No se encontró ningún Switch 1 o 2 Pro. Mantén pulsado el botón Sync superior hasta que parpadeen los LED e inténtalo de nuevo (en Switch 2 Pro, elimínalo del Bluetooth de Windows si ya estaba emparejado).",
             BleNoAdapter = "No se detectó ningún adaptador Bluetooth. Activa el Bluetooth, conecta un adaptador BLE o usa USB-C.",
             BleUnsupported = "Este adaptador Bluetooth no admite escaneo Bluetooth LE (BLE). Usa un adaptador BLE o conéctalo por USB-C.",
             BleRadioOff = "El Bluetooth de Windows está desactivado. Actívalo en Configuración de Windows e inténtalo de nuevo.",
             BleBlockedByPolicy = "El escaneo Bluetooth está bloqueado por la privacidad o directiva de Windows.",
             UpdateLabel = "Versión",
-            BtnCheckUpdate = "Buscar",
+            BtnCheckUpdate = "Buscar actualizaciones",
             BtnCheckingUpdate = "Buscando...",
             BtnUpdateNow = "Actualizar",
             UpdateUpToDate = "Al día",
@@ -967,12 +1153,25 @@ internal static class UiText
             ChargingSuffix = " CRG",
             SectionConnection = "Conexão",
             ModeAuto = "Auto",
-            ModeBle = "Sem fio BLE",
+            ModeBle = "Sem fio",
             ModeUsb = "Cabo USB",
-            WirelessDeviceLabel = "Sem fio",
+            WirelessDeviceLabel = "Controle",
             WiredDeviceLabel = "Com fio",
             NoDeviceRemembered = "Descobrir automaticamente",
             NoUsbDeviceDetected = "Nenhum controle USB-C detectado",
+            UnpairedTag = "Não pareado",
+            PairingPro1Status = "Pareando Switch Pro (Bluetooth)...",
+            OutputLabel = "Modo de saída",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "Layout ABXY",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "Nintendo (A→A)",
+            AntiCheatAutoPauseLabel = "Liberar ao abrir anti-cheat",
+            AntiCheatAutoPauseTooltipFmt = "Desconecta automaticamente o controle virtual ao abrir {0}.",
+            Pro1BluetoothHint = "Switch Pro sem fio exige pareamento prévio no Bluetooth do Windows. USB-C mantém o console.",
+            Pro1ConflictHintFmt = "{0} em execução: desconecte para entrada nativa Switch Pro e evitar entrada dupla.",
+            AntiCheatPausedHintFmt = "Pausado para {0}: controle virtual liberado com segurança.",
             SectionBackButtons = "Botões traseiros",
             BackButtonsUnmapped = "Desativado",
             GripLeftLabel = "Traseiro esq.",
@@ -995,7 +1194,14 @@ internal static class UiText
             RumbleGainLabel = "Vibração",
             BtnResetCenter = "Centralizar sticks",
             BtnResetGyro = "Zerar giroscópio",
+            BtnResetTuningDefaults = "Restaurar padrões",
+            ResetCenterTooltip = "Solte os analógicos e clique para recapturar o centro em memória (não altera o firmware).",
+            ResetGyroTooltip = "Deixe o controle apoiado em uma superfície plana por ~2 s para zerar o desvio do giroscópio no modo Switch Pro.",
             SectionSystem = "Sistema",
+            SettingsTitle = "Configurações",
+            BackTooltip = "Voltar",
+            SettingsGroupProtection = "Proteção",
+            SettingsGroupGeneral = "Geral",
             DriverLabel = "Driver virtual",
             DriverReady = "Pronto",
             DriverMissing = "Não instalado",
@@ -1016,14 +1222,14 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Atualizar para v{0}...",
             TrayQuit = "Sair",
             QuitAppLabel = "Sair do Gamepadly Desktop",
-            ReadyHint = "Pronto para Switch 2 Pro Controller",
-            ScanNotFound = "Nenhum Switch 2 Pro encontrado. Segure o botão Sync superior até os LEDs piscarem (se já estiver pareado no Windows, remova-o antes) e tente novamente.",
+            ReadyHint = "Pronto para Switch 1 / 2 Pro Controller",
+            ScanNotFound = "Nenhum Switch 1 ou 2 Pro encontrado. Segure o botão Sync superior até os LEDs piscarem e tente novamente (no Switch 2 Pro, remova-o do Bluetooth do Windows se já estiver pareado).",
             BleNoAdapter = "Nenhum adaptador Bluetooth detectado. Ative o Bluetooth, conecte um adaptador BLE ou use USB-C.",
             BleUnsupported = "Este adaptador Bluetooth não oferece suporte a Bluetooth LE (BLE). Use um adaptador BLE ou conecte via USB-C.",
             BleRadioOff = "O Bluetooth do Windows está desativado. Ative o Bluetooth nas Configurações do Windows e tente novamente.",
             BleBlockedByPolicy = "A busca Bluetooth está bloqueada pelas configurações de privacidade ou política do Windows.",
             UpdateLabel = "Versão",
-            BtnCheckUpdate = "Verificar",
+            BtnCheckUpdate = "Verificar atualizações",
             BtnCheckingUpdate = "Verificando...",
             BtnUpdateNow = "Atualizar",
             UpdateUpToDate = "Atualizado",
@@ -1061,12 +1267,25 @@ internal static class UiText
             ChargingSuffix = " LÄDT",
             SectionConnection = "Verbindung",
             ModeAuto = "Auto",
-            ModeBle = "Funk BLE",
+            ModeBle = "Kabellos",
             ModeUsb = "USB-Kabel",
-            WirelessDeviceLabel = "Funk",
+            WirelessDeviceLabel = "Controller",
             WiredDeviceLabel = "Kabel",
             NoDeviceRemembered = "Automatisch suchen",
             NoUsbDeviceDetected = "Kein USB-C-Controller erkannt",
+            UnpairedTag = "Ungekoppelt",
+            PairingPro1Status = "Kopple Switch Pro (Bluetooth)...",
+            OutputLabel = "Ausgabemodus",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "ABXY-Layout",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "Nintendo (A→A)",
+            AntiCheatAutoPauseLabel = "Bei Anti-Cheat freigeben",
+            AntiCheatAutoPauseTooltipFmt = "Trennt den virtuellen Controller automatisch beim Start von {0}.",
+            Pro1BluetoothHint = "Switch Pro kabellos zuerst in Windows-Bluetooth koppeln. USB-C erhält die Konsolenkopplung.",
+            Pro1ConflictHintFmt = "{0} läuft: Zum Vermeiden doppelter Eingaben bei nativer Unterstützung trennen.",
+            AntiCheatPausedHintFmt = "Für {0} pausiert: Virtueller Controller sicher getrennt.",
             SectionBackButtons = "Rückseiten-Tasten",
             BackButtonsUnmapped = "Aus",
             GripLeftLabel = "Hinten links",
@@ -1089,7 +1308,14 @@ internal static class UiText
             RumbleGainLabel = "Vibration",
             BtnResetCenter = "Sticks zentrieren",
             BtnResetGyro = "Gyro kalibrieren",
+            BtnResetTuningDefaults = "Standardwerte",
+            ResetCenterTooltip = "Beide Sticks loslassen und klicken, um die Ruhemitte im Arbeitsspeicher neu zu erfassen (keine Firmware-Änderung).",
+            ResetGyroTooltip = "Controller ~2 s flach ablegen, um die Gyro-Drift im Switch-Pro-Modus neu zu nullen.",
             SectionSystem = "System",
+            SettingsTitle = "Einstellungen",
+            BackTooltip = "Zurück",
+            SettingsGroupProtection = "Schutz",
+            SettingsGroupGeneral = "Allgemein",
             DriverLabel = "Virt. Treiber",
             DriverReady = "Bereit",
             DriverMissing = "Nicht installiert",
@@ -1110,14 +1336,14 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Auf v{0} aktualisieren...",
             TrayQuit = "Beenden",
             QuitAppLabel = "Gamepadly Desktop beenden",
-            ReadyHint = "Bereit für Switch 2 Pro Controller",
-            ScanNotFound = "Kein Switch 2 Pro gefunden. Obere Sync-Taste gedrückt halten, bis die LEDs blinken (falls bereits in Windows gekoppelt, zuerst entfernen) und erneut versuchen.",
+            ReadyHint = "Bereit für Switch 1 / 2 Pro Controller",
+            ScanNotFound = "Kein Switch 1 oder 2 Pro gefunden. Obere Sync-Taste gedrückt halten, bis die LEDs blinken, und erneut versuchen (Switch 2 Pro bei bestehender Kopplung zuerst aus Windows-Bluetooth entfernen).",
             BleNoAdapter = "Kein Bluetooth-Adapter erkannt. Bluetooth aktivieren, einen BLE-Adapter anschließen oder USB-C verwenden.",
             BleUnsupported = "Dieser Bluetooth-Adapter unterstützt kein Bluetooth LE (BLE). Bitte einen BLE-Adapter oder USB-C verwenden.",
             BleRadioOff = "Windows-Bluetooth ist deaktiviert. Bluetooth in den Windows-Einstellungen einschalten und erneut versuchen.",
             BleBlockedByPolicy = "Bluetooth-Suche wird durch Windows-Datenschutz oder Systemrichtlinien blockiert.",
             UpdateLabel = "Version",
-            BtnCheckUpdate = "Prüfen",
+            BtnCheckUpdate = "Nach Updates suchen",
             BtnCheckingUpdate = "Prüft...",
             BtnUpdateNow = "Aktualisieren",
             UpdateUpToDate = "Aktuell",
@@ -1155,12 +1381,25 @@ internal static class UiText
             ChargingSuffix = " CHG",
             SectionConnection = "Connexion",
             ModeAuto = "Auto",
-            ModeBle = "Sans fil BLE",
+            ModeBle = "Sans fil",
             ModeUsb = "USB filaire",
-            WirelessDeviceLabel = "Sans fil",
+            WirelessDeviceLabel = "Manette",
             WiredDeviceLabel = "Filaire",
             NoDeviceRemembered = "Détection automatique",
             NoUsbDeviceDetected = "Aucune manette USB-C détectée",
+            UnpairedTag = "Non appairé",
+            PairingPro1Status = "Appairage de Switch Pro (Bluetooth)...",
+            OutputLabel = "Mode sortie",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "Touches ABXY",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "Nintendo (A→A)",
+            AntiCheatAutoPauseLabel = "Libérer pour anti-triche",
+            AntiCheatAutoPauseTooltipFmt = "Déconnecte automatiquement la manette virtuelle au lancement de {0}.",
+            Pro1BluetoothHint = "Switch Pro sans fil nécessite un appairage Bluetooth Windows. L'USB-C garde la console.",
+            Pro1ConflictHintFmt = "{0} détecté : déconnectez pour l'entrée native Switch Pro et éviter les doubles saisies.",
+            AntiCheatPausedHintFmt = "En pause pour {0} : manette virtuelle libérée.",
             SectionBackButtons = "Boutons arrière",
             BackButtonsUnmapped = "Désactivé",
             GripLeftLabel = "Arrière gauche",
@@ -1183,7 +1422,14 @@ internal static class UiText
             RumbleGainLabel = "Vibration",
             BtnResetCenter = "Centrer les sticks",
             BtnResetGyro = "Calibrer le gyro",
+            BtnResetTuningDefaults = "Réinitialiser",
+            ResetCenterTooltip = "Relâchez les sticks puis cliquez pour recapturer le centre en mémoire (sans modifier le firmware).",
+            ResetGyroTooltip = "Posez la manette à plat ~2 s pour recalibrer la dérive du gyroscope en mode Switch Pro.",
             SectionSystem = "Système",
+            SettingsTitle = "Paramètres",
+            BackTooltip = "Retour",
+            SettingsGroupProtection = "Protection",
+            SettingsGroupGeneral = "Général",
             DriverLabel = "Pilote virtuel",
             DriverReady = "Prêt",
             DriverMissing = "Non installé",
@@ -1204,14 +1450,14 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Mettre à jour vers v{0}...",
             TrayQuit = "Quitter",
             QuitAppLabel = "Quitter Gamepadly Desktop",
-            ReadyHint = "Prêt pour la manette Switch 2 Pro",
-            ScanNotFound = "Aucune Switch 2 Pro détectée. Maintenez le bouton Sync en haut jusqu'au clignotement des voyants (supprimez-la du Bluetooth Windows si déjà appairée) puis réessayez.",
+            ReadyHint = "Prêt pour manette Switch 1 / 2 Pro",
+            ScanNotFound = "Aucune Switch 1 ou 2 Pro détectée. Maintenez le bouton Sync en haut jusqu'au clignotement des voyants puis réessayez (pour Switch 2 Pro, supprimez-la du Bluetooth Windows si déjà appairée).",
             BleNoAdapter = "Aucun adaptateur Bluetooth détecté. Activez le Bluetooth, branchez un adaptateur BLE ou utilisez USB-C.",
             BleUnsupported = "Cet adaptateur Bluetooth ne prend pas en charge le Bluetooth LE (BLE). Utilisez un adaptateur BLE ou USB-C.",
             BleRadioOff = "Le Bluetooth Windows est désactivé. Activez-le dans les paramètres Windows puis réessayez.",
             BleBlockedByPolicy = "L'analyse Bluetooth est bloquée par les paramètres de confidentialité ou la stratégie Windows.",
             UpdateLabel = "Version",
-            BtnCheckUpdate = "Vérifier",
+            BtnCheckUpdate = "Vérifier les mises à jour",
             BtnCheckingUpdate = "Vérif...",
             BtnUpdateNow = "Mettre à jour",
             UpdateUpToDate = "À jour",
@@ -1249,12 +1495,25 @@ internal static class UiText
             ChargingSuffix = " ЗАР",
             SectionConnection = "Подключение",
             ModeAuto = "Авто",
-            ModeBle = "Bluetooth",
+            ModeBle = "Беспровод.",
             ModeUsb = "Кабель USB",
-            WirelessDeviceLabel = "Bluetooth",
+            WirelessDeviceLabel = "Геймпад",
             WiredDeviceLabel = "Кабель",
             NoDeviceRemembered = "Автопоиск поблизости",
             NoUsbDeviceDetected = "Геймпад USB-C не обнаружен",
+            UnpairedTag = "Не сопряж.",
+            PairingPro1Status = "Сопряжение Switch Pro (Bluetooth)…",
+            OutputLabel = "Режим выхода",
+            OutputXbox360 = "Xbox 360 (XInput)",
+            OutputSwitchPro = "Switch Pro",
+            FaceLayoutLabel = "Кнопки ABXY",
+            FaceLayoutXbox = "Xbox (B→A)",
+            FaceLayoutNintendo = "Nintendo (A→A)",
+            AntiCheatAutoPauseLabel = "Освобождать для античита",
+            AntiCheatAutoPauseTooltipFmt = "Автоматически отключает виртуальный геймпад при запуске {0}.",
+            Pro1BluetoothHint = "Для беспроводного Switch Pro сначала выполните сопряжение в Windows. USB-C не сбивает консоль.",
+            Pro1ConflictHintFmt = "Запущен {0}: отключите мост для нативного Switch Pro без двойного ввода.",
+            AntiCheatPausedHintFmt = "Пауза для {0}: виртуальный геймпад безопасно отключён.",
             SectionBackButtons = "Задние кнопки",
             BackButtonsUnmapped = "Выкл.",
             GripLeftLabel = "Левая задняя",
@@ -1277,7 +1536,14 @@ internal static class UiText
             RumbleGainLabel = "Вибрация",
             BtnResetCenter = "Центр стиков",
             BtnResetGyro = "Калибровка гиро",
+            BtnResetTuningDefaults = "Сбросить по умолчанию",
+            ResetCenterTooltip = "Отпустите стики и нажмите, чтобы заново определить центр в памяти (прошивка не изменяется).",
+            ResetGyroTooltip = "Положите геймпад на ровную поверхность на ~2 с для обнуления дрейфа гироскопа в режиме Switch Pro.",
             SectionSystem = "Система",
+            SettingsTitle = "Настройки",
+            BackTooltip = "Назад",
+            SettingsGroupProtection = "Защита",
+            SettingsGroupGeneral = "Общие",
             DriverLabel = "Вирт. драйвер",
             DriverReady = "Готов",
             DriverMissing = "Не установлен",
@@ -1298,14 +1564,14 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Обновить до v{0}…",
             TrayQuit = "Выход",
             QuitAppLabel = "Выйти из Gamepadly Desktop",
-            ReadyHint = "Ожидание Switch 2 Pro Controller",
-            ScanNotFound = "Switch 2 Pro не найден. Удерживайте верхнюю кнопку Sync до мигания индикаторов (если уже сопряжён в Windows, сначала удалите) и повторите попытку.",
+            ReadyHint = "Ожидание Switch 1 / 2 Pro Controller",
+            ScanNotFound = "Switch 1 или 2 Pro не найден. Удерживайте верхнюю кнопку Sync до мигания индикаторов и повторите попытку (для Switch 2 Pro удалите его из Bluetooth Windows, если он уже был сопряжён).",
             BleNoAdapter = "Адаптер Bluetooth не найден. Включите Bluetooth, подключите адаптер BLE или используйте USB-C.",
             BleUnsupported = "Этот адаптер Bluetooth не поддерживает Bluetooth LE (BLE). Используйте адаптер BLE или подключение по USB-C.",
             BleRadioOff = "Bluetooth в Windows отключён. Включите Bluetooth в параметрах Windows и повторите попытку.",
             BleBlockedByPolicy = "Поиск Bluetooth заблокирован настройками конфиденциальности или политикой Windows.",
             UpdateLabel = "Версия",
-            BtnCheckUpdate = "Проверить",
+            BtnCheckUpdate = "Проверить обновления",
             BtnCheckingUpdate = "Проверка…",
             BtnUpdateNow = "Обновить",
             UpdateUpToDate = "Актуально",

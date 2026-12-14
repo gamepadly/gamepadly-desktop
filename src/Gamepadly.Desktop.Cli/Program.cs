@@ -1,11 +1,14 @@
 using System.Globalization;
-using Gamepadly.Desktop.Windows.Driver;
-using Gamepadly.Desktop.Windows.Transport;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.Pro1;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Transport;
 using Gamepadly.Desktop.Core.Usbip;
 using Gamepadly.Desktop.Core.VirtualPro1;
+using Gamepadly.Desktop.Core.VirtualXbox360;
+using Gamepadly.Desktop.Windows.Driver;
+using Gamepadly.Desktop.Windows.Service;
+using Gamepadly.Desktop.Windows.Transport;
 
 namespace Gamepadly.Desktop.Cli;
 
@@ -42,7 +45,8 @@ internal static class Program
     {
         Console.WriteLine("""
             Gamepadly Desktop (Clean-Room MIT CLI)
-            Bridges a Nintendo Switch 2 Pro Controller (BLE / USB-C) to a virtual Switch Pro 1 (057E:2009) via usbip-win2.
+            Bridges Nintendo Switch 2 Pro (BLE / USB-C) or Switch Pro 1 (USB-C / Bluetooth HID)
+            to a virtual Xbox 360 (045E:028E) or Switch Pro 1 (057E:2009) via usbip-win2.
 
             Usage:
               gamepadly-desktop-cli doctor
@@ -50,18 +54,22 @@ internal static class Program
               gamepadly-desktop-cli run [options]
 
             Run options:
-              --auto                Prefer wired USB-C if plugged in, otherwise scan BLE (default)
-              --ble                 Connect via WinRT Bluetooth LE only
-              --usb                 Connect via wired USB-C only
-              --virtual-only        Attach virtual Switch Pro 1 without a physical controller (driver test)
-              --address <MAC>       Connect directly to a known Switch 2 Pro BLE MAC (e.g. AA:BB:CC:DD:EE:FF)
-              --deadzone <0..20>    Stick inner deadzone percentage (default: 4)
-              --rumble-gain <0..2>  HD Rumble 2 output gain multiplier (default: 1.0)
-              --gl <button>         Map left back button GL (e.g. a, b, x, y, l3, r3, zl, zr, none)
-              --gr <button>         Map right back button GR (e.g. a, b, x, y, l3, r3, zl, zr, none)
-              --port <1024..65535>  Localhost USB/IP TCP port (default: 3240)
-              --scan-seconds <N>    BLE scan window in seconds (default: 10)
-              --no-attach           Start USB/IP server without invoking usbip.exe attach
+              --auto                   Prefer wired USB-C if plugged in, otherwise wireless (default)
+              --ble                    Connect wirelessly only (Switch 2 Pro BLE or paired Switch Pro BT)
+              --usb                    Connect via wired USB-C only
+              --controller <type>      Physical controller: auto | pro2 | pro1 (default: auto)
+              --output <profile>       Virtual output: xbox360 | pro1 (default: pro1 for Pro 2, xbox360 for Pro 1)
+              --abxy <layout>          Xbox 360 face buttons: xbox (positional B->A, default) | nintendo (literal)
+              --virtual-only           Attach virtual controller without a physical controller (driver test)
+              --address <MAC>          Connect directly to a known Switch 2 Pro BLE MAC (e.g. AA:BB:CC:DD:EE:FF)
+              --deadzone <0..20>       Stick inner deadzone percentage (default: 4)
+              --rumble-gain <0..2>     Rumble output gain multiplier (default: 1.0)
+              --gl <button>            Map Switch 2 Pro GL back button (e.g. a, b, x, y, l3, r3, zl, zr, none)
+              --gr <button>            Map Switch 2 Pro GR back button (e.g. a, b, x, y, l3, r3, zl, zr, none)
+              --port <1024..65535>     Localhost USB/IP TCP port (default: 3240)
+              --scan-seconds <N>       BLE scan window in seconds (default: 10)
+              --no-attach              Start USB/IP server without invoking usbip.exe attach
+              --trace                  Log USB/IP control & endpoint traffic
             """);
     }
 
@@ -85,11 +93,18 @@ internal static class Program
                 : $"Active USB/IP virtual ports:\n{ports.StdOut.TrimEnd()}");
         }
 
-        IReadOnlyList<PhysicalPro2UsbDevice> usbDevices = Pro2UsbTransport.EnumerateDevices();
-        Console.WriteLine($"Physical Switch 2 Pro (USB-C) detected: {usbDevices.Count}");
-        foreach (PhysicalPro2UsbDevice d in usbDevices)
+        IReadOnlyList<PhysicalPro2UsbDevice> pro2UsbDevices = Pro2UsbTransport.EnumerateDevices();
+        Console.WriteLine($"Physical Switch 2 Pro (USB-C) detected: {pro2UsbDevices.Count}");
+        foreach (PhysicalPro2UsbDevice d in pro2UsbDevices)
         {
             Console.WriteLine($"  - {d.ProductName} | {d.PhysicalParentId} (in={d.InputReportLength}B out={d.OutputReportLength}B)");
+        }
+
+        IReadOnlyList<PhysicalPro1Device> pro1Devices = Pro1HidTransport.EnumerateDevices();
+        Console.WriteLine($"Physical Switch Pro 1 (HID) detected: {pro1Devices.Count}");
+        foreach (PhysicalPro1Device d in pro1Devices)
+        {
+            Console.WriteLine($"  - {d.DisplayLabel} | {d.PhysicalParentId} (in={d.InputReportLength}B out={d.OutputReportLength}B)");
         }
 
         BleAdapterStatus bleStatus = await Pro2BleTransport.ProbeAdapterAsync().ConfigureAwait(false);
@@ -103,10 +118,30 @@ internal static class Program
         int seconds = 8;
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--seconds" && i + 1 < args.Length && int.TryParse(args[i + 1], out int s))
+            switch (args[i])
             {
-                seconds = Math.Clamp(s, 2, 30);
-                i++;
+                case "-h":
+                case "--help":
+                    PrintUsage();
+                    return 0;
+                case "--seconds":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --seconds. Expected integer 2..30.");
+                        return 1;
+                    }
+                    string secArg = args[++i];
+                    if (!int.TryParse(secArg, CultureInfo.InvariantCulture, out int s) || s is < 2 or > 30)
+                    {
+                        Console.Error.WriteLine($"Invalid --seconds value: {secArg}. Expected integer 2..30.");
+                        return 1;
+                    }
+                    seconds = s;
+                    break;
+                default:
+                    Console.Error.WriteLine($"Unknown option for scan: {args[i]}");
+                    PrintUsage();
+                    return 1;
             }
         }
 
@@ -143,6 +178,9 @@ internal static class Program
     private static async Task<int> RunBridgeAsync(string[] args)
     {
         string mode = "auto";
+        string controllerPref = "auto";
+        VirtualOutputProfile? explicitOutput = null;
+        FaceButtonLayout faceLayout = FaceButtonLayout.PositionalXbox;
         ulong? bleAddress = null;
         double deadzone = 4.0;
         double rumbleGain = 1.0;
@@ -157,13 +195,63 @@ internal static class Program
         {
             switch (args[i])
             {
+                case "-h":
+                case "--help":
+                    PrintUsage();
+                    return 0;
                 case "--auto": mode = "auto"; break;
                 case "--ble": mode = "ble"; break;
                 case "--usb": mode = "usb"; break;
                 case "--virtual-only": mode = "virtual"; break;
                 case "--no-attach": autoAttach = false; break;
                 case "--trace": trace = true; break;
-                case "--address" when i + 1 < args.Length:
+                case "--controller":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --controller. Expected auto | pro2 | pro1");
+                        return 1;
+                    }
+                    string ctrlArg = args[++i].Trim().ToLowerInvariant();
+                    if (ctrlArg is not ("auto" or "pro2" or "pro1"))
+                    {
+                        Console.Error.WriteLine($"Invalid --controller value: {ctrlArg}. Expected auto | pro2 | pro1");
+                        return 1;
+                    }
+                    controllerPref = ctrlArg;
+                    break;
+                case "--output":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --output. Expected xbox360 | pro1");
+                        return 1;
+                    }
+                    string outArg = args[++i];
+                    if (!ControllerProfileParser.TryParseOutputProfile(outArg, out VirtualOutputProfile parsedOut))
+                    {
+                        Console.Error.WriteLine($"Invalid --output value: {outArg}. Expected xbox360 | pro1");
+                        return 1;
+                    }
+                    explicitOutput = parsedOut;
+                    break;
+                case "--abxy":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --abxy. Expected xbox | nintendo");
+                        return 1;
+                    }
+                    string abxyArg = args[++i];
+                    if (!ControllerProfileParser.TryParseFaceButtonLayout(abxyArg, out faceLayout))
+                    {
+                        Console.Error.WriteLine($"Invalid --abxy value: {abxyArg}. Expected xbox | nintendo");
+                        return 1;
+                    }
+                    break;
+                case "--address":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --address. Expected AA:BB:CC:DD:EE:FF");
+                        return 1;
+                    }
                     if (!Pro2BleTransport.TryParseBluetoothAddress(args[++i], out ulong parsedAddr))
                     {
                         Console.Error.WriteLine("Invalid --address format. Expected AA:BB:CC:DD:EE:FF");
@@ -171,14 +259,44 @@ internal static class Program
                     }
                     bleAddress = parsedAddr;
                     mode = "ble";
+                    controllerPref = "pro2";
                     break;
-                case "--deadzone" when i + 1 < args.Length:
-                    if (double.TryParse(args[++i], CultureInfo.InvariantCulture, out double dz)) deadzone = dz;
+                case "--deadzone":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --deadzone. Expected number 0..20");
+                        return 1;
+                    }
+                    string dzArg = args[++i];
+                    if (!double.TryParse(dzArg, CultureInfo.InvariantCulture, out double dz) ||
+                        !double.IsFinite(dz) || dz is < 0.0 or > 20.0)
+                    {
+                        Console.Error.WriteLine($"Invalid --deadzone value: {dzArg}. Expected number 0..20");
+                        return 1;
+                    }
+                    deadzone = dz;
                     break;
-                case "--rumble-gain" when i + 1 < args.Length:
-                    if (double.TryParse(args[++i], CultureInfo.InvariantCulture, out double rg)) rumbleGain = rg;
+                case "--rumble-gain":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --rumble-gain. Expected number 0..2");
+                        return 1;
+                    }
+                    string rgArg = args[++i];
+                    if (!double.TryParse(rgArg, CultureInfo.InvariantCulture, out double rg) ||
+                        !double.IsFinite(rg) || rg is < 0.0 or > 2.0)
+                    {
+                        Console.Error.WriteLine($"Invalid --rumble-gain value: {rgArg}. Expected number 0..2");
+                        return 1;
+                    }
+                    rumbleGain = rg;
                     break;
-                case "--gl" when i + 1 < args.Length:
+                case "--gl":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --gl");
+                        return 1;
+                    }
                     string glArg = args[++i];
                     if (!BackButtonMapping.TryParseTarget(glArg, out gripLeftTarget))
                     {
@@ -186,7 +304,12 @@ internal static class Program
                         return 1;
                     }
                     break;
-                case "--gr" when i + 1 < args.Length:
+                case "--gr":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --gr");
+                        return 1;
+                    }
                     string grArg = args[++i];
                     if (!BackButtonMapping.TryParseTarget(grArg, out gripRightTarget))
                     {
@@ -194,12 +317,38 @@ internal static class Program
                         return 1;
                     }
                     break;
-                case "--port" when i + 1 < args.Length:
-                    if (int.TryParse(args[++i], out int p) && p is >= 1024 and <= 65535) tcpPort = p;
+                case "--port":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --port. Expected integer 1024..65535");
+                        return 1;
+                    }
+                    string portArg = args[++i];
+                    if (!int.TryParse(portArg, CultureInfo.InvariantCulture, out int p) || p is < 1024 or > 65535)
+                    {
+                        Console.Error.WriteLine($"Invalid --port value: {portArg}. Expected integer 1024..65535");
+                        return 1;
+                    }
+                    tcpPort = p;
                     break;
-                case "--scan-seconds" when i + 1 < args.Length:
-                    if (int.TryParse(args[++i], out int sc)) scanSeconds = Math.Clamp(sc, 2, 60);
+                case "--scan-seconds":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --scan-seconds. Expected integer 2..60");
+                        return 1;
+                    }
+                    string scArg = args[++i];
+                    if (!int.TryParse(scArg, CultureInfo.InvariantCulture, out int sc) || sc is < 2 or > 60)
+                    {
+                        Console.Error.WriteLine($"Invalid --scan-seconds value: {scArg}. Expected integer 2..60");
+                        return 1;
+                    }
+                    scanSeconds = sc;
                     break;
+                default:
+                    Console.Error.WriteLine($"Unknown option: {args[i]}");
+                    PrintUsage();
+                    return 1;
             }
         }
 
@@ -219,19 +368,41 @@ internal static class Program
         };
 
         var normalizer = new StickNormalizer { Deadzones = new StickDeadzoneConfig(deadzone, deadzone).Normalize() };
-        var parser = new Pro2ReportParser(normalizer);
-        IPro2Transport? transport = null;
+        var gyroCal = new Pro2GyroCalibration();
+        var pro2Parser = new Pro2ReportParser(normalizer, gyroCal);
+        var pro1Parser = new Pro1ReportParser(normalizer, gyroCal);
+        IControllerTransport? transport = null;
 
         try
         {
             if (mode != "virtual")
             {
-                transport = await ConnectPhysicalAsync(mode, bleAddress, scanSeconds, parser, rumbleGain, cts.Token)
-                    .ConfigureAwait(false);
+                transport = await ConnectPhysicalAsync(
+                    mode,
+                    controllerPref,
+                    bleAddress,
+                    scanSeconds,
+                    pro2Parser,
+                    pro1Parser,
+                    rumbleGain,
+                    cts.Token).ConfigureAwait(false);
             }
             else
             {
-                Console.WriteLine("[MAIN] Running in --virtual-only mode (no physical Switch 2 Pro required).");
+                Console.WriteLine("[MAIN] Running in --virtual-only mode (no physical controller required).");
+            }
+
+            VirtualOutputProfile targetOutput = explicitOutput ?? (
+                transport?.ControllerKind == ControllerKind.Switch1Pro
+                    ? VirtualOutputProfile.Xbox360
+                    : VirtualOutputProfile.SwitchPro1);
+
+            if (transport is not null && explicitOutput is null)
+            {
+                targetOutput = BridgeControllerService.ResolveEffectiveOutputProfile(
+                    transport.ControllerKind,
+                    targetOutput,
+                    allowPro1ToPro1: false);
             }
 
             const string busId = "1-1";
@@ -241,10 +412,17 @@ internal static class Program
                 Console.WriteLine($"[MAIN] Back buttons: GL -> {backButtons.GripLeft}, GR -> {backButtons.GripRight}");
             }
 
-            using var virtualPro1 = new VirtualSwitchPro1Device(busId: busId, devNum: 1, log: Console.WriteLine);
+            using IVirtualControllerDevice virtualDev = targetOutput == VirtualOutputProfile.Xbox360
+                ? new VirtualXbox360Device(busId: busId, devNum: 1, faceButtonLayout: faceLayout, log: Console.WriteLine)
+                : new VirtualSwitchPro1Device(busId: busId, devNum: 1, log: Console.WriteLine);
 
-            await using var pipeline = new Switch2ToPro1Pipeline(transport, virtualPro1, Console.WriteLine, backButtons);
-            await using var server = new UsbipLocalServer(virtualPro1, tcpPort, Console.WriteLine, trace);
+            if (targetOutput == VirtualOutputProfile.Xbox360)
+            {
+                Console.WriteLine($"[MAIN] Virtual output: Xbox 360 (045E:028E), ABXY layout={faceLayout}");
+            }
+
+            await using var pipeline = new ControllerBridgePipeline(transport, virtualDev, Console.WriteLine, backButtons, faceLayout);
+            await using var server = new UsbipLocalServer(virtualDev, tcpPort, Console.WriteLine, trace);
 
             // Detach any stale virtual ports left over from an abnormal previous exit on this TCP port.
             if (usbip is not null)
@@ -261,7 +439,7 @@ internal static class Program
             int? attachedVhciPort = null;
             if (usbip is not null)
             {
-                Console.WriteLine($"[USBIP] Attaching virtual Switch Pro 1 (057E:2009) via usbip-win2 on 127.0.0.1:{tcpPort}...");
+                Console.WriteLine($"[USBIP] Attaching virtual {virtualDev.DeviceDisplayName} via usbip-win2 on 127.0.0.1:{tcpPort}...");
                 var (ok, vhciPort, output) = await usbip.AttachLocalAsync(tcpPort, busId, cts.Token).ConfigureAwait(false);
                 if (!ok)
                 {
@@ -269,7 +447,7 @@ internal static class Program
                     return 1;
                 }
                 attachedVhciPort = vhciPort;
-                Console.WriteLine($"[USBIP] Attached virtual Switch Pro 1 on VHCI port {attachedVhciPort?.ToString() ?? "?"}!");
+                Console.WriteLine($"[USBIP] Attached virtual {virtualDev.DeviceDisplayName} on VHCI port {attachedVhciPort?.ToString() ?? "?"}!");
             }
 
             Console.WriteLine("[MAIN] Bridge active! Press Ctrl+C to disconnect cleanly.\n");
@@ -281,6 +459,11 @@ internal static class Program
                     Console.WriteLine($"\n[MAIN] Physical controller lost: {reason}");
                     cts.Cancel();
                 };
+                if (!transport.IsConnected)
+                {
+                    Console.WriteLine("\n[MAIN] Physical controller disconnected before bridge entered monitor loop.");
+                    cts.Cancel();
+                }
             }
 
             try
@@ -317,24 +500,57 @@ internal static class Program
         }
     }
 
-    private static async Task<IPro2Transport> ConnectPhysicalAsync(
+    private static async Task<IControllerTransport> ConnectPhysicalAsync(
         string mode,
+        string controllerPref,
         ulong? bleAddress,
         int scanSeconds,
-        Pro2ReportParser parser,
+        Pro2ReportParser pro2Parser,
+        Pro1ReportParser pro1Parser,
         double rumbleGain,
         CancellationToken ct)
     {
+        if (controllerPref == "pro1")
+        {
+            IReadOnlyList<PhysicalPro1Device> allPro1 = Pro1HidTransport.EnumerateDevices();
+            PhysicalPro1Device? chosen = mode switch
+            {
+                "usb" => allPro1.FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Usb),
+                "ble" => allPro1.FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Bluetooth),
+                _ => allPro1.FirstOrDefault()
+            };
+
+            if (chosen is null)
+            {
+                throw new IOException(mode == "ble"
+                    ? "No paired Switch Pro 1 Bluetooth controller found. Pair in Windows Bluetooth settings first, or connect via USB-C."
+                    : "No physical Switch Pro 1 (057E:2009) controller found.");
+            }
+
+            Console.WriteLine($"[MAIN] Detected Switch Pro 1: {chosen.DisplayLabel}");
+            var pro1 = new Pro1HidTransport(pro1Parser, rumbleGain, Console.WriteLine);
+            try
+            {
+                await pro1.ConnectAsync(chosen, ct).ConfigureAwait(false);
+                return pro1;
+            }
+            catch
+            {
+                await pro1.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
         if (mode is "usb" or "auto")
         {
-            IReadOnlyList<PhysicalPro2UsbDevice> usbDevices = Pro2UsbTransport.EnumerateDevices();
-            if (usbDevices.Count > 0)
+            IReadOnlyList<PhysicalPro2UsbDevice> pro2Usb = Pro2UsbTransport.EnumerateDevices();
+            if (pro2Usb.Count > 0)
             {
-                Console.WriteLine($"[MAIN] Detected wired Switch 2 Pro: {usbDevices[0].ProductName}");
-                var usb = new Pro2UsbTransport(parser, rumbleGain, Console.WriteLine);
+                Console.WriteLine($"[MAIN] Detected wired Switch 2 Pro: {pro2Usb[0].ProductName}");
+                var usb = new Pro2UsbTransport(pro2Parser, rumbleGain, Console.WriteLine);
                 try
                 {
-                    await usb.ConnectAsync(usbDevices[0], ct).ConfigureAwait(false);
+                    await usb.ConnectAsync(pro2Usb[0], ct).ConfigureAwait(false);
                     return usb;
                 }
                 catch
@@ -344,13 +560,55 @@ internal static class Program
                 }
             }
 
+            if (controllerPref == "auto")
+            {
+                PhysicalPro1Device? pro1Usb = Pro1HidTransport.EnumerateDevices()
+                    .FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Usb);
+                if (pro1Usb is not null)
+                {
+                    Console.WriteLine($"[MAIN] Detected wired Switch Pro 1: {pro1Usb.DisplayLabel}");
+                    var pro1 = new Pro1HidTransport(pro1Parser, rumbleGain, Console.WriteLine);
+                    try
+                    {
+                        await pro1.ConnectAsync(pro1Usb, ct).ConfigureAwait(false);
+                        return pro1;
+                    }
+                    catch
+                    {
+                        await pro1.DisposeAsync().ConfigureAwait(false);
+                        throw;
+                    }
+                }
+            }
+
             if (mode == "usb")
             {
-                throw new IOException("No physical Switch 2 Pro USB-C device (057E:2069) found.");
+                throw new IOException("No physical Switch 2 Pro or Switch Pro 1 USB-C device found.");
             }
         }
 
-        var ble = new Pro2BleTransport(parser, rumbleGain, Console.WriteLine);
+        if (controllerPref == "auto" && bleAddress is null)
+        {
+            PhysicalPro1Device? pro1Bt = Pro1HidTransport.EnumerateDevices()
+                .FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Bluetooth);
+            if (pro1Bt is not null)
+            {
+                Console.WriteLine($"[MAIN] Detected Bluetooth Switch Pro 1: {pro1Bt.DisplayLabel}");
+                var pro1 = new Pro1HidTransport(pro1Parser, rumbleGain, Console.WriteLine);
+                try
+                {
+                    await pro1.ConnectAsync(pro1Bt, ct).ConfigureAwait(false);
+                    return pro1;
+                }
+                catch
+                {
+                    await pro1.DisposeAsync().ConfigureAwait(false);
+                    throw;
+                }
+            }
+        }
+
+        var ble = new Pro2BleTransport(pro2Parser, rumbleGain, Console.WriteLine);
         try
         {
             await ble.ConnectAsync(bleAddress, TimeSpan.FromSeconds(scanSeconds), ct).ConfigureAwait(false);
@@ -363,7 +621,7 @@ internal static class Program
         }
     }
 
-    private static async Task MonitorLoopAsync(Switch2ToPro1Pipeline pipeline, UsbipLocalServer server, CancellationToken ct)
+    private static async Task MonitorLoopAsync(ControllerBridgePipeline pipeline, UsbipLocalServer server, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -376,10 +634,12 @@ internal static class Program
             string transportStr = pipeline.Transport is null
                 ? "VirtualOnly"
                 : $"{pipeline.Transport.TransportName} {pipeline.Transport.InputRateHz:F0}Hz";
-            string modeStr = $"mode=0x{pipeline.VirtualDevice.ReportMode:X2} imu={(pipeline.VirtualDevice.ImuEnabled ? "on" : "off")} led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}";
+            string outStr = pipeline.VirtualDevice.OutputProfile == VirtualOutputProfile.Xbox360
+                ? $"x360({pipeline.FaceButtonLayout}) led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}"
+                : $"pro1(0x{pipeline.VirtualDevice.StatusCode:X2}) imu={(pipeline.VirtualDevice.ImuEnabled ? "on" : "off")} led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}";
 
             Console.Write(
-                $"\r[LIVE] {transportStr} | host={(server.IsHostAttached ? "attached" : "wait")} {modeStr} | " +
+                $"\r[LIVE] {transportStr} | host={(server.IsHostAttached ? "attached" : "wait")} {outStr} | " +
                 $"L({s.LeftX,4},{s.LeftY,4}) R({s.RightX,4},{s.RightY,4}) btn=0x{(uint)s.Buttons:X6} | " +
                 $"bat={bat} | rumble={pipeline.TranslatedRumbles}   ");
         }

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
+using Gamepadly.Desktop.Core.Rumble;
 using Gamepadly.Desktop.Core.Transport;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
@@ -26,6 +27,8 @@ public sealed record PhysicalPro2UsbDevice(
 public sealed class Pro2UsbTransport : IPro2Transport
 {
     private readonly Pro2ReportParser _parser;
+    private readonly Switch1ToPro2RumbleTranslator _pro1RumbleTranslator = new();
+    private readonly object _translatorGate = new();
     private double _rumbleGain;
     private readonly Action<string> _log;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -46,6 +49,8 @@ public sealed class Pro2UsbTransport : IPro2Transport
     private bool _isConnected;
     private bool _disposed;
 
+    public ControllerKind ControllerKind => ControllerKind.Switch2Pro;
+    public ControllerCapabilities Capabilities => ControllerCapabilities.Switch2Pro;
     public string TransportName => "USB-C (HID + WinUSB)";
     public string DeviceDescription { get; private set; } = "Switch 2 Pro (USB-C)";
     public bool IsConnected => Volatile.Read(ref _isConnected);
@@ -259,6 +264,49 @@ public sealed class Pro2UsbTransport : IPro2Transport
         {
             long delta = Interlocked.Exchange(ref _rateWindowCount, 0);
             Volatile.Write(ref _inputRateHz, delta / elapsed);
+        }
+    }
+
+    public void ResetRumbleState()
+    {
+        lock (_translatorGate)
+        {
+            _pro1RumbleTranslator.Reset();
+        }
+    }
+
+    public ValueTask SendRumbleAsync(RumbleCommand command, CancellationToken cancellationToken)
+    {
+        switch (command.Kind)
+        {
+            case RumbleCommandKind.Neutral:
+                return SendNeutralRumbleAsync(cancellationToken);
+
+            case RumbleCommandKind.DualMotor:
+                if (XboxRumbleToHdRumbleSynthesizer.TryEncodeToPro2Raw02(
+                        command.LargeMotor,
+                        command.SmallMotor,
+                        out byte[] dualRaw02,
+                        out bool dualActive))
+                {
+                    return SendRumbleAsync(dualRaw02, dualActive, cancellationToken);
+                }
+                return ValueTask.CompletedTask;
+
+            case RumbleCommandKind.Pro1RawHdRumble:
+                byte[] pro1Raw02;
+                bool pro1Active;
+                lock (_translatorGate)
+                {
+                    if (!_pro1RumbleTranslator.TryTranslate(command.Pro1HdRumble8.Span, out pro1Raw02, out pro1Active))
+                    {
+                        return ValueTask.CompletedTask;
+                    }
+                }
+                return SendRumbleAsync(pro1Raw02, pro1Active, cancellationToken);
+
+            default:
+                return ValueTask.CompletedTask;
         }
     }
 

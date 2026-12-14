@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
+using Gamepadly.Desktop.Core.Rumble;
 using Gamepadly.Desktop.Core.Transport;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Advertisement;
@@ -62,6 +63,7 @@ public sealed record BleScanCandidate(
 public sealed class Pro2BleTransport : IPro2Transport
 {
     private readonly Pro2ReportParser _parser;
+    private readonly Switch1ToPro2RumbleTranslator _pro1RumbleTranslator = new();
     private double _rumbleGain;
     private readonly Action<string> _log;
     private readonly object _gate = new();
@@ -97,6 +99,8 @@ public sealed class Pro2BleTransport : IPro2Transport
     private bool _isConnected;
     private bool _disposed;
 
+    public ControllerKind ControllerKind => ControllerKind.Switch2Pro;
+    public ControllerCapabilities Capabilities => ControllerCapabilities.Switch2Pro;
     public string TransportName => "BLE (WinRT)";
     public string DeviceDescription { get; private set; } = "Switch 2 Pro (BLE)";
     public string? ConnectedAddress { get; private set; }
@@ -1031,6 +1035,51 @@ public sealed class Pro2BleTransport : IPro2Transport
         }
     }
 
+    public void ResetRumbleState()
+    {
+        lock (_gate)
+        {
+            _pro1RumbleTranslator.Reset();
+        }
+    }
+
+    public ValueTask SendRumbleAsync(RumbleCommand command, CancellationToken cancellationToken)
+    {
+        switch (command.Kind)
+        {
+            case RumbleCommandKind.Neutral:
+                // Route neutral stops through the serialized BLE writer queue (preserving _pendingRumbleIsStop)
+                // instead of invoking WriteValueAsync concurrently with RunRumbleWriterLoopAsync.
+                return SendRumbleAsync(Pro2RumbleEncoder.BuildNeutralUsbReport(0), isActive: false, cancellationToken);
+
+            case RumbleCommandKind.DualMotor:
+                if (XboxRumbleToHdRumbleSynthesizer.TryEncodeToPro2Raw02(
+                        command.LargeMotor,
+                        command.SmallMotor,
+                        out byte[] dualRaw02,
+                        out bool dualActive))
+                {
+                    return SendRumbleAsync(dualRaw02, dualActive, cancellationToken);
+                }
+                return ValueTask.CompletedTask;
+
+            case RumbleCommandKind.Pro1RawHdRumble:
+                byte[] pro1Raw02;
+                bool pro1Active;
+                lock (_gate)
+                {
+                    if (!_pro1RumbleTranslator.TryTranslate(command.Pro1HdRumble8.Span, out pro1Raw02, out pro1Active))
+                    {
+                        return ValueTask.CompletedTask;
+                    }
+                }
+                return SendRumbleAsync(pro1Raw02, pro1Active, cancellationToken);
+
+            default:
+                return ValueTask.CompletedTask;
+        }
+    }
+
     public ValueTask SendRumbleAsync(ReadOnlyMemory<byte> raw02Report, bool isActive, CancellationToken cancellationToken)
     {
         if (!IsConnected || _rumbleChar is null) return ValueTask.CompletedTask;
@@ -1057,9 +1106,17 @@ public sealed class Pro2BleTransport : IPro2Transport
             }
         }
 
-        if (_rumbleSignal.CurrentCount == 0)
+        if (!Volatile.Read(ref _disposed))
         {
-            try { _rumbleSignal.Release(); } catch (SemaphoreFullException) { }
+            try
+            {
+                if (_rumbleSignal.CurrentCount == 0)
+                {
+                    _rumbleSignal.Release();
+                }
+            }
+            catch (SemaphoreFullException) { }
+            catch (ObjectDisposedException) { }
         }
         return ValueTask.CompletedTask;
     }

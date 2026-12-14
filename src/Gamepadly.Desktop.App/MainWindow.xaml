@@ -12,54 +12,135 @@
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True"
-        SnapsToDevicePixels="True">
+        SnapsToDevicePixels="True"
+        PreviewKeyDown="OnWindowPreviewKeyDown"
+        SizeChanged="OnWindowSizeChanged">
     <Border x:Name="WindowRootBorder"
             Background="{StaticResource CardBg}"
             BorderBrush="{StaticResource BorderHairline}"
             BorderThickness="0">
-        <StackPanel Margin="20,18,20,14">
-            <!-- 1. HEADER: Brand App Icon + Title + Subtitle + Window Controls (matches Gamepadly Link) -->
-            <Grid Background="Transparent"
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- 1. PINNED HEADER: Home brand identity OR Settings back header + Window controls -->
+            <Grid Grid.Row="0"
+                  Background="Transparent"
                   MouseLeftButtonDown="OnHeaderMouseLeftButtonDown"
-                  Margin="0,0,0,16">
+                  MinHeight="36"
+                  Margin="20,18,20,14">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Official 36x36 Obsidian Squircle App Icon (gamepadly-app-icon-dark.svg 512x512 coordinates) -->
-                <Border Grid.Column="0"
-                        Width="36"
-                        Height="36"
-                        CornerRadius="8.5"
-                        Background="{StaticResource InkPrimary}"
-                        VerticalAlignment="Center">
-                    <Viewbox Stretch="Uniform">
-                        <Canvas Width="512" Height="512">
-                            <Path Data="F0 M 220,178 V 200 H 264 V 178 H 330 V 200 H 352 V 222 H 374 V 266 H 396 V 376 H 374 V 398 H 308 V 354 H 286 V 332 H 198 V 354 H 176 V 398 H 110 V 376 H 88 V 266 H 110 V 222 H 132 V 200 H 154 V 178 Z M 198,244 H 176 V 266 H 154 V 288 H 176 V 310 H 198 V 288 H 220 V 266 H 198 Z M 330,288 V 266 H 308 V 244 H 286 V 266 H 264 V 288 H 286 V 310 H 308 V 288 Z M 286,266 H 308 V 288 H 286 Z"
-                                  Fill="#FFFFFF" />
-                            <Path Data="F0 M 374,156 H 396 V 178 H 374 Z M 396,134 H 418 V 156 H 396 Z M 330,112 H 352 V 156 H 330 Z M 396,200 H 440 V 222 H 396 Z"
-                                  Fill="#0A84FF" />
-                        </Canvas>
-                    </Viewbox>
-                </Border>
+                <!-- Home Header Left: Brand App Icon + Title + Subtitle -->
+                <Grid x:Name="HomeHeaderLeft" Grid.Column="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="11,0,8,0">
-                    <TextBlock Text="Gamepadly Desktop"
-                               FontFamily="Segoe UI"
+                    <!-- Official 36x36 Obsidian Squircle App Icon (gamepadly-app-icon-dark.svg 512x512 coordinates) -->
+                    <Border Grid.Column="0"
+                            Width="36"
+                            Height="36"
+                            CornerRadius="8.5"
+                            Background="{StaticResource InkPrimary}"
+                            VerticalAlignment="Center">
+                        <Viewbox Stretch="Uniform">
+                            <Canvas Width="512" Height="512">
+                                <Path Data="F0 M 220,178 V 200 H 264 V 178 H 330 V 200 H 352 V 222 H 374 V 266 H 396 V 376 H 374 V 398 H 308 V 354 H 286 V 332 H 198 V 354 H 176 V 398 H 110 V 376 H 88 V 266 H 110 V 222 H 132 V 200 H 154 V 178 Z M 198,244 H 176 V 266 H 154 V 288 H 176 V 310 H 198 V 288 H 220 V 266 H 198 Z M 330,288 V 266 H 308 V 244 H 286 V 266 H 264 V 288 H 286 V 310 H 308 V 288 Z M 286,266 H 308 V 288 H 286 Z"
+                                      Fill="#FFFFFF" />
+                                <Path Data="F0 M 374,156 H 396 V 178 H 374 Z M 396,134 H 418 V 156 H 396 Z M 330,112 H 352 V 156 H 330 Z M 396,200 H 440 V 222 H 396 Z"
+                                      Fill="#0A84FF" />
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="11,0,8,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Gamepadly Desktop"
+                                       FontFamily="Segoe UI"
+                                       FontSize="15.5"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource InkPrimary}"
+                                       LineHeight="20" />
+                            <Border x:Name="DevBuildBadge"
+                                    Visibility="Collapsed"
+                                    Background="{StaticResource BrandBlueSoft}"
+                                    CornerRadius="4"
+                                    Padding="5,1"
+                                    Margin="6,0,0,0"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="DEV"
+                                           FontFamily="Consolas"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource BrandBlue}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="HeaderSubtitleText"
+                                   Text="Switch 1 &amp; 2 Pro"
+                                   FontFamily="Consolas"
+                                   FontSize="11"
+                                   Foreground="{StaticResource InkSecondary}"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Settings Header Left: Back chevron + Settings title -->
+                <StackPanel x:Name="SettingsHeaderLeft"
+                            Grid.Column="0"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                    <Button x:Name="BackFromSettingsButton"
+                            Style="{StaticResource WindowChromeButtonStyle}"
+                            Width="28"
+                            Height="28"
+                            Margin="-8,0,4,0"
+                            Click="OnBackFromSettingsClick">
+                        <Path Data="M 6,1 L 1.5,5.5 L 6,10"
+                              Width="7.5"
+                              Height="11"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.7"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round" />
+                    </Button>
+                    <TextBlock x:Name="SettingsHeaderTitle"
+                               Text="Settings"
                                FontSize="15.5"
                                FontWeight="Bold"
                                Foreground="{StaticResource InkPrimary}"
-                               LineHeight="20" />
-                    <TextBlock Text="Switch 2 Pro"
-                               FontFamily="Consolas"
-                               FontSize="11"
-                               Foreground="{StaticResource InkSecondary}"
-                               Margin="0,2,0,0" />
+                               VerticalAlignment="Center" />
                 </StackPanel>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Right Window Controls: Settings gear (Home only) + Minimize + Close to tray -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="SettingsNavButton"
+                            Style="{StaticResource WindowChromeButtonStyle}"
+                            Margin="0,0,2,0"
+                            Click="OnOpenSettingsClick">
+                        <Viewbox Width="13.5" Height="13.5" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M12.22,2 H11.78 A2,2 0 0,0 9.78,4 V4.18 A2,2 0 0,1 8.78,5.91 L8.35,6.16 A2,2 0 0,1 6.35,6.16 L6.2,6.08 A2,2 0 0,0 3.47,6.81 L3.25,7.19 A2,2 0 0,0 3.98,9.92 L4.13,10.02 A2,2 0 0,1 5.13,11.74 V12.25 A2,2 0 0,1 4.13,13.99 L3.98,14.08 A2,2 0 0,0 3.25,16.81 L3.47,17.19 A2,2 0 0,0 6.2,17.92 L6.35,17.84 A2,2 0 0,1 8.35,17.84 L8.78,18.09 A2,2 0 0,1 9.78,19.82 V20 A2,2 0 0,0 11.78,22 H12.22 A2,2 0 0,0 14.22,20 V19.82 A2,2 0 0,1 15.22,18.09 L15.65,17.84 A2,2 0 0,1 17.65,17.84 L17.8,17.92 A2,2 0 0,0 20.53,17.19 L20.75,16.8 A2,2 0 0,0 20.02,14.07 L19.87,13.99 A2,2 0 0,1 18.87,12.25 V11.75 A2,2 0 0,1 19.87,10.01 L20.02,9.92 A2,2 0 0,0 20.75,7.19 L20.53,6.81 A2,2 0 0,0 17.8,6.08 L17.65,6.16 A2,2 0 0,1 15.65,6.16 L15.22,5.91 A2,2 0 0,1 14.22,4.18 V4 A2,2 0 0,0 12.22,2 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="2.1"
+                                      StrokeLineJoin="Round" />
+                                <Ellipse Width="6"
+                                         Height="6"
+                                         Canvas.Left="9"
+                                         Canvas.Top="9"
+                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                         StrokeThickness="2.1" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
                     <Button x:Name="MinimizeButton"
                             Style="{StaticResource WindowChromeButtonStyle}"
                             Margin="0,0,2,0"
@@ -85,6 +166,14 @@
                     </Button>
                 </StackPanel>
             </Grid>
+
+            <!-- 2. SCROLLABLE BODY (auto-sizes cleanly; only scrolls if exceeding screen WorkArea MaxHeight) -->
+            <ScrollViewer x:Name="ContentScrollViewer"
+                          Grid.Row="1"
+                          Style="{StaticResource CleanScrollViewerStyle}">
+                <Grid Margin="20,0,20,16">
+                    <!-- VIEW A: HOME (Controller Status, Connection & Controller Options) -->
+                    <StackPanel x:Name="HomeViewPanel">
 
             <!-- 2. PRIMARY STATUS MODULE (Single spacious #F2F2F7 Card — matches Gamepadly Link) -->
             <Border Background="{StaticResource SubtleBg}"
@@ -189,6 +278,19 @@
                                   VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
+
+                    <!-- Inline Contextual Advisory Banner (collapsed unless relevant) -->
+                    <Border x:Name="AdvisoryBanner"
+                            Visibility="Collapsed"
+                            Background="{StaticResource WarnBg}"
+                            CornerRadius="8"
+                            Padding="10,8"
+                            Margin="0,12,0,0">
+                        <TextBlock x:Name="AdvisoryBannerText"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource WarnInk}"
+                                   TextWrapping="Wrap" />
+                    </Border>
 
                     <!-- Inline Error Banner (collapsed unless error occurs) -->
                     <Border x:Name="ErrorBanner"
@@ -303,8 +405,48 @@
             <!-- 4. PREFERENCES & SYSTEM ROWS (Airy 42px flat rows — matches Gamepadly Link) -->
             <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,16,0,6" />
 
-            <!-- Row 1: Back Buttons Disclosure Row (GL / GR remapping; expands inline) -->
-            <StackPanel>
+            <!-- Row 0a: Virtual Output Mode (Xbox 360 / Switch Pro) -->
+            <Grid Height="42">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock x:Name="OutputModeLabel"
+                           Text="Output Mode"
+                           FontSize="12.5"
+                           Foreground="{StaticResource InkPrimary}"
+                           VerticalAlignment="Center" />
+
+                <ComboBox x:Name="OutputProfileCombo"
+                          Grid.Column="1"
+                          Width="156"
+                          Style="{StaticResource CleanComboBoxStyle}"
+                          SelectionChanged="OnOutputProfileSelectionChanged" />
+            </Grid>
+
+            <!-- Row 0b: ABXY Face Button Layout (shown for Xbox 360 output; live-switchable) -->
+            <Grid x:Name="FaceLayoutRow" Height="42" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock x:Name="FaceLayoutLabel"
+                           Text="ABXY Layout"
+                           FontSize="12.5"
+                           Foreground="{StaticResource InkPrimary}"
+                           VerticalAlignment="Center" />
+
+                <ComboBox x:Name="FaceLayoutCombo"
+                          Grid.Column="1"
+                          Width="156"
+                          Style="{StaticResource CleanComboBoxStyle}"
+                          SelectionChanged="OnFaceLayoutSelectionChanged" />
+            </Grid>
+
+            <!-- Row 1: Back Buttons Disclosure Row (shown only when Switch 2 Pro is connected) -->
+            <StackPanel x:Name="BackButtonsSection" Visibility="Collapsed">
                 <ToggleButton x:Name="BackButtonsDisclosureToggle"
                               Height="42"
                               Style="{StaticResource DisclosureHeaderStyle}"
@@ -551,77 +693,232 @@
                             <Button x:Name="ResetCenterButton" Content="Reset Stick Center" Style="{StaticResource OutlineButtonStyle}" Height="30" FontSize="12" Padding="8,4" Margin="0,0,5,0" Click="OnResetCenterClick" />
                             <Button x:Name="ResetGyroButton" Content="Zero Gyro Bias" Style="{StaticResource OutlineButtonStyle}" Height="30" FontSize="12" Padding="8,4" Margin="5,0,0,0" Click="OnResetGyroClick" />
                         </UniformGrid>
+
+                        <Button x:Name="ResetTuningDefaultsButton"
+                                Content="Reset Defaults"
+                                Style="{StaticResource OutlineButtonStyle}"
+                                Height="30"
+                                FontSize="12"
+                                Padding="8,4"
+                                Margin="0,8,0,0"
+                                Click="OnResetTuningDefaultsClick" />
                     </StackPanel>
                 </Border>
             </StackPanel>
 
-            <!-- Row 2: Language -->
-            <Grid Height="42">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                        <!-- Row 5: Version & Check / Install Update (matches Gamepadly Link Row 5) -->
+                        <Grid Height="42">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                <TextBlock x:Name="LanguageLabel"
-                           Text="Language"
-                           FontSize="12.5"
-                           Foreground="{StaticResource InkPrimary}"
-                           VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="UpdateLabel"
+                                           Text="Version"
+                                           FontSize="12.5"
+                                           Foreground="{StaticResource InkPrimary}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock x:Name="VersionText"
+                                           Text="v0.1.0"
+                                           FontFamily="Consolas"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource InkMuted}"
+                                           Margin="8,1,0,0"
+                                           VerticalAlignment="Center" />
+                                <Border x:Name="UpdateBadge"
+                                        Visibility="Collapsed"
+                                        Background="{StaticResource BrandBlueSoft}"
+                                        CornerRadius="6"
+                                        Padding="7,2"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center">
+                                    <TextBlock x:Name="UpdateBadgeText"
+                                               Text=""
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource BrandBlue}" />
+                                </Border>
+                            </StackPanel>
 
-                <ComboBox x:Name="LanguageCombo"
-                          Grid.Column="1"
-                          Width="124"
-                          Style="{StaticResource CleanComboBoxStyle}"
-                          SelectionChanged="OnLanguageSelectionChanged" />
-            </Grid>
+                            <Button x:Name="UpdateActionButton"
+                                    Grid.Column="1"
+                                    Content="Check Updates"
+                                    Style="{StaticResource CompactSecondaryButtonStyle}"
+                                    MinWidth="124"
+                                    Click="OnUpdateActionClick" />
+                        </Grid>
 
-            <!-- Row 3: Launch minimized on sign-in -->
-            <CheckBox x:Name="StartWithWindowsCheck"
-                      Height="42"
-                      Content="Launch minimized on sign-in"
-                      Style="{StaticResource IosSwitchStyle}"
-                      Checked="OnStartWithWindowsChanged"
-                      Unchecked="OnStartWithWindowsChanged" />
+                        <!-- 5. BOTTOM FOOTER: Single Clean Quit Action (matches Gamepadly Link) -->
+                        <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,8,0,8" />
 
-            <!-- Row 4: Auto-check updates -->
-            <CheckBox x:Name="AutoCheckUpdatesCheck"
-                      Height="42"
-                      Content="Auto-check updates"
-                      Style="{StaticResource IosSwitchStyle}"
-                      Checked="OnAutoCheckUpdatesChanged"
-                      Unchecked="OnAutoCheckUpdatesChanged" />
+                        <Button x:Name="QuitAppButton"
+                                Content="Quit Gamepadly Desktop"
+                                Height="32"
+                                Style="{StaticResource FooterQuitButtonStyle}"
+                                Click="OnQuitAppClick" />
+                    </StackPanel>
 
-            <!-- Row 5: Version & Check / Install Update (matches Gamepadly Link Row 5) -->
-            <Grid Height="42">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                    <!-- VIEW B: SETTINGS (Grouped App-Level Preferences) -->
+                    <StackPanel x:Name="SettingsViewPanel" Visibility="Collapsed">
+                        <!-- Group 1: Protection & Compatibility -->
+                        <TextBlock x:Name="SettingsGroupProtectionLabel"
+                                   Text="Protection"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource InkSecondary}"
+                                   Margin="0,2,0,4" />
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="UpdateLabel" Text="Version" FontSize="12.5" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" />
-                    <TextBlock x:Name="VersionText" Text="v0.1.0" FontFamily="Consolas" FontSize="11.5" Foreground="{StaticResource InkMuted}" Margin="8,1,0,0" VerticalAlignment="Center" />
-                    <Border x:Name="UpdateBadge" Visibility="Collapsed" Background="{StaticResource BrandBlueSoft}" CornerRadius="6" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="UpdateBadgeText" Text="" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource BrandBlue}" />
-                    </Border>
-                </StackPanel>
+                        <!-- Row: Auto-release for anti-cheat games -->
+                        <Grid Height="42">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                <Button x:Name="UpdateActionButton"
-                        Grid.Column="1"
-                        Content="Check Updates"
-                        Style="{StaticResource CompactSecondaryButtonStyle}"
-                        MinWidth="124"
-                        Click="OnUpdateActionClick" />
-            </Grid>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <TextBlock x:Name="AntiCheatAutoPauseLabel"
+                                           Text="Auto-release for anti-cheat"
+                                           FontSize="12.5"
+                                           Foreground="{StaticResource InkPrimary}"
+                                           VerticalAlignment="Center"
+                                           Cursor="Hand"
+                                           MouseLeftButtonUp="OnAntiCheatLabelClick" />
+                                <Button x:Name="AntiCheatInfoButton"
+                                        Width="16"
+                                        Height="16"
+                                        Margin="6,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Cursor="Help"
+                                        FocusVisualStyle="{x:Null}"
+                                        ToolTipService.InitialShowDelay="120"
+                                        ToolTipService.ShowDuration="12000"
+                                        Click="OnAntiCheatInfoClick"
+                                        MouseLeave="OnAntiCheatInfoMouseLeave">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Bd"
+                                                    Width="16"
+                                                    Height="16"
+                                                    CornerRadius="8"
+                                                    Background="{StaticResource SubtleBg}"
+                                                    BorderBrush="{StaticResource BorderHairline}"
+                                                    BorderThickness="1">
+                                                <TextBlock x:Name="Glyph"
+                                                           Text="?"
+                                                           FontSize="10.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource InkSecondary}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,-0.5,0,0" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource BrandBlueSoft}" />
+                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BrandBlue}" />
+                                                    <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource BrandBlue}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <Button.ToolTip>
+                                        <ToolTip x:Name="AntiCheatInfoToolTip"
+                                                 Placement="Top"
+                                                 VerticalOffset="-4"
+                                                 HasDropShadow="False"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Padding="0">
+                                            <Border Background="{StaticResource CardBg}"
+                                                    BorderBrush="{StaticResource BorderHairline}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="8"
+                                                    Padding="10,7"
+                                                    MaxWidth="260">
+                                                <Border.Effect>
+                                                    <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.12" Color="#000000" />
+                                                </Border.Effect>
+                                                <TextBlock x:Name="AntiCheatInfoToolTipText"
+                                                           Text=""
+                                                           FontSize="11.5"
+                                                           Foreground="{StaticResource InkPrimary}"
+                                                           TextWrapping="Wrap" />
+                                            </Border>
+                                        </ToolTip>
+                                    </Button.ToolTip>
+                                </Button>
+                            </StackPanel>
 
-            <!-- 5. BOTTOM FOOTER: Single Clean Quit Action (matches Gamepadly Link) -->
-            <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,8,0,8" />
+                            <CheckBox x:Name="AntiCheatAutoPauseCheck"
+                                      Grid.Column="1"
+                                      Style="{StaticResource IosSwitchStyle}"
+                                      VerticalAlignment="Center"
+                                      Checked="OnAntiCheatAutoPauseChanged"
+                                      Unchecked="OnAntiCheatAutoPauseChanged" />
+                        </Grid>
 
-            <Button x:Name="QuitAppButton"
-                    Content="Quit Gamepadly Desktop"
-                    Height="32"
-                    Style="{StaticResource FooterQuitButtonStyle}"
-                    Click="OnQuitAppClick" />
-        </StackPanel>
+                        <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,8,0,12" />
+
+                        <!-- Group 2: General -->
+                        <TextBlock x:Name="SettingsGroupGeneralLabel"
+                                   Text="General"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource InkSecondary}"
+                                   Margin="0,0,0,4" />
+
+                        <!-- Row: Language -->
+                        <Grid Height="42">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock x:Name="LanguageLabel"
+                                       Text="Language"
+                                       FontSize="12.5"
+                                       Foreground="{StaticResource InkPrimary}"
+                                       VerticalAlignment="Center" />
+
+                            <ComboBox x:Name="LanguageCombo"
+                                      Grid.Column="1"
+                                      Width="124"
+                                      Style="{StaticResource CleanComboBoxStyle}"
+                                      SelectionChanged="OnLanguageSelectionChanged" />
+                        </Grid>
+
+                        <!-- Row: Launch minimized on sign-in -->
+                        <CheckBox x:Name="StartWithWindowsCheck"
+                                  Height="42"
+                                  Content="Launch minimized on sign-in"
+                                  Style="{StaticResource IosSwitchStyle}"
+                                  Checked="OnStartWithWindowsChanged"
+                                  Unchecked="OnStartWithWindowsChanged" />
+
+                        <!-- Row: Auto-check updates -->
+                        <CheckBox x:Name="AutoCheckUpdatesCheck"
+                                  Height="42"
+                                  Content="Auto-check updates"
+                                  Style="{StaticResource IosSwitchStyle}"
+                                  Checked="OnAutoCheckUpdatesChanged"
+                                  Unchecked="OnAutoCheckUpdatesChanged" />
+
+                        <!-- Inline Settings Error Banner (startup registration errors) -->
+                        <Border x:Name="SettingsErrorBanner"
+                                Visibility="Collapsed"
+                                Background="{StaticResource DangerBg}"
+                                CornerRadius="8"
+                                Padding="10,8"
+                                Margin="0,8,0,0">
+                            <TextBlock x:Name="SettingsErrorBannerText"
+                                       FontSize="12"
+                                       Foreground="{StaticResource DangerInk}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
     </Border>
 </Window>

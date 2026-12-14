@@ -72,7 +72,7 @@ Switch 2 Pro (WinRT BLE / USB-C)
               └─► Native Switch Pro (057E:2009) in Windows, Steam, SDL & Chrome WebHID
 ```
 
-- **Portable mode**: By default, `GamepadlyDesktop.exe` standardizes into `%LocalAppData%\Gamepadly\Desktop\` to keep one Windows 11 tray entry across upgrades. Place an empty `portable` file next to the EXE or pass `--portable` to run strictly in place.
+- **Portable mode**: By default, `GamepadlyDesktop.exe` standardizes into `%LocalAppData%\Gamepadly\Desktop\` to keep one Windows 11 tray entry across upgrades. Place an empty `gamepadly-desktop.portable` file (or `portable` in a dedicated folder) next to the EXE, or pass `--portable` to run strictly in place.
 - **Verify SHA-256** (compare with `SHA256SUMS.txt` on the release page):
   ```powershell
   (Get-FileHash .\GamepadlyDesktop.exe -Algorithm SHA256).Hash.ToLowerInvariant()

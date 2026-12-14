@@ -1,5 +1,6 @@
 param(
     [string]$Version = "0.3.2",
+    [switch]$Dev,
     [switch]$SkipInstaller,
     [switch]$RequireInstaller,
     [switch]$IncludeLegacyNames
@@ -8,7 +9,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$PublishDir = Join-Path $Root "publish\win-x64"
+$PublishDir = if ($Dev) { Join-Path $Root "publish\win-x64-dev" } else { Join-Path $Root "publish\win-x64" }
 $OutDir = Join-Path $Root "publish"
 $CacheDir = Join-Path $PSScriptRoot ".cache"
 
@@ -17,23 +18,37 @@ $UsbipUrl = "https://github.com/vadimgrn/usbip-win2/releases/download/v.$UsbipVe
 $UsbipSha256 = "38CAD6D4432B52D5BB9409D9AD03B72FDFFC4ADA4CD3A48FBECA1A2752A8518A"
 $UsbipFile = Join-Path $CacheDir "USBip-$UsbipVersion-x64.exe"
 
-Write-Host "[1/3] Publishing self-contained single-file GamepadlyDesktop.exe (v$Version)..." -ForegroundColor Cyan
-dotnet publish (Join-Path $Root "src\Gamepadly.Desktop.App\Gamepadly.Desktop.App.csproj") `
-    -c Release `
-    -r win-x64 `
-    --self-contained true `
-    -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:EnableCompressionInSingleFile=true `
-    -p:DebugType=none `
-    -p:Version=$Version `
-    -o $PublishDir
+$ChannelLabel = if ($Dev) { "v$Version-dev" } else { "v$Version" }
+$TargetBinaryName = if ($Dev) { "GamepadlyDesktop-dev.exe" } else { "GamepadlyDesktop.exe" }
+
+Write-Host "[1/3] Publishing self-contained single-file $TargetBinaryName ($ChannelLabel)..." -ForegroundColor Cyan
+$PublishArgs = @(
+    "publish", (Join-Path $Root "src\Gamepadly.Desktop.App\Gamepadly.Desktop.App.csproj"),
+    "-c", "Release",
+    "-r", "win-x64",
+    "--self-contained", "true",
+    "-p:PublishSingleFile=true",
+    "-p:IncludeNativeLibrariesForSelfExtract=true",
+    "-p:EnableCompressionInSingleFile=true",
+    "-p:DebugType=none",
+    "-p:Version=$Version",
+    "-o", $PublishDir
+)
+if ($Dev) {
+    $PublishArgs += "-p:GamepadlyDevBuild=true"
+}
+& dotnet @PublishArgs
 
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed." }
 
-$PortableExe = Join-Path $OutDir "GamepadlyDesktop.exe"
+$PortableExe = Join-Path $OutDir $TargetBinaryName
 Copy-Item (Join-Path $PublishDir "GamepadlyDesktop.exe") $PortableExe -Force
 Write-Host "  -> Portable binary: $PortableExe" -ForegroundColor Green
+
+if ($Dev) {
+    Write-Host "Dev build complete (relocation & installer skipped by default)." -ForegroundColor Cyan
+    exit 0
+}
 
 if ($IncludeLegacyNames) {
     $LegacyPortableExe = Join-Path $OutDir "GamepadlyDesktop-v$Version-win-x64.exe"

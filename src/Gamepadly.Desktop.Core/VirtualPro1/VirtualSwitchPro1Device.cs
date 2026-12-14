@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.Rumble;
 using Gamepadly.Desktop.Core.Usbip;
 
 namespace Gamepadly.Desktop.Core.VirtualPro1;
@@ -15,7 +16,7 @@ namespace Gamepadly.Desktop.Core.VirtualPro1;
 /// - 0x01 Subcommands (0x02 Info, 0x03 Report Mode, 0x10 Read-Only Virtual SPI Calibration, 0x30 LEDs, 0x40 IMU, 0x48 Vibration)
 /// - 0x10 HD Rumble forwarding back to the physical controller
 /// </summary>
-public sealed class VirtualSwitchPro1Device : IUsbipVirtualDevice, IDisposable
+public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
 {
     private const int StandardReportPeriodMs = 8; // 125Hz keepalive when physical input is steady
 
@@ -49,6 +50,9 @@ public sealed class VirtualSwitchPro1Device : IUsbipVirtualDevice, IDisposable
         (ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter);
 
     public UsbipDeviceInfo Info { get; }
+    public VirtualOutputProfile OutputProfile => VirtualOutputProfile.SwitchPro1;
+    public string DeviceDisplayName => "Switch Pro (057E:2009)";
+    public byte StatusCode => ReportMode;
 
     public byte ReportMode { get { lock (_stateGate) return _reportMode; } }
     public bool UsbStreamingEnabled { get { lock (_stateGate) return _usbStreamingEnabled; } }
@@ -57,6 +61,7 @@ public sealed class VirtualSwitchPro1Device : IUsbipVirtualDevice, IDisposable
     public byte PlayerLedMask { get { lock (_stateGate) return _playerLedMask; } }
 
     public event Action<ReadOnlyMemory<byte>>? RumbleReceived;
+    public event Action<RumbleCommand>? RumbleCommandReceived;
     public event Action<byte>? PlayerLedChanged;
     public event Action<bool>? HostAttachmentChanged;
 
@@ -553,7 +558,9 @@ public sealed class VirtualSwitchPro1Device : IUsbipVirtualDevice, IDisposable
         }
         if (allZero) return;
 
-        RumbleReceived?.Invoke(rumble8.ToArray());
+        byte[] copy = rumble8.ToArray();
+        RumbleReceived?.Invoke(copy);
+        RumbleCommandReceived?.Invoke(RumbleCommand.FromPro1HdRumble(copy));
     }
 
     /// <summary>

@@ -16,6 +16,9 @@ public enum ConnectionModePreference
 public sealed record BridgeSettings
 {
     public ConnectionModePreference ConnectionMode { get; init; } = ConnectionModePreference.Auto;
+    public VirtualOutputProfile OutputProfile { get; init; } = VirtualOutputProfile.SwitchPro1;
+    public FaceButtonLayout FaceButtonLayout { get; init; } = FaceButtonLayout.PositionalXbox;
+    public bool AntiCheatAutoPause { get; init; } = true;
     public string Language { get; init; } = "auto";
     public string? LastBleAddress { get; init; }
     public string? LastBleName { get; init; }
@@ -33,6 +36,8 @@ public sealed record BridgeSettings
 
     public BridgeSettings Sanitize() => this with
     {
+        OutputProfile = ControllerProfileParser.SanitizeOutputProfile(OutputProfile),
+        FaceButtonLayout = ControllerProfileParser.SanitizeFaceButtonLayout(FaceButtonLayout),
         Language = NormalizeLanguageCode(Language),
         StickDeadzonePercent = StickDeadzoneConfig.ClampPercent(StickDeadzonePercent),
         RumbleGain = double.IsFinite(RumbleGain) ? Math.Clamp(Math.Round(RumbleGain, 2), 0.0, 2.0) : 1.0,
@@ -109,28 +114,27 @@ public static class BridgeSettingsStore
         PropertyNameCaseInsensitive = true
     };
 
+    public static string StandardFilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "GamepadlyDesktop",
+        "settings.json");
+
     public static string DefaultFilePath => ResolveDefaultFilePath(AppContext.BaseDirectory);
 
     /// <summary>
-    /// Uses a portable side-by-side settings.json when a 'portable' marker or 'settings.json'
-    /// exists next to the executable; otherwise stores settings in %LOCALAPPDATA%\GamepadlyDesktop.
+    /// Uses a portable side-by-side settings.json when --portable or an explicit portable marker
+    /// is present next to the executable (ignoring generic files in shared folders like Downloads);
+    /// otherwise stores settings in %LOCALAPPDATA%\GamepadlyDesktop.
     /// </summary>
     public static string ResolveDefaultFilePath(string? appBaseDirectory, bool forcePortable = false)
     {
-        if (!string.IsNullOrWhiteSpace(appBaseDirectory))
+        if (!string.IsNullOrWhiteSpace(appBaseDirectory) &&
+            (forcePortable || AppDeploymentManager.HasPortableMarkerInDirectory(appBaseDirectory)))
         {
-            string portableSettings = Path.Combine(appBaseDirectory, "settings.json");
-            string portableMarker = Path.Combine(appBaseDirectory, "portable");
-            if (forcePortable || File.Exists(portableSettings) || File.Exists(portableMarker))
-            {
-                return portableSettings;
-            }
+            return Path.Combine(appBaseDirectory, "settings.json");
         }
 
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "GamepadlyDesktop",
-            "settings.json");
+        return StandardFilePath;
     }
 
     public static BridgeSettings Load(string? path = null)

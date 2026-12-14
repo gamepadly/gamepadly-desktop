@@ -30,6 +30,15 @@ public sealed class Pro2ReportParser
         _gyroCalibration = gyroCalibration ?? new Pro2GyroCalibration();
     }
 
+    public void ResetSession()
+    {
+        lock (_gate)
+        {
+            _cachedBattery = BatteryInfo.Empty;
+            _sequence = 0;
+        }
+    }
+
     /// <summary>
     /// Decodes battery level (0..9 scale + charging/external power flags) from Switch 2 Pro primary characteristic (UUID 7492866c).
     /// </summary>

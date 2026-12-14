@@ -252,7 +252,10 @@ public sealed class UsbipLocalServer : IAsyncDisposable
                         }
 
                         int actualLen = Math.Min(payload.Length, urb.MaxLength);
-                        if (_trace && (actualLen == 0 || payload[0] != 0x30))
+                        bool isStreamingInput = actualLen > 0 && (
+                            payload[0] == 0x30 ||
+                            (actualLen >= 2 && payload[0] == 0x00 && payload[1] == 0x14));
+                        if (_trace && !isStreamingInput)
                         {
                             _log($"[TRACE IN] seq={urb.SeqNum} ep={urb.Endpoint} len={actualLen} data={Convert.ToHexString(payload.AsSpan(0, Math.Min(actualLen, 20)))}");
                         }

@@ -31,6 +31,8 @@ public static class UsbipDriverInstaller
         $"https://github.com/vadimgrn/usbip-win2/releases/download/v.{OfficialVersion}/USBip-{OfficialVersion}-x64.exe";
     public const string OfficialSha256Hex =
         "38CAD6D4432B52D5BB9409D9AD03B72FDFFC4ADA4CD3A48FBECA1A2752A8518A";
+    public const string SilentInstallArguments =
+        "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /MERGETASKS=\"!desktopicon\"";
 
     private const int ErrorCancelled = 1223;
     private const int ErrorSuccessRebootRequired = 3010;
@@ -117,7 +119,7 @@ public static class UsbipDriverInstaller
             var psi = new ProcessStartInfo
             {
                 FileName = installerPath,
-                Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-",
+                Arguments = SilentInstallArguments,
                 UseShellExecute = true,
                 Verb = "runas"
             };
