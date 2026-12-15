@@ -1,5 +1,6 @@
 using System.Globalization;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.PairingGuide;
 using Gamepadly.Desktop.Windows.Settings;
 using Gamepadly.Desktop.Windows.Transport;
 
@@ -169,6 +170,13 @@ internal static class UiText
 
         public required string AlreadyRunningElevatedNotice { get; init; }
         public required string UpgradeQuitOldNotice { get; init; }
+
+        public required string GuidePro2Wireless { get; init; }
+        public required string GuidePro2Usb { get; init; }
+        public required string GuideJoyCon2Wireless { get; init; }
+        public required string GuideJoyCon2UsbNote { get; init; }
+        public required string GuidePro1Wireless { get; init; }
+        public required string GuidePro1Usb { get; init; }
     }
 
     private static AppLanguage? _cliOverride;
@@ -459,6 +467,19 @@ internal static class UiText
     public static string AlreadyRunningElevatedNotice => S.AlreadyRunningElevatedNotice;
     public static string UpgradeQuitOldNotice => S.UpgradeQuitOldNotice;
 
+    public static string GuideJoyCon2UsbTooltip => S.GuideJoyCon2UsbNote;
+
+    public static string FormatPairingGuideCaption(PairingControllerModel model, PairingDemoMode mode) =>
+        (model, mode) switch
+        {
+            (PairingControllerModel.Switch2Pro, PairingDemoMode.WiredUsb) => S.GuidePro2Usb,
+            (PairingControllerModel.Switch2Pro, _) => S.GuidePro2Wireless,
+            (PairingControllerModel.JoyCon2, PairingDemoMode.WiredUsb) => S.GuideJoyCon2UsbNote,
+            (PairingControllerModel.JoyCon2, _) => S.GuideJoyCon2Wireless,
+            (PairingControllerModel.Switch1Pro, PairingDemoMode.WiredUsb) => S.GuidePro1Usb,
+            _ => S.GuidePro1Wireless
+        };
+
     private static readonly Dictionary<AppLanguage, UiStrings> Bundles = new()
     {
         [AppLanguage.En] = new UiStrings
@@ -578,7 +599,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} available",
             UpdateNotifyBody = "Click to review and install the update.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop is already running in elevated mode. Open or quit it from the system tray first.",
-            UpgradeQuitOldNotice = "An older instance of Gamepadly Desktop is still running.\n\nPlease quit it from the system tray first, then run this version again."
+            UpgradeQuitOldNotice = "An older instance of Gamepadly Desktop is still running.\n\nPlease quit it from the system tray first, then run this version again.",
+            GuidePro2Wireless = "Hold the top Sync button until the top LEDs flash, then click Connect.",
+            GuidePro2Usb = "Connect via a USB-C data cable, then click Connect.",
+            GuideJoyCon2Wireless = "Detach L & R, hold inner rail Sync (one by one or together), then Connect.",
+            GuideJoyCon2UsbNote = "Joy-Con 2 currently supports wireless only",
+            GuidePro1Wireless = "Hold the top Sync button until the bottom LEDs flash, then click Connect.",
+            GuidePro1Usb = "Connect via a USB-C data cable, then click Connect."
         },
 
         [AppLanguage.ZhCn] = new UiStrings
@@ -698,7 +725,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "发现新版本 v{0}",
             UpdateNotifyBody = "点击查看并更新 Gamepadly Desktop。",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop 已在管理员模式下运行，请从系统托盘打开或先退出后再启动。",
-            UpgradeQuitOldNotice = "检测到旧版 Gamepadly Desktop 正在运行且未能自动退出。\n\n请先右键系统托盘退出旧版，再重新运行本程序。"
+            UpgradeQuitOldNotice = "检测到旧版 Gamepadly Desktop 正在运行且未能自动退出。\n\n请先右键系统托盘退出旧版，再重新运行本程序。",
+            GuidePro2Wireless = "长按顶部配对键至顶部绿灯闪烁，点击「连接」",
+            GuidePro2Usb = "使用 USB-C 数据线连接电脑，直接点击「连接」",
+            GuideJoyCon2Wireless = "拆分左右手柄，先后或同时长按内侧配对键，点击「连接」",
+            GuideJoyCon2UsbNote = "Joy-Con 2 当前仅支持无线连接",
+            GuidePro1Wireless = "长按顶部配对键至底部绿灯闪烁，点击「连接」",
+            GuidePro1Usb = "使用 USB-C 数据线连接电脑，直接点击「连接」"
         },
 
         [AppLanguage.ZhTw] = new UiStrings
@@ -818,7 +851,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "發現新版本 v{0}",
             UpdateNotifyBody = "點擊查看並更新 Gamepadly Desktop。",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop 已在系統管理員模式下執行，請從系統匣開啟或先結束後再啟動。",
-            UpgradeQuitOldNotice = "偵測到舊版 Gamepadly Desktop 仍在執行且無法自動結束。\n\n請先右鍵系統匣結束舊版，再重新執行本程式。"
+            UpgradeQuitOldNotice = "偵測到舊版 Gamepadly Desktop 仍在執行且無法自動結束。\n\n請先右鍵系統匣結束舊版，再重新執行本程式。",
+            GuidePro2Wireless = "長按頂部配對鍵至頂部綠燈閃爍，點擊「連線」",
+            GuidePro2Usb = "使用 USB-C 傳輸線連接電腦，直接點擊「連線」",
+            GuideJoyCon2Wireless = "拆開左右手把，先後或同時長按內側配對鍵，點擊「連線」",
+            GuideJoyCon2UsbNote = "Joy-Con 2 目前僅支援無線連線",
+            GuidePro1Wireless = "長按頂部配對鍵至底部綠燈閃爍，點擊「連線」",
+            GuidePro1Usb = "使用 USB-C 傳輸線連接電腦，直接點擊「連線」"
         },
 
         [AppLanguage.Ja] = new UiStrings
@@ -938,7 +977,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "新しいバージョン v{0} が利用可能",
             UpdateNotifyBody = "クリックして Gamepadly Desktop を更新します。",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop はすでに管理者権限で実行中です。システムトレイから開くか、終了してから再起動してください。",
-            UpgradeQuitOldNotice = "古いバージョンの Gamepadly Desktop が実行中で自動終了できませんでした。\n\nシステムトレイから終了してから、このバージョンを再実行してください。"
+            UpgradeQuitOldNotice = "古いバージョンの Gamepadly Desktop が実行中で自動終了できませんでした。\n\nシステムトレイから終了してから、このバージョンを再実行してください。",
+            GuidePro2Wireless = "上部のシンクロボタンを長押しし、上部ランプ点滅後に「接続」",
+            GuidePro2Usb = "USB-C データケーブルで PC に接続し、「接続」をクリック",
+            GuideJoyCon2Wireless = "左右を分離し、順次または同時に側面シンクロ長押し後に「接続」",
+            GuideJoyCon2UsbNote = "Joy-Con 2 は現在無線接続のみ対応しています",
+            GuidePro1Wireless = "上部のシンクロボタンを長押しし、下部ランプ点滅後に「接続」",
+            GuidePro1Usb = "USB-C データケーブルで PC に接続し、「接続」をクリック"
         },
 
         [AppLanguage.Ko] = new UiStrings
@@ -1058,7 +1103,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "새 버전 v{0} 사용 가능",
             UpdateNotifyBody = "클릭하여 Gamepadly Desktop을 업데이트하세요.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop이 이미 관리자 권한으로 실행 중입니다. 시스템 트레이에서 열거나 먼저 종료한 뒤 다시 실행하세요.",
-            UpgradeQuitOldNotice = "이전 버전의 Gamepadly Desktop이 실행 중이며 자동으로 종료되지 않았습니다.\n\n시스템 트레이에서 먼저 종료한 뒤 이 버전을 다시 실행하세요."
+            UpgradeQuitOldNotice = "이전 버전의 Gamepadly Desktop이 실행 중이며 자동으로 종료되지 않았습니다.\n\n시스템 트레이에서 먼저 종료한 뒤 이 버전을 다시 실행하세요.",
+            GuidePro2Wireless = "상단 싱크 버튼을 길게 눌러 상단 LED가 깜박이면 연결을 누르세요",
+            GuidePro2Usb = "USB-C 데이터 케이블로 PC에 연결한 뒤 연결을 누르세요",
+            GuideJoyCon2Wireless = "좌우를 분리해 차례로 또는 동시에 내측 싱크를 길게 누른 뒤 연결",
+            GuideJoyCon2UsbNote = "Joy-Con 2는 현재 무선 연결만 지원합니다",
+            GuidePro1Wireless = "상단 싱크 버튼을 길게 눌러 하단 LED가 깜박이면 연결을 누르세요",
+            GuidePro1Usb = "USB-C 데이터 케이블로 PC에 연결한 뒤 연결을 누르세요"
         },
 
         [AppLanguage.Es] = new UiStrings
@@ -1178,7 +1229,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} disponible",
             UpdateNotifyBody = "Haz clic para revisar e instalar la actualización.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop ya se está ejecutando como administrador. Ábrelo o ciérralo desde la bandeja del sistema primero.",
-            UpgradeQuitOldNotice = "Una versión anterior de Gamepadly Desktop sigue en ejecución.\n\nCiérrala primero desde la bandeja del sistema y vuelve a abrir esta versión."
+            UpgradeQuitOldNotice = "Una versión anterior de Gamepadly Desktop sigue en ejecución.\n\nCiérrala primero desde la bandeja del sistema y vuelve a abrir esta versión.",
+            GuidePro2Wireless = "Mantén Sync superior hasta que parpadeen los LED y pulsa Conectar.",
+            GuidePro2Usb = "Conecta con un cable de datos USB-C y pulsa Conectar.",
+            GuideJoyCon2Wireless = "Separa L y R, mantén Sync en cada riel (juntos o por turno) y Conectar.",
+            GuideJoyCon2UsbNote = "Joy-Con 2 solo admite conexión inalámbrica",
+            GuidePro1Wireless = "Mantén Sync superior hasta que parpadeen los LED inferiores y pulsa Conectar.",
+            GuidePro1Usb = "Conecta con un cable de datos USB-C y pulsa Conectar."
         },
 
         [AppLanguage.Pt] = new UiStrings
@@ -1298,7 +1355,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} disponível",
             UpdateNotifyBody = "Clique para revisar e instalar a atualização.",
             AlreadyRunningElevatedNotice = "O Gamepadly Desktop já está em execução como administrador. Abra ou encerre pela bandeja do sistema primeiro.",
-            UpgradeQuitOldNotice = "Uma instância anterior do Gamepadly Desktop ainda está em execução.\n\nEncerre-a primeiro pela bandeja do sistema e execute esta versão novamente."
+            UpgradeQuitOldNotice = "Uma instância anterior do Gamepadly Desktop ainda está em execução.\n\nEncerre-a primeiro pela bandeja do sistema e execute esta versão novamente.",
+            GuidePro2Wireless = "Segure Sync superior até os LEDs piscarem e clique em Conectar.",
+            GuidePro2Usb = "Conecte com um cabo de dados USB-C e clique em Conectar.",
+            GuideJoyCon2Wireless = "Separe L e R, segure Sync no trilho (juntos ou um por vez) e Conectar.",
+            GuideJoyCon2UsbNote = "Joy-Con 2 suporta apenas conexão sem fio",
+            GuidePro1Wireless = "Segure Sync superior até os LEDs inferiores piscarem e clique em Conectar.",
+            GuidePro1Usb = "Conecte com um cabo de dados USB-C e clique em Conectar."
         },
 
         [AppLanguage.De] = new UiStrings
@@ -1418,7 +1481,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} verfügbar",
             UpdateNotifyBody = "Klicken, um das Update zu prüfen und zu installieren.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop läuft bereits mit Administratorrechten. Bitte zuerst über das Infobereich-Symbol öffnen oder beenden.",
-            UpgradeQuitOldNotice = "Eine ältere Instanz von Gamepadly Desktop läuft noch.\n\nBitte zuerst im Infobereich beenden und diese Version erneut starten."
+            UpgradeQuitOldNotice = "Eine ältere Instanz von Gamepadly Desktop läuft noch.\n\nBitte zuerst im Infobereich beenden und diese Version erneut starten.",
+            GuidePro2Wireless = "Obere Sync-Taste halten, bis die oberen LEDs blinken, dann Verbinden.",
+            GuidePro2Usb = "Per USB-C-Datenkabel mit dem PC verbinden, dann Verbinden.",
+            GuideJoyCon2Wireless = "L & R trennen, Sync an beiden Schienen (nacheinander oder gleichzeitig) halten.",
+            GuideJoyCon2UsbNote = "Joy-Con 2 unterstützt derzeit nur kabellose Verbindung",
+            GuidePro1Wireless = "Obere Sync-Taste halten, bis die unteren LEDs blinken, dann Verbinden.",
+            GuidePro1Usb = "Per USB-C-Datenkabel mit dem PC verbinden, dann Verbinden."
         },
 
         [AppLanguage.Fr] = new UiStrings
@@ -1538,7 +1607,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "Gamepadly Desktop v{0} disponible",
             UpdateNotifyBody = "Cliquez pour vérifier et installer la mise à jour.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop s'exécute déjà en mode administrateur. Ouvrez-le ou quittez-le d'abord depuis la zone de notification.",
-            UpgradeQuitOldNotice = "Une ancienne instance de Gamepadly Desktop est toujours active.\n\nVeuillez d'abord la quitter depuis la zone de notification, puis relancer cette version."
+            UpgradeQuitOldNotice = "Une ancienne instance de Gamepadly Desktop est toujours active.\n\nVeuillez d'abord la quitter depuis la zone de notification, puis relancer cette version.",
+            GuidePro2Wireless = "Maintenez Sync en haut jusqu'au clignotement des voyants, puis Connecter.",
+            GuidePro2Usb = "Branchez un câble de données USB-C puis cliquez sur Connecter.",
+            GuideJoyCon2Wireless = "Séparez L et R, maintenez Sync sur chaque rail (ensemble ou tour à tour).",
+            GuideJoyCon2UsbNote = "Joy-Con 2 prend uniquement en charge le sans-fil",
+            GuidePro1Wireless = "Maintenez Sync en haut jusqu'au clignotement des voyants en bas, puis Connecter.",
+            GuidePro1Usb = "Branchez un câble de données USB-C puis cliquez sur Connecter."
         },
 
         [AppLanguage.Ru] = new UiStrings
@@ -1658,7 +1733,13 @@ internal static class UiText
             UpdateNotifyTitleFmt = "Доступна версия v{0}",
             UpdateNotifyBody = "Нажмите, чтобы установить обновление Gamepadly Desktop.",
             AlreadyRunningElevatedNotice = "Gamepadly Desktop уже запущен от имени администратора. Сначала откройте или закройте его через значок в трее.",
-            UpgradeQuitOldNotice = "Предыдущая версия Gamepadly Desktop всё ещё работает.\n\nЗакройте её через значок в трее, затем запустите эту версию снова."
+            UpgradeQuitOldNotice = "Предыдущая версия Gamepadly Desktop всё ещё работает.\n\nЗакройте её через значок в трее, затем запустите эту версию снова.",
+            GuidePro2Wireless = "Удерживайте верхнюю кнопку Sync до мигания индикаторов, затем «Подключить».",
+            GuidePro2Usb = "Подключите кабель данных USB-C к ПК и нажмите «Подключить».",
+            GuideJoyCon2Wireless = "Разделите L и R, зажмите Sync на рельсах (вместе или по очереди) и «Подключить».",
+            GuideJoyCon2UsbNote = "Joy-Con 2 сейчас поддерживает только беспроводное подключение",
+            GuidePro1Wireless = "Удерживайте верхнюю кнопку Sync до мигания нижних индикаторов, затем «Подключить».",
+            GuidePro1Usb = "Подключите кабель данных USB-C к ПК и нажмите «Подключить»."
         }
     };
 }

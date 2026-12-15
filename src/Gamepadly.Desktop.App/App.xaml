@@ -244,6 +244,50 @@
             </Setter>
         </Style>
 
+        <Style x:Key="ControllerPickerCardStyle" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Foreground" Value="{StaticResource InkSecondary}" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="CardBd"
+                                Background="{StaticResource CardBg}"
+                                BorderBrush="{StaticResource BorderHairline}"
+                                BorderThickness="1"
+                                CornerRadius="9"
+                                Padding="6,6,6,5">
+                            <ContentPresenter x:Name="CardContent"
+                                              Opacity="0.82"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CardBd" Property="BorderBrush" Value="#D1D1D6" />
+                                <Setter TargetName="CardContent" Property="Opacity" Value="0.96" />
+                                <Setter Property="Foreground" Value="{StaticResource InkPrimary}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="CardBd" Property="BorderBrush" Value="{StaticResource BrandBlue}" />
+                                <Setter TargetName="CardBd" Property="BorderThickness" Value="1.5" />
+                                <Setter TargetName="CardBd" Property="Padding" Value="5.5,5.5,5.5,4.5" />
+                                <Setter TargetName="CardContent" Property="Opacity" Value="1" />
+                                <Setter Property="Foreground" Value="{StaticResource BrandBlue}" />
+                                <Setter TargetName="CardBd" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.09" Color="#007AFF" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="DisclosureHeaderStyle" TargetType="ToggleButton">
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Background" Value="Transparent" />

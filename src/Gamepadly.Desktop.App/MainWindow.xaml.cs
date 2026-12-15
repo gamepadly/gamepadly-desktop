@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.PairingGuide;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Windows.Driver;
 using Gamepadly.Desktop.Windows.Runtime;
@@ -77,6 +78,7 @@ public partial class MainWindow : Window
     private bool _localScanNotFound;
     private bool _userOverrodePro1Output;
     private bool _inSettingsView;
+    private PairingControllerModel _selectedGuideModel = PairingControllerModel.Switch2Pro;
     private BleScanFailureReason? _localErrorReason;
     private string? _localErrorMessage;
 
@@ -145,6 +147,9 @@ public partial class MainWindow : Window
         _autoUpdateTimer = new DispatcherTimer { Interval = AutoUpdateCheckInterval };
         _autoUpdateTimer.Tick += (_, _) => _ = CheckForUpdatesSilentlyAsync(initialDelay: TimeSpan.Zero);
 
+        IsVisibleChanged += (_, _) => UpdatePairingDemoPlaybackState();
+        StateChanged += (_, _) => UpdatePairingDemoPlaybackState();
+
         _initializing = false;
         RefreshFromService();
     }
@@ -189,9 +194,23 @@ public partial class MainWindow : Window
 
     private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed)
+        if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
         {
-            try { DragMove(); } catch { /* ignored */ }
+            return;
+        }
+
+        PairingDemoCanvas.IsAnimating = false;
+        try
+        {
+            DragMove();
+        }
+        catch
+        {
+            /* ignored */
+        }
+        finally
+        {
+            UpdatePairingDemoPlaybackState();
         }
     }
 
@@ -207,6 +226,129 @@ public partial class MainWindow : Window
     private void OnBackFromSettingsClick(object sender, RoutedEventArgs e) =>
         ShowHomeView();
 
+    private void OnPairingGuideModelChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        _selectedGuideModel = GuideModelJoyCon2Radio.IsChecked == true
+            ? PairingControllerModel.JoyCon2
+            : GuideModelPro1Radio.IsChecked == true
+                ? PairingControllerModel.Switch1Pro
+                : PairingControllerModel.Switch2Pro;
+
+        if (_selectedGuideModel == PairingControllerModel.JoyCon2 &&
+            _settings.ConnectionMode == ConnectionModePreference.Usb &&
+            !_scanningBle &&
+            _service.Lifecycle is BridgeLifecycleState.Disconnected or BridgeLifecycleState.Error)
+        {
+            _settings = _settings with { ConnectionMode = ConnectionModePreference.Ble };
+            bool prevInit = _initializing;
+            _initializing = true;
+            try
+            {
+                ModeAutoRadio.IsChecked = false;
+                ModeBleRadio.IsChecked = true;
+                ModeUsbRadio.IsChecked = false;
+            }
+            finally
+            {
+                _initializing = prevInit;
+            }
+
+            ClearLocalError();
+            _detectedUsbDevices = _service.GetConnectedUsbDevices();
+            _detectedPro1Devices = _service.GetConnectedPro1Devices();
+            DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
+            _userOverrodePro1Output = false;
+            RebuildDeviceList(
+                _lastBleCandidates,
+                selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
+                selectedPro1HidPath: currentSel?.Pro1HidPath,
+                selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
+                selectedJoyCon2Key: currentSel?.JoyCon2Key);
+            SaveSettingsSafe();
+        }
+
+        RefreshFromService();
+    }
+
+    internal void ConfigureScreenshotPreview(
+        PairingControllerModel? model,
+        ConnectionModePreference? mode,
+        double? frozenTimeSeconds,
+        bool openSettings)
+    {
+        bool prevInit = _initializing;
+        _initializing = true;
+        try
+        {
+            if (mode.HasValue)
+            {
+                _settings = _settings with { ConnectionMode = mode.Value };
+                ModeAutoRadio.IsChecked = mode.Value == ConnectionModePreference.Auto;
+                ModeBleRadio.IsChecked = mode.Value == ConnectionModePreference.Ble;
+                ModeUsbRadio.IsChecked = mode.Value == ConnectionModePreference.Usb;
+            }
+
+            if (model.HasValue)
+            {
+                _selectedGuideModel = model.Value;
+                GuideModelPro2Radio.IsChecked = model.Value == PairingControllerModel.Switch2Pro;
+                GuideModelJoyCon2Radio.IsChecked = model.Value == PairingControllerModel.JoyCon2;
+                GuideModelPro1Radio.IsChecked = model.Value == PairingControllerModel.Switch1Pro;
+            }
+
+            if (_selectedGuideModel == PairingControllerModel.JoyCon2 &&
+                _settings.ConnectionMode == ConnectionModePreference.Usb)
+            {
+                _settings = _settings with { ConnectionMode = ConnectionModePreference.Ble };
+                ModeAutoRadio.IsChecked = false;
+                ModeBleRadio.IsChecked = true;
+                ModeUsbRadio.IsChecked = false;
+            }
+
+            PairingDemoCanvas.FrozenTimeSeconds = frozenTimeSeconds;
+        }
+        finally
+        {
+            _initializing = prevInit;
+        }
+
+        RefreshFromService();
+        if (openSettings)
+        {
+            ShowSettingsView();
+        }
+    }
+
+    private PairingDemoMode GetActivePairingDemoMode() =>
+        _settings.ConnectionMode == ConnectionModePreference.Usb
+            ? PairingDemoMode.WiredUsb
+            : PairingDemoMode.Wireless;
+
+    private void UpdatePairingGuideContent()
+    {
+        PairingDemoMode demoMode = GetActivePairingDemoMode();
+        if (PairingDemoCanvas.ControllerModel != _selectedGuideModel)
+        {
+            PairingDemoCanvas.ControllerModel = _selectedGuideModel;
+        }
+        if (PairingDemoCanvas.DemoMode != demoMode)
+        {
+            PairingDemoCanvas.DemoMode = demoMode;
+        }
+        PairingGuideCaptionText.Text = UiText.FormatPairingGuideCaption(_selectedGuideModel, demoMode);
+    }
+
+    private void UpdatePairingDemoPlaybackState()
+    {
+        bool shouldAnimate = IsVisible &&
+                             WindowState != WindowState.Minimized &&
+                             !_inSettingsView &&
+                             PairingGuidePanel.Visibility == Visibility.Visible;
+        PairingDemoCanvas.IsAnimating = shouldAnimate;
+    }
+
     public void ShowHomeView()
     {
         if (!_inSettingsView) return;
@@ -220,6 +362,7 @@ public partial class MainWindow : Window
         AntiCheatInfoToolTip.IsOpen = false;
         MinHeight = 0;
         ContentScrollViewer.ScrollToTop();
+        UpdatePairingDemoPlaybackState();
     }
 
     public void ShowSettingsView()
@@ -239,6 +382,7 @@ public partial class MainWindow : Window
         HomeViewPanel.Visibility = Visibility.Collapsed;
         SettingsViewPanel.Visibility = Visibility.Visible;
         ContentScrollViewer.ScrollToTop();
+        UpdatePairingDemoPlaybackState();
     }
 
     private void OnWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -296,6 +440,7 @@ public partial class MainWindow : Window
             {
                 ShowHomeView();
             }
+            PairingDemoCanvas.IsAnimating = false;
             // Hide cleanly to the single tray icon instead of terminating the active bridge.
             e.Cancel = true;
             Hide();
@@ -383,6 +528,7 @@ public partial class MainWindow : Window
         AutoCheckUpdatesCheck.Content = UiText.AutoCheckUpdatesLabel;
         OnlineTestButtonText.Text = UiText.OnlineTestLabel;
         QuitAppButton.Content = UiText.QuitAppLabel;
+        UpdatePairingGuideContent();
     }
 
     private void PopulateInitialControls()
@@ -992,11 +1138,17 @@ public partial class MainWindow : Window
             }
         }
 
+        TelemetryStripGrid.Visibility = isConnected ? Visibility.Visible : Visibility.Collapsed;
         OnlineTestButton.Visibility = isConnected ? Visibility.Visible : Visibility.Collapsed;
+        PairingGuidePanel.Visibility = isConnected ? Visibility.Collapsed : Visibility.Visible;
+        UpdatePairingGuideContent();
+        UpdatePairingDemoPlaybackState();
 
+        bool joyCon2Selected = !isConnected && _selectedGuideModel == PairingControllerModel.JoyCon2;
         ModeAutoRadio.IsEnabled = canEditConnection;
         ModeBleRadio.IsEnabled = canEditConnection;
-        ModeUsbRadio.IsEnabled = canEditConnection;
+        ModeUsbRadio.IsEnabled = canEditConnection && !joyCon2Selected;
+        ModeUsbRadio.ToolTip = joyCon2Selected ? UiText.GuideJoyCon2UsbTooltip : null;
         OutputProfileCombo.IsEnabled = (canEditConnection || (isConnected && !snap.IsDevVirtualUsbip)) && !_switchingOutputProfile;
 
         bool isPro1Targeted = !isConnected && IsDisconnectedPro1Targeted(showWiredRow, selectedItem);
@@ -1733,7 +1885,7 @@ public partial class MainWindow : Window
         ClearLocalError();
         ConnectionModePreference mode = ModeBleRadio.IsChecked == true
             ? ConnectionModePreference.Ble
-            : ModeUsbRadio.IsChecked == true
+            : ModeUsbRadio.IsChecked == true && _selectedGuideModel != PairingControllerModel.JoyCon2
                 ? ConnectionModePreference.Usb
                 : ConnectionModePreference.Auto;
 

@@ -1,6 +1,7 @@
 <Window x:Class="Gamepadly.Desktop.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:pg="clr-namespace:Gamepadly.Desktop.App.PairingGuide"
         Title="Gamepadly Desktop"
         Width="420"
         SizeToContent="Height"
@@ -25,12 +26,12 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- 1. PINNED HEADER: Home brand identity OR Settings back header + Window controls -->
-            <Grid Grid.Row="0"
-                  Background="Transparent"
-                  MouseLeftButtonDown="OnHeaderMouseLeftButtonDown"
-                  MinHeight="36"
-                  Margin="20,18,20,14">
+            <!-- 1. PINNED HEADER: Full-bleed draggable titlebar (Home brand identity OR Settings back header + Window controls) -->
+            <Border Grid.Row="0"
+                    Background="Transparent"
+                    Padding="20,18,20,14"
+                    MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
+                <Grid MinHeight="36">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -165,7 +166,8 @@
                               StrokeEndLineCap="Round" />
                     </Button>
                 </StackPanel>
-            </Grid>
+                </Grid>
+            </Border>
 
             <!-- 2. SCROLLABLE BODY (auto-sizes cleanly; only scrolls if exceeding screen WorkArea MaxHeight) -->
             <ScrollViewer x:Name="ContentScrollViewer"
@@ -186,7 +188,10 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                        <StackPanel VerticalAlignment="Center"
+                                    Background="Transparent"
+                                    MouseLeftButtonDown="OnHeaderMouseLeftButtonDown"
+                                    Margin="0,0,12,0">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Grid Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,7,0">
                                     <Ellipse x:Name="StatusDotHalo" Width="14" Height="14" Fill="{StaticResource InkMuted}" Opacity="0.18" />
@@ -217,8 +222,8 @@
                                 Click="OnPrimaryActionClick" />
                     </Grid>
 
-                    <!-- 4-column Live Telemetry Strip -->
-                    <Grid Margin="0,14,0,0">
+                    <!-- 4-column Live Telemetry Strip (shown when connected and guide is closed) -->
+                    <Grid x:Name="TelemetryStripGrid" Margin="0,14,0,0" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="8" />
@@ -257,6 +262,82 @@
                             </StackPanel>
                         </Border>
                     </Grid>
+
+                    <!-- Interactive Hardware Pairing Guide (shown while disconnected; collapses cleanly on connect) -->
+                    <StackPanel x:Name="PairingGuidePanel" Margin="0,12,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <RadioButton x:Name="GuideModelPro2Radio"
+                                         Grid.Column="0"
+                                         GroupName="PairingGuideModel"
+                                         IsChecked="True"
+                                         Style="{StaticResource ControllerPickerCardStyle}"
+                                         Checked="OnPairingGuideModelChanged">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <pg:ControllerCardIcon ControllerModel="Switch2Pro" Width="62" Height="36" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Switch 2 Pro"
+                                               FontFamily="Segoe UI"
+                                               FontSize="10.5"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,3,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+
+                            <RadioButton x:Name="GuideModelPro1Radio"
+                                         Grid.Column="2"
+                                         GroupName="PairingGuideModel"
+                                         Style="{StaticResource ControllerPickerCardStyle}"
+                                         Checked="OnPairingGuideModelChanged">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <pg:ControllerCardIcon ControllerModel="Switch1Pro" Width="62" Height="36" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Switch Pro"
+                                               FontFamily="Segoe UI"
+                                               FontSize="10.5"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,3,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+
+                            <RadioButton x:Name="GuideModelJoyCon2Radio"
+                                         Grid.Column="4"
+                                         GroupName="PairingGuideModel"
+                                         Style="{StaticResource ControllerPickerCardStyle}"
+                                         Checked="OnPairingGuideModelChanged">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <pg:ControllerCardIcon ControllerModel="JoyCon2" Width="62" Height="36" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Joy-Con 2"
+                                               FontFamily="Segoe UI"
+                                               FontSize="10.5"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,3,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+                        </Grid>
+
+                        <Border Background="{StaticResource CardBg}"
+                                BorderBrush="{StaticResource BorderHairline}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Margin="0,8,0,0"
+                                Padding="0,4,0,9">
+                            <StackPanel>
+                                <pg:PairingDemoCanvas x:Name="PairingDemoCanvas" Height="124" />
+                                <TextBlock x:Name="PairingGuideCaptionText"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource InkSecondary}"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap"
+                                           Margin="10,0,10,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
 
                     <!-- Connected-Only Online Controller Test CTA -->
                     <Button x:Name="OnlineTestButton"
@@ -344,7 +425,7 @@
                 <UniformGrid Columns="3">
                     <RadioButton x:Name="ModeAutoRadio" GroupName="ConnMode" Content="Auto" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
                     <RadioButton x:Name="ModeBleRadio" GroupName="ConnMode" Content="Wireless BLE" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
-                    <RadioButton x:Name="ModeUsbRadio" GroupName="ConnMode" Content="Wired USB" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
+                    <RadioButton x:Name="ModeUsbRadio" GroupName="ConnMode" Content="Wired USB" ToolTipService.ShowOnDisabled="True" Style="{StaticResource SegmentedRadioStyle}" Checked="OnModeChanged" />
                 </UniformGrid>
             </Border>
 

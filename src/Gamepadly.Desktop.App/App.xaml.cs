@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Gamepadly.Desktop.Core.PairingGuide;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;
@@ -48,9 +50,22 @@ public partial class App : WpfApp
         string? cliLang = GetArgValue(e.Args, "--lang");
         UiText.SetCliLanguageOverride(cliLang);
 
+        string? screenshotPath = GetArgValue(e.Args, "--screenshot");
+        bool isScreenshot = !string.IsNullOrWhiteSpace(screenshotPath);
+
         DispatcherUnhandledException += (_, args) =>
         {
             args.Handled = true;
+            if (isScreenshot)
+            {
+                try
+                {
+                    File.WriteAllText(screenshotPath + ".err.txt", args.Exception.ToString());
+                }
+                catch { /* ignored */ }
+                Shutdown(1);
+                return;
+            }
             System.Windows.MessageBox.Show(
                 args.Exception.Message,
                 UiText.AppTitle,
@@ -66,8 +81,6 @@ public partial class App : WpfApp
             return;
         }
 
-        string? screenshotPath = GetArgValue(e.Args, "--screenshot");
-        bool isScreenshot = !string.IsNullOrWhiteSpace(screenshotPath);
         bool startMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         int waitPid = int.TryParse(GetArgValue(e.Args, "--wait-pid"), out int parsedPid) ? parsedPid : 0;
 
@@ -183,7 +196,8 @@ public partial class App : WpfApp
 
         if (isScreenshot)
         {
-            await CaptureScreenshotAndExitAsync(screenshotPath!);
+            bool openSettings = ApplyScreenshotPreviewArgs(e.Args);
+            await CaptureScreenshotAndExitAsync(screenshotPath!, openSettings);
             return;
         }
 
@@ -364,7 +378,44 @@ public partial class App : WpfApp
         _mainWindow.Focus();
     }
 
-    private async Task CaptureScreenshotAndExitAsync(string outputPath)
+    private bool ApplyScreenshotPreviewArgs(string[] args)
+    {
+        if (_mainWindow is null) return false;
+
+        string? modelArg = GetArgValue(args, "--demo-model");
+        PairingControllerModel? model = modelArg?.ToLowerInvariant() switch
+        {
+            "pro2" or "switch2pro" => PairingControllerModel.Switch2Pro,
+            "jc2" or "joycon2" => PairingControllerModel.JoyCon2,
+            "pro1" or "switchpro" => PairingControllerModel.Switch1Pro,
+            _ => null
+        };
+
+        string? modeArg = GetArgValue(args, "--demo-mode");
+        ConnectionModePreference? mode = modeArg?.ToLowerInvariant() switch
+        {
+            "usb" or "wired" => ConnectionModePreference.Usb,
+            "ble" or "wireless" => ConnectionModePreference.Ble,
+            "auto" => ConnectionModePreference.Auto,
+            _ => null
+        };
+
+        double? frozenTime = null;
+        string? timeArg = GetArgValue(args, "--demo-time");
+        if (!string.IsNullOrWhiteSpace(timeArg) &&
+            double.TryParse(timeArg, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedTime))
+        {
+            frozenTime = parsedTime;
+        }
+
+        string? viewArg = GetArgValue(args, "--view");
+        bool openSettings = string.Equals(viewArg, "settings", StringComparison.OrdinalIgnoreCase);
+
+        _mainWindow.ConfigureScreenshotPreview(model, mode, frozenTime, openSettings: false);
+        return openSettings;
+    }
+
+    private async Task CaptureScreenshotAndExitAsync(string outputPath, bool openSettingsAfterShow)
     {
         if (_mainWindow is null)
         {
@@ -377,6 +428,11 @@ public partial class App : WpfApp
         _mainWindow.Top = -2000;
         _mainWindow.Show();
         await Task.Delay(250);
+        if (openSettingsAfterShow)
+        {
+            _mainWindow.ShowSettingsView();
+            await Task.Delay(120);
+        }
 
         FrameworkElement target = _mainWindow.Content as FrameworkElement ?? _mainWindow;
         Thickness pad = target.Margin;
