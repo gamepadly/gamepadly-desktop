@@ -27,11 +27,78 @@ public static class Pro1BluetoothDiscovery
         "System.Devices.Aep.DeviceAddress",
         "System.Devices.Aep.IsPaired",
         "System.Devices.Aep.IsConnected",
-        "System.Devices.Aep.CanPair"
+        "System.Devices.Aep.CanPair",
+        "System.Devices.Aep.IsPresent",
+        "System.Devices.Aep.SignalStrength",
+        "System.Devices.Aep.Bluetooth.LastSeenTime"
     ];
 
     private static readonly TimeSpan HidAwaitTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan HidPollInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan FreshLastSeenBackWindow = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan FreshLastSeenForwardSkew = TimeSpan.FromSeconds(15);
+    private const double InitialCacheBurstWindowMs = 600.0;
+
+    /// <summary>
+    /// Distinguishes a live, actively advertising Classic Bluetooth inquiry result from a stale Windows AEP
+    /// cache entry left over from an earlier powered-off Switch 1 Pro session (which Windows immediately replays
+    /// on watcher start with SignalStrength=0 and an old LastSeenTime).
+    /// </summary>
+    public static bool IsFreshClassicInquiry(
+        bool fromLiveEventAfterEnumeration,
+        bool isPresent,
+        int? signalStrength,
+        DateTimeOffset? lastSeenUtc,
+        DateTimeOffset scanStartUtc,
+        DateTimeOffset nowUtc,
+        double elapsedSinceWatcherStartMs = 0.0,
+        TimeSpan? localUtcOffset = null)
+    {
+        if (!isPresent)
+        {
+            return false;
+        }
+
+        if (fromLiveEventAfterEnumeration)
+        {
+            return true;
+        }
+
+        // Live Bluetooth inquiry RSSI is negative dBm (e.g. -40..-90). Windows cached ghosts report 0 or null.
+        if (signalStrength is < 0)
+        {
+            return true;
+        }
+
+        if (lastSeenUtc.HasValue)
+        {
+            if (IsWithinFreshWindow(lastSeenUtc.Value, scanStartUtc, nowUtc))
+            {
+                return true;
+            }
+
+            // Windows bthprops sometimes writes local wall-clock time into the UTC FILETIME slot of
+            // System.Devices.Aep.Bluetooth.LastSeenTime (shifting it by the local timezone offset).
+            TimeSpan offset = localUtcOffset ?? TimeZoneInfo.Local.GetUtcOffset(nowUtc);
+            if (offset != TimeSpan.Zero &&
+                IsWithinFreshWindow(lastSeenUtc.Value, scanStartUtc + offset, nowUtc + offset))
+            {
+                return true;
+            }
+
+            // Explicit stale LastSeenTime proves this entry is an old cache record.
+            return false;
+        }
+
+        // Some Bluetooth drivers omit both RSSI and LastSeenTime for brand-new unpaired Classic BT inquiry results
+        // that arrive before EnumerationCompleted finishes (~5-12s). Windows replays pre-existing cached AEPs
+        // immediately (< 400ms), whereas live inquiry responses arrive after the initial cache burst.
+        return elapsedSinceWatcherStartMs >= InitialCacheBurstWindowMs;
+    }
+
+    private static bool IsWithinFreshWindow(DateTimeOffset candidateUtc, DateTimeOffset windowStart, DateTimeOffset windowEnd) =>
+        candidateUtc >= windowStart - FreshLastSeenBackWindow &&
+        candidateUtc <= windowEnd + FreshLastSeenForwardSkew;
 
     /// <summary>
     /// Determines whether an AssociationEndpoint entry represents an unpaired Nintendo Switch Pro 1
@@ -129,8 +196,12 @@ public static class Pro1BluetoothDiscovery
 
         var tracked = new Dictionary<string, DeviceInformation>(StringComparer.OrdinalIgnoreCase);
         var candidates = new Dictionary<string, ClassicBluetoothPro1Candidate>(StringComparer.OrdinalIgnoreCase);
+        var ignoredStale = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var gate = new object();
         using var scanCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        DateTimeOffset scanStartUtc = DateTimeOffset.UtcNow;
+        long watcherStartTicks = Stopwatch.GetTimestamp();
+        bool enumerationCompleted = false;
         int earlyTriggered = 0;
         int stoppingIntentionally = 0;
 
@@ -148,7 +219,7 @@ public static class Pro1BluetoothDiscovery
             return [];
         }
 
-        void EvaluateDeviceLocked(DeviceInformation info)
+        void EvaluateDeviceLocked(DeviceInformation info, bool isPositiveLiveUpdate)
         {
             bool isPaired = TryGetBoolProperty(info.Properties, "System.Devices.Aep.IsPaired", out bool propPaired)
                 ? propPaired
@@ -156,15 +227,35 @@ public static class Pro1BluetoothDiscovery
             bool canPair = TryGetBoolProperty(info.Properties, "System.Devices.Aep.CanPair", out bool propCanPair)
                 ? propCanPair
                 : (info.Pairing?.CanPair ?? false);
+            bool isPresent = !TryGetBoolProperty(info.Properties, "System.Devices.Aep.IsPresent", out bool propPresent) || propPresent;
 
             string address = ResolveCandidateAddress(info);
             string dedupKey = !string.IsNullOrWhiteSpace(address) ? address : info.Id;
 
-            if (!IsSwitchPro1ClassicCandidate(info.Name, info.Id, isPaired, canPair))
+            if (!IsSwitchPro1ClassicCandidate(info.Name, info.Id, isPaired, canPair) || !isPresent)
             {
-                if (isPaired)
+                candidates.Remove(dedupKey);
+                return;
+            }
+
+            int? signalStrength = TryGetIntProperty(info.Properties, "System.Devices.Aep.SignalStrength");
+            DateTimeOffset? lastSeenUtc = TryGetDateTimeOffsetProperty(info.Properties, "System.Devices.Aep.Bluetooth.LastSeenTime");
+            double elapsedMs = Stopwatch.GetElapsedTime(watcherStartTicks).TotalMilliseconds;
+            bool fromLiveEvent = enumerationCompleted || isPositiveLiveUpdate;
+
+            if (!IsFreshClassicInquiry(
+                    fromLiveEvent,
+                    isPresent,
+                    signalStrength,
+                    lastSeenUtc,
+                    scanStartUtc,
+                    DateTimeOffset.UtcNow,
+                    elapsedMs))
+            {
+                if (ignoredStale.Add(dedupKey))
                 {
-                    candidates.Remove(dedupKey);
+                    string lastSeenTag = lastSeenUtc.HasValue ? lastSeenUtc.Value.ToString("u") : "none";
+                    log($"[BT] Ignoring stale cached unpaired Switch Pro {address} (present={isPresent}, rssi={signalStrength?.ToString() ?? "null"}, lastSeen={lastSeenTag})");
                 }
                 return;
             }
@@ -181,7 +272,7 @@ public static class Pro1BluetoothDiscovery
             candidates[dedupKey] = candidate;
             if (isNew)
             {
-                log($"[BT] Found unpaired Switch Pro candidate {candidate.Address} name=\"{candidate.Name}\"");
+                log($"[BT] Found live unpaired Switch Pro candidate {candidate.Address} name=\"{candidate.Name}\" rssi={signalStrength?.ToString() ?? "n/a"}");
             }
 
             if (stopEarlyOnMatch && Interlocked.Exchange(ref earlyTriggered, 1) == 0)
@@ -195,7 +286,7 @@ public static class Pro1BluetoothDiscovery
             lock (gate)
             {
                 tracked[info.Id] = info;
-                EvaluateDeviceLocked(info);
+                EvaluateDeviceLocked(info, isPositiveLiveUpdate: false);
             }
         };
 
@@ -205,8 +296,14 @@ public static class Pro1BluetoothDiscovery
             {
                 if (tracked.TryGetValue(update.Id, out DeviceInformation? existing))
                 {
+                    // Inspect update delta so metadata churn (e.g. IsPresent -> false or RSSI -> 0) never
+                    // falsely promotes a cached powered-off device into a live inquiry match.
+                    bool positiveUpdate =
+                        (TryGetIntProperty(update.Properties, "System.Devices.Aep.SignalStrength") is < 0) ||
+                        (TryGetBoolProperty(update.Properties, "System.Devices.Aep.IsPresent", out bool updatedPresent) && updatedPresent);
+
                     existing.Update(update);
-                    EvaluateDeviceLocked(existing);
+                    EvaluateDeviceLocked(existing, isPositiveLiveUpdate: positiveUpdate);
                 }
             }
         };
@@ -215,7 +312,21 @@ public static class Pro1BluetoothDiscovery
         {
             lock (gate)
             {
-                tracked.Remove(update.Id);
+                if (tracked.TryGetValue(update.Id, out DeviceInformation? removedInfo))
+                {
+                    string removedAddr = ResolveCandidateAddress(removedInfo);
+                    string dedupKey = !string.IsNullOrWhiteSpace(removedAddr) ? removedAddr : removedInfo.Id;
+                    candidates.Remove(dedupKey);
+                    tracked.Remove(update.Id);
+                }
+            }
+        };
+
+        TypedEventHandler<DeviceWatcher, object> onEnumerationCompleted = (_, _) =>
+        {
+            lock (gate)
+            {
+                enumerationCompleted = true;
             }
         };
 
@@ -230,6 +341,7 @@ public static class Pro1BluetoothDiscovery
         watcher.Added += onAdded;
         watcher.Updated += onUpdated;
         watcher.Removed += onRemoved;
+        watcher.EnumerationCompleted += onEnumerationCompleted;
         watcher.Stopped += onStopped;
 
         try
@@ -264,6 +376,7 @@ public static class Pro1BluetoothDiscovery
             watcher.Added -= onAdded;
             watcher.Updated -= onUpdated;
             watcher.Removed -= onRemoved;
+            watcher.EnumerationCompleted -= onEnumerationCompleted;
             watcher.Stopped -= onStopped;
         }
 
@@ -418,6 +531,39 @@ public static class Pro1BluetoothDiscovery
         }
         value = false;
         return false;
+    }
+
+    private static int? TryGetIntProperty(IReadOnlyDictionary<string, object> properties, string key)
+    {
+        if (!properties.TryGetValue(key, out object? raw) || raw is null)
+        {
+            return null;
+        }
+
+        return raw switch
+        {
+            int i => i,
+            short s => s,
+            sbyte sb => sb,
+            long l => (int)Math.Clamp(l, int.MinValue, int.MaxValue),
+            uint ui => ui <= int.MaxValue ? (int)ui : int.MaxValue,
+            _ => null
+        };
+    }
+
+    private static DateTimeOffset? TryGetDateTimeOffsetProperty(IReadOnlyDictionary<string, object> properties, string key)
+    {
+        if (!properties.TryGetValue(key, out object? raw) || raw is null)
+        {
+            return null;
+        }
+
+        return raw switch
+        {
+            DateTimeOffset dto => dto.ToUniversalTime(),
+            DateTime dt => new DateTimeOffset(dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Utc) : dt).ToUniversalTime(),
+            _ => null
+        };
     }
 
     private static bool ContainsCompactToken(string? source, string compactMac)
