@@ -80,6 +80,11 @@ public sealed class Pro2BleTransport : IPro2Transport
     private GattCharacteristic? _fd2Char;
     private GattCharacteristic? _primaryChar;
     private GattCharacteristic? _rumbleChar;
+    private GattCharacteristic? _disFwChar;
+    private GattCharacteristic? _disHwChar;
+    private GattCharacteristic? _disPnpChar;
+    private bool _isWindowsPaired;
+    private int _firstSecondTelemetryLogged;
 
     private sealed record PendingAckWaiter(byte Command, byte Subcommand, TaskCompletionSource<byte[]> Tcs);
 
@@ -306,6 +311,116 @@ public sealed class Pro2BleTransport : IPro2Transport
                 $"Bluetooth LE scan stopped unexpectedly ({error}). Check your Bluetooth adapter or retry."
         };
         return new BleScanException(reason, message, error);
+    }
+
+    public static string FormatGattFailureHint(
+        GattCommunicationStatus status,
+        bool isWindowsPaired,
+        bool isJoyCon2)
+    {
+        if (isWindowsPaired)
+        {
+            return " (controller is paired in Windows Bluetooth Settings, which can block BLE GATT access; remove it in Windows Bluetooth Settings and reconnect directly here)";
+        }
+
+        if (status == GattCommunicationStatus.AccessDenied)
+        {
+            return " (Windows blocked BLE GATT access; check Bluetooth privacy permissions or remove any existing Windows Bluetooth pairing)";
+        }
+
+        if (status == GattCommunicationStatus.Unreachable)
+        {
+            return isJoyCon2
+                ? " (hold the magnetic-rail sync button until LEDs flash; if it failed repeatedly, wait a moment for controller cooldown)"
+                : " (controller may not be in sync mode, out of range, or in brief BLE cooldown)";
+        }
+
+        return string.Empty;
+    }
+
+    internal static bool TryCheckWindowsPaired(BluetoothLEDevice device)
+    {
+        try
+        {
+            return device.DeviceInformation?.Pairing?.IsPaired == true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static async Task<string> ReadDisDiagnosticsAsync(
+        GattCharacteristic? fwChar,
+        GattCharacteristic? hwChar,
+        GattCharacteristic? pnpChar,
+        CancellationToken ct)
+    {
+        if (fwChar is null && hwChar is null && pnpChar is null)
+        {
+            return "none";
+        }
+
+        using var disCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        disCts.CancelAfter(TimeSpan.FromMilliseconds(600));
+        CancellationToken dct = disCts.Token;
+
+        var parts = new List<string>(3);
+        if (pnpChar is not null && (pnpChar.CharacteristicProperties & GattCharacteristicProperties.Read) != 0)
+        {
+            try
+            {
+                GattReadResult res = await pnpChar.ReadValueAsync(BluetoothCacheMode.Cached).AsTask(dct).ConfigureAwait(false);
+                if (res.Status == GattCommunicationStatus.Success && res.Value is not null)
+                {
+                    byte[] bytes = ReadIBuffer(res.Value);
+                    if (Pro2ProtocolConstants.TryFormatBlePnpId(bytes, out string pnp))
+                    {
+                        parts.Add($"pnp={pnp}");
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch { /* non-fatal diagnostic metadata */ }
+        }
+
+        if (fwChar is not null && (fwChar.CharacteristicProperties & GattCharacteristicProperties.Read) != 0)
+        {
+            try
+            {
+                GattReadResult res = await fwChar.ReadValueAsync(BluetoothCacheMode.Cached).AsTask(dct).ConfigureAwait(false);
+                if (res.Status == GattCommunicationStatus.Success && res.Value is not null)
+                {
+                    string? fw = Pro2ProtocolConstants.SanitizeDiagnosticAscii(ReadIBuffer(res.Value));
+                    if (!string.IsNullOrEmpty(fw))
+                    {
+                        parts.Add($"fw={fw}");
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch { /* non-fatal diagnostic metadata */ }
+        }
+
+        if (hwChar is not null && (hwChar.CharacteristicProperties & GattCharacteristicProperties.Read) != 0)
+        {
+            try
+            {
+                GattReadResult res = await hwChar.ReadValueAsync(BluetoothCacheMode.Cached).AsTask(dct).ConfigureAwait(false);
+                if (res.Status == GattCommunicationStatus.Success && res.Value is not null)
+                {
+                    string? hw = Pro2ProtocolConstants.SanitizeDiagnosticAscii(ReadIBuffer(res.Value));
+                    if (!string.IsNullOrEmpty(hw))
+                    {
+                        parts.Add($"hw={hw}");
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch { /* non-fatal diagnostic metadata */ }
+        }
+
+        return parts.Count > 0 ? string.Join(", ", parts) : "none";
     }
 
     public static async Task<IReadOnlyList<BleScanCandidate>> ScanAsync(
@@ -741,11 +856,20 @@ public sealed class Pro2BleTransport : IPro2Transport
         handshakeCts.CancelAfter(TimeSpan.FromSeconds(Math.Max(14.0, scanTimeout.TotalSeconds)));
         CancellationToken hct = handshakeCts.Token;
 
+        string connParamsSummary = $"UnsupportedOS({Environment.OSVersion.Version})";
+        long gattMs = 0;
+        int initAcked = 0;
+        List<int>? initTimedOut = null;
+        string spiCalSummary = "auto";
+        string fd2RateSummary = "unchanged";
+        string disSummary = "none";
+
         try
         {
             _device = await BluetoothLEDevice.FromBluetoothAddressAsync(address).AsTask(hct).ConfigureAwait(false)
                 ?? throw new IOException($"Failed to open BLE device {FormatBluetoothAddress(address)}.");
 
+            _isWindowsPaired = TryCheckWindowsPaired(_device);
             ConnectedAddress = FormatBluetoothAddress(address);
             string rawDevName = (_device.Name ?? "").Trim();
             bool isGenericBtName = string.IsNullOrWhiteSpace(rawDevName) ||
@@ -758,6 +882,7 @@ public sealed class Pro2BleTransport : IPro2Transport
                     : "Switch 2 Pro";
             DeviceDescription = $"{ConnectedName} ({ConnectedAddress})";
             _device.ConnectionStatusChanged += OnDeviceConnectionStatusChanged;
+            _log($"[BLE] Opened {ConnectedAddress} (os={Environment.OSVersion.Version}, winPaired={_isWindowsPaired}, connStatus={_device.ConnectionStatus})");
 
             try
             {
@@ -778,21 +903,28 @@ public sealed class Pro2BleTransport : IPro2Transport
                 {
                     _connParamsRequest = _device.RequestPreferredConnectionParameters(
                         BluetoothLEPreferredConnectionParameters.ThroughputOptimized);
+                    connParamsSummary = _connParamsRequest.Status.ToString();
                     _log($"[BLE] Requested ThroughputOptimized connection parameters: {_connParamsRequest.Status}");
                 }
                 catch (Exception ex)
                 {
+                    connParamsSummary = $"Error({ex.GetType().Name})";
                     _log($"[BLE] Connection parameter request skipped: {ex.Message}");
                 }
             }
 
+            long gattStart = Stopwatch.GetTimestamp();
             await DiscoverCharacteristicsAsync(hct).ConfigureAwait(false);
+            gattMs = (long)Math.Round(Stopwatch.GetElapsedTime(gattStart).TotalMilliseconds);
 
             if (_cmdChar is null || _ackChar is null || _fd2Char is null)
             {
+                string pairedHint = _isWindowsPaired
+                    ? FormatGattFailureHint(GattCommunicationStatus.Unreachable, isWindowsPaired: true, isJoyCon2: false)
+                    : string.Empty;
                 throw new IOException(
                     $"Target BLE device {FormatBluetoothAddress(address)} is missing required Switch 2 Pro GATT characteristics " +
-                    $"(cmd={_cmdChar is not null}, ack={_ackChar is not null}, fd2={_fd2Char is not null}).");
+                    $"(cmd={_cmdChar is not null}, ack={_ackChar is not null}, fd2={_fd2Char is not null}){pairedHint}.");
             }
 
             _ackChar.ValueChanged += OnAckValueChanged;
@@ -803,11 +935,13 @@ public sealed class Pro2BleTransport : IPro2Transport
             for (int i = 0; i < Pro2ProtocolConstants.SafeBleInitCommands.Length; i++)
             {
                 byte[] cmd = Pro2ProtocolConstants.SafeBleInitCommands[i];
-                await SendCommandWaitAckAsync(cmd, $"init-{i}", hct).ConfigureAwait(false);
+                byte[]? ack = await SendCommandWaitAckAsync(cmd, $"init-{i}", hct).ConfigureAwait(false);
+                if (ack is not null) initAcked++;
+                else (initTimedOut ??= []).Add(i);
             }
 
             // Read factory + user SPI stick calibration (strictly read-only 0x02/0x04) for exact circularity.
-            await TryLoadSpiStickCalibrationAsync(hct).ConfigureAwait(false);
+            spiCalSummary = await TryLoadSpiStickCalibrationAsync(hct).ConfigureAwait(false);
 
             // Play Nintendo's soft click-click connection confirmation haptic pulse (best effort).
             await TryPlayConnectionChimeAsync(hct).ConfigureAwait(false);
@@ -817,7 +951,10 @@ public sealed class Pro2BleTransport : IPro2Transport
             await TryCaptureInitialBatteryAsync(hct).ConfigureAwait(false);
 
             // Request 133Hz FD2 report cadence via the custom report-rate descriptor if present.
-            await TryConfigureFd2ReportRateAsync(hct).ConfigureAwait(false);
+            fd2RateSummary = await TryConfigureFd2ReportRateAsync(hct).ConfigureAwait(false);
+
+            // Best-effort read-only Bluetooth SIG Device Information metadata (non-PII: PnP/FW/HW).
+            disSummary = await ReadDisDiagnosticsAsync(_disFwChar, _disHwChar, _disPnpChar, hct).ConfigureAwait(false);
 
             _fd2Char.ValueChanged += OnFd2ValueChanged;
             await WriteCccdWithRetryAsync(_fd2Char, GattClientCharacteristicConfigurationDescriptorValue.Notify, "fd2", hct)
@@ -825,8 +962,11 @@ public sealed class Pro2BleTransport : IPro2Transport
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            string pairedHint = _isWindowsPaired
+                ? FormatGattFailureHint(GattCommunicationStatus.Unreachable, isWindowsPaired: true, isJoyCon2: false)
+                : string.Empty;
             throw new TimeoutException(
-                $"Timed out connecting to Switch 2 Pro BLE device {FormatBluetoothAddress(address)}. Hold the top sync button (or wake the controller) and retry.");
+                $"Timed out connecting to Switch 2 Pro BLE device {FormatBluetoothAddress(address)}{pairedHint}. Hold the top sync button (or wake the controller) and retry.");
         }
 
         long connectedNow = Stopwatch.GetTimestamp();
@@ -843,7 +983,11 @@ public sealed class Pro2BleTransport : IPro2Transport
         _watchdogCts = new CancellationTokenSource();
         _watchdogTask = Task.Run(() => RunUsbHandoffWatchdogAsync(_watchdogCts.Token));
 
-        _log($"[BLE] Connected and streaming FD2 from {FormatBluetoothAddress(address)} (rumble={_rumbleChar is not null})");
+        string timedOutTag = initTimedOut is not null ? $" (timedOut=[{string.Join(",", initTimedOut)}])" : string.Empty;
+        string rumbleDesc = _rumbleChar is null
+            ? "False"
+            : (_rumbleChar.CharacteristicProperties & GattCharacteristicProperties.WriteWithoutResponse) != 0 ? "True(WNR)" : "True(WR)";
+        _log($"[BLE] Connected {FormatBluetoothAddress(address)} | os={Environment.OSVersion.Version} winPaired={_isWindowsPaired} connParams={connParamsSummary} gattMs={gattMs} initAck={initAcked}/{Pro2ProtocolConstants.SafeBleInitCommands.Length}{timedOutTag} spiCal={spiCalSummary} fd2Rate={fd2RateSummary} rumble={rumbleDesc} dis=[{disSummary}]");
     }
 
     private async Task DiscoverCharacteristicsAsync(CancellationToken ct)
@@ -852,9 +996,7 @@ public sealed class Pro2BleTransport : IPro2Transport
             .AsTask(ct).ConfigureAwait(false);
         if (svcResult.Status != GattCommunicationStatus.Success)
         {
-            string hint = svcResult.Status == GattCommunicationStatus.Unreachable
-                ? " (controller may not be in sync mode, out of range, or in brief BLE cooldown)"
-                : string.Empty;
+            string hint = FormatGattFailureHint(svcResult.Status, _isWindowsPaired, isJoyCon2: false);
             throw new IOException($"BLE GATT service discovery failed: {svcResult.Status}{hint}");
         }
 
@@ -872,6 +1014,9 @@ public sealed class Pro2BleTransport : IPro2Transport
                 else if (ch.Uuid == Pro2ProtocolConstants.NotifyFd2Uuid) _fd2Char = ch;
                 else if (ch.Uuid == Pro2ProtocolConstants.NotifyPrimaryUuid) _primaryChar = ch;
                 else if (ch.Uuid == Pro2ProtocolConstants.RumbleUuid) _rumbleChar = ch;
+                else if (ch.Uuid == Pro2ProtocolConstants.DisFirmwareRevisionUuid) _disFwChar = ch;
+                else if (ch.Uuid == Pro2ProtocolConstants.DisHardwareRevisionUuid) _disHwChar = ch;
+                else if (ch.Uuid == Pro2ProtocolConstants.DisPnpIdUuid) _disPnpChar = ch;
             }
         }
     }
@@ -914,7 +1059,7 @@ public sealed class Pro2BleTransport : IPro2Transport
         }
     }
 
-    private async Task TryLoadSpiStickCalibrationAsync(CancellationToken ct)
+    private async Task<string> TryLoadSpiStickCalibrationAsync(CancellationToken ct)
     {
         try
         {
@@ -946,7 +1091,8 @@ public sealed class Pro2BleTransport : IPro2Transport
                 "spi-right-user",
                 ct,
                 timeoutMs: 500).ConfigureAwait(false);
-            if (TryParseSecondaryUserCalibrationAck(rightUserAck, out SingleStickCalibration parsedRightUser))
+            bool rightFromUser = TryParseSecondaryUserCalibrationAck(rightUserAck, out SingleStickCalibration parsedRightUser);
+            if (rightFromUser)
             {
                 rightCal = parsedRightUser;
             }
@@ -957,7 +1103,10 @@ public sealed class Pro2BleTransport : IPro2Transport
                 if (leftCal.HasValue) profile = profile.WithLeftStick(leftCal.Value, isExplicit: true);
                 if (rightCal.HasValue) profile = profile.WithRightStick(rightCal.Value, isExplicit: true);
                 _parser.StickNormalizer.SetProfile(profile);
-                _log($"[BLE] Loaded SPI stick calibration (L={leftCal.HasValue}, R={rightCal.HasValue}).");
+                string lSrc = leftUser.HasValue ? "user" : leftCal.HasValue ? "factory" : "auto";
+                string rSrc = rightFromUser ? "user" : rightCal.HasValue ? "factory" : "auto";
+                _log($"[BLE] Loaded SPI stick calibration (L={lSrc}, R={rSrc}).");
+                return $"L:{lSrc}/R:{rSrc}";
             }
         }
         catch (OperationCanceledException)
@@ -968,6 +1117,7 @@ public sealed class Pro2BleTransport : IPro2Transport
         {
             _log($"[BLE] SPI stick calibration read skipped (falling back to auto-center): {ex.Message}");
         }
+        return "auto";
     }
 
     private async Task<SingleStickCalibration?> TryReadSpiStickCalibrationAsync(
@@ -1109,14 +1259,14 @@ public sealed class Pro2BleTransport : IPro2Transport
         }
     }
 
-    private async Task TryConfigureFd2ReportRateAsync(CancellationToken ct)
+    private async Task<string> TryConfigureFd2ReportRateAsync(CancellationToken ct)
     {
-        if (_fd2Char is null) return;
+        if (_fd2Char is null) return "none";
         try
         {
             GattDescriptorsResult descResult = await _fd2Char.GetDescriptorsAsync(BluetoothCacheMode.Uncached)
                 .AsTask(ct).ConfigureAwait(false);
-            if (descResult.Status != GattCommunicationStatus.Success) return;
+            if (descResult.Status != GattCommunicationStatus.Success) return $"desc-{descResult.Status}";
 
             var candidates = descResult.Descriptors
                 .Where(d => d.Uuid != Pro2ProtocolConstants.CccdUuid)
@@ -1129,16 +1279,18 @@ public sealed class Pro2BleTransport : IPro2Transport
                 ?? candidates.FirstOrDefault(d => d.AttributeHandle == pref2)
                 ?? (candidates.Count == 1 ? candidates[0] : null);
 
-            if (target is null) return;
+            if (target is null) return "no-desc";
 
             byte[] req = new byte[2];
             BinaryPrimitives.WriteUInt16LittleEndian(req, Pro2ProtocolConstants.RequestedFd2ReportRateHz);
             GattCommunicationStatus st = await target.WriteValueAsync(req.AsBuffer()).AsTask(ct).ConfigureAwait(false);
             _log($"[BLE] Requested FD2 report rate {Pro2ProtocolConstants.RequestedFd2ReportRateHz}Hz on descriptor 0x{target.AttributeHandle:X4}: {st}");
+            return $"{Pro2ProtocolConstants.RequestedFd2ReportRateHz}Hz({st})";
         }
         catch (Exception ex)
         {
             _log($"[BLE] FD2 report rate descriptor write skipped: {ex.Message}");
+            return $"error({ex.GetType().Name})";
         }
     }
 
@@ -1159,7 +1311,8 @@ public sealed class Pro2BleTransport : IPro2Transport
             }
             await Task.Delay(250 * attempt, ct).ConfigureAwait(false);
         }
-        throw new IOException($"Failed to subscribe BLE characteristic '{label}': {lastStatus}");
+        string hint = FormatGattFailureHint(lastStatus, _isWindowsPaired, isJoyCon2: false);
+        throw new IOException($"Failed to subscribe BLE characteristic '{label}': {lastStatus}{hint}");
     }
 
     private void OnAckValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
@@ -1198,13 +1351,16 @@ public sealed class Pro2BleTransport : IPro2Transport
         }
 
         Volatile.Write(ref _lastFd2Ticks, now);
-        UpdateRateCounter(now);
+        if (UpdateRateCounter(now) && Interlocked.CompareExchange(ref _firstSecondTelemetryLogged, 1, 0) == 0)
+        {
+            _log($"[BLE] First-second telemetry: rate={InputRateHz:F1}Hz, fd2Len={payload.Length}, rawL=({state.RawSticks.LeftX},{state.RawSticks.LeftY}), rawR=({state.RawSticks.RightX},{state.RawSticks.RightY}), imuValid={state.ImuValid}, bat={state.Battery.ApproximatePercent}%");
+        }
         StateReceived?.Invoke(state);
     }
 
-    private void UpdateRateCounter(long nowTicks)
+    private bool UpdateRateCounter(long nowTicks)
     {
-        long count = Interlocked.Increment(ref _rateWindowCount);
+        Interlocked.Increment(ref _rateWindowCount);
         long start = Volatile.Read(ref _rateWindowStartTicks);
         double elapsed = Stopwatch.GetElapsedTime(start, nowTicks).TotalSeconds;
         if (elapsed >= 1.0)
@@ -1213,8 +1369,10 @@ public sealed class Pro2BleTransport : IPro2Transport
             {
                 long delta = Interlocked.Exchange(ref _rateWindowCount, 0);
                 Volatile.Write(ref _inputRateHz, delta / elapsed);
+                return true;
             }
         }
+        return false;
     }
 
     private async Task RunUsbHandoffWatchdogAsync(CancellationToken ct)

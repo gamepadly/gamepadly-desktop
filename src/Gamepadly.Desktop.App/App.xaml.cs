@@ -163,7 +163,7 @@ public partial class App : WpfApp
             string logPath = RollingFileLogger.ResolveDefaultLogPath(settingsPath);
             _fileLogger = new RollingFileLogger(logPath);
             _service.LogEmitted += _fileLogger.WriteLine;
-            _fileLogger.WriteLine($"[APP] Starting Gamepadly Desktop v{currentVersion} (dev={IsDevBuild}, portable={isPortable})");
+            _fileLogger.WriteLine($"[APP] Starting Gamepadly Desktop v{currentVersion} (dev={IsDevBuild}, portable={isPortable}, os={Environment.OSVersion.Version})");
         }
         _mainWindow = new MainWindow(
             _service,

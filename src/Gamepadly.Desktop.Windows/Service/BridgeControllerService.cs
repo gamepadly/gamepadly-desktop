@@ -26,7 +26,8 @@ public enum BridgeLifecycleState
 public sealed record JoyCon2ConnectTarget(
     string? LeftAddress,
     string? RightAddress,
-    bool AllowCompanionHotJoin = true);
+    bool AllowCompanionHotJoin = true,
+    bool IsRememberedFallback = false);
 
 public sealed record BridgeStatusSnapshot(
     BridgeLifecycleState Lifecycle,
@@ -133,6 +134,46 @@ public sealed class BridgeControllerService : IAsyncDisposable
             return VirtualOutputProfile.Xbox360;
         }
         return clean;
+    }
+
+    /// <summary>
+    /// Determines whether a failed Joy-Con 2 direct-MAC connection attempt came from remembered settings
+    /// (rather than a fresh scan or an explicit third-party MAC) and should gracefully fall back to a live wireless scan.
+    /// </summary>
+    public static bool ShouldFallbackToWirelessScanOnJoyCon2Failure(
+        BridgeSettings settings,
+        JoyCon2ConnectTarget target,
+        bool addressesFromFreshScan)
+    {
+        if (addressesFromFreshScan)
+        {
+            return false;
+        }
+
+        if (target.IsRememberedFallback)
+        {
+            return true;
+        }
+
+        bool hasAnyAddress = false;
+        if (!string.IsNullOrWhiteSpace(target.LeftAddress))
+        {
+            hasAnyAddress = true;
+            if (!string.Equals(target.LeftAddress.Trim(), settings.LastJoyCon2LeftAddress, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(target.RightAddress))
+        {
+            hasAnyAddress = true;
+            if (!string.Equals(target.RightAddress.Trim(), settings.LastJoyCon2RightAddress, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return hasAnyAddress;
     }
 
     public async Task RefreshDriverStatusAsync(CancellationToken ct = default)
@@ -623,13 +664,37 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 rightMac = rm;
             }
 
-            return await ConnectJoyCon2Async(
-                leftMac,
-                rightMac,
-                TimeSpan.FromSeconds(10),
-                explicitJoyCon2.AllowCompanionHotJoin,
-                addressesFromFreshScan: addressesFromFreshScan,
-                ct).ConfigureAwait(false);
+            bool allowFallbackScan = ShouldFallbackToWirelessScanOnJoyCon2Failure(
+                settings,
+                explicitJoyCon2,
+                addressesFromFreshScan);
+            TimeSpan connectTimeout = allowFallbackScan
+                ? TimeSpan.FromSeconds(6)
+                : TimeSpan.FromSeconds(10);
+
+            try
+            {
+                return await ConnectJoyCon2Async(
+                    leftMac,
+                    rightMac,
+                    connectTimeout,
+                    explicitJoyCon2.AllowCompanionHotJoin,
+                    addressesFromFreshScan: addressesFromFreshScan,
+                    ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (allowFallbackScan && ex is not BleScanException && !ct.IsCancellationRequested)
+            {
+                Log($"[JC2] Saved Joy-Con 2 address reconnect failed ({ex.Message}); checking paired controllers & scanning...");
+                IReadOnlyList<PhysicalPro1Device> pro1BtFallback = Pro1HidTransport.EnumerateDevices()
+                    .Where(d => d.Bus == Pro1ConnectionBus.Bluetooth)
+                    .ToArray();
+                if (pro1BtFallback.Count > 0)
+                {
+                    return await ConnectPro1Async(pro1BtFallback[0], ct).ConfigureAwait(false);
+                }
+
+                return await DiscoverAndConnectWirelessAsync(ct).ConfigureAwait(false);
+            }
         }
 
         // 1. Explicit Switch 1 Pro selection (respecting ConnectionMode == Usb bus constraint)

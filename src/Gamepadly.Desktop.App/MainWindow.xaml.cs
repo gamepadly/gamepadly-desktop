@@ -716,44 +716,73 @@ public partial class MainWindow : Window
             }
         }
 
-        // Joy-Con 2 entries (combined L + R pair + individual sides, from fresh scan or remembered MACs)
-        BleScanCandidate? scannedJc2L = candidates?.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Left);
-        BleScanCandidate? scannedJc2R = candidates?.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Right);
-        string? jc2LeftAddr = scannedJc2L?.FormattedAddress ?? _settings.LastJoyCon2LeftAddress;
-        string? jc2RightAddr = scannedJc2R?.FormattedAddress ?? _settings.LastJoyCon2RightAddress;
+        // Joy-Con 2 entries (combined L + R pair + all scanned sides + remembered fallback MACs)
+        BleScanCandidate[] scannedJc2Lefts = candidates is null
+            ? []
+            : candidates.Where(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Left).ToArray();
+        BleScanCandidate[] scannedJc2Rights = candidates is null
+            ? []
+            : candidates.Where(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Right).ToArray();
+        string? primaryJc2LeftAddr = scannedJc2Lefts.FirstOrDefault()?.FormattedAddress ?? _settings.LastJoyCon2LeftAddress;
+        string? primaryJc2RightAddr = scannedJc2Rights.FirstOrDefault()?.FormattedAddress ?? _settings.LastJoyCon2RightAddress;
+        bool pairIsRemembered = scannedJc2Lefts.Length == 0 && scannedJc2Rights.Length == 0;
 
-        if (!string.IsNullOrWhiteSpace(jc2LeftAddr) && !string.IsNullOrWhiteSpace(jc2RightAddr))
+        if (!string.IsNullOrWhiteSpace(primaryJc2LeftAddr) && !string.IsNullOrWhiteSpace(primaryJc2RightAddr))
         {
             items.Add(new DeviceComboItem(
                 BleAddress: null,
                 DeviceName: "Joy-Con 2 (L + R)",
                 Label: "Joy-Con 2 (L + R)",
-                JoyCon2Target: new JoyCon2ConnectTarget(jc2LeftAddr, jc2RightAddr, AllowCompanionHotJoin: true),
+                JoyCon2Target: new JoyCon2ConnectTarget(
+                    primaryJc2LeftAddr,
+                    primaryJc2RightAddr,
+                    AllowCompanionHotJoin: true,
+                    IsRememberedFallback: pairIsRemembered),
                 JoyCon2Key: "jc2:pair"));
         }
 
-        if (!string.IsNullOrWhiteSpace(jc2LeftAddr))
+        for (int i = 0; i < scannedJc2Lefts.Length; i++)
         {
-            string rssiTag = scannedJc2L is not null ? $" · {scannedJc2L.Rssi} dBm" : string.Empty;
+            BleScanCandidate c = scannedJc2Lefts[i];
+            if (!seenBle.Add(c.FormattedAddress)) continue;
             items.Add(new DeviceComboItem(
                 BleAddress: null,
                 DeviceName: "Joy-Con 2 (L)",
-                Label: $"Joy-Con 2 (L) ({jc2LeftAddr}){rssiTag}",
-                JoyCon2Target: new JoyCon2ConnectTarget(jc2LeftAddr, null, AllowCompanionHotJoin: true),
-                JoyCon2Key: "jc2:left"));
-            seenBle.Add(jc2LeftAddr);
+                Label: $"Joy-Con 2 (L) ({c.FormattedAddress}) · {c.Rssi} dBm",
+                JoyCon2Target: new JoyCon2ConnectTarget(c.FormattedAddress, null, AllowCompanionHotJoin: true, IsRememberedFallback: false),
+                JoyCon2Key: i == 0 ? "jc2:left" : $"jc2:left:{c.FormattedAddress}"));
         }
 
-        if (!string.IsNullOrWhiteSpace(jc2RightAddr))
+        if (!string.IsNullOrWhiteSpace(_settings.LastJoyCon2LeftAddress) && seenBle.Add(_settings.LastJoyCon2LeftAddress))
         {
-            string rssiTag = scannedJc2R is not null ? $" · {scannedJc2R.Rssi} dBm" : string.Empty;
+            items.Add(new DeviceComboItem(
+                BleAddress: null,
+                DeviceName: "Joy-Con 2 (L)",
+                Label: $"Joy-Con 2 (L) ({_settings.LastJoyCon2LeftAddress})",
+                JoyCon2Target: new JoyCon2ConnectTarget(_settings.LastJoyCon2LeftAddress, null, AllowCompanionHotJoin: true, IsRememberedFallback: true),
+                JoyCon2Key: scannedJc2Lefts.Length == 0 ? "jc2:left" : $"jc2:left:{_settings.LastJoyCon2LeftAddress}"));
+        }
+
+        for (int i = 0; i < scannedJc2Rights.Length; i++)
+        {
+            BleScanCandidate c = scannedJc2Rights[i];
+            if (!seenBle.Add(c.FormattedAddress)) continue;
             items.Add(new DeviceComboItem(
                 BleAddress: null,
                 DeviceName: "Joy-Con 2 (R)",
-                Label: $"Joy-Con 2 (R) ({jc2RightAddr}){rssiTag}",
-                JoyCon2Target: new JoyCon2ConnectTarget(null, jc2RightAddr, AllowCompanionHotJoin: true),
-                JoyCon2Key: "jc2:right"));
-            seenBle.Add(jc2RightAddr);
+                Label: $"Joy-Con 2 (R) ({c.FormattedAddress}) · {c.Rssi} dBm",
+                JoyCon2Target: new JoyCon2ConnectTarget(null, c.FormattedAddress, AllowCompanionHotJoin: true, IsRememberedFallback: false),
+                JoyCon2Key: i == 0 ? "jc2:right" : $"jc2:right:{c.FormattedAddress}"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(_settings.LastJoyCon2RightAddress) && seenBle.Add(_settings.LastJoyCon2RightAddress))
+        {
+            items.Add(new DeviceComboItem(
+                BleAddress: null,
+                DeviceName: "Joy-Con 2 (R)",
+                Label: $"Joy-Con 2 (R) ({_settings.LastJoyCon2RightAddress})",
+                JoyCon2Target: new JoyCon2ConnectTarget(null, _settings.LastJoyCon2RightAddress, AllowCompanionHotJoin: true, IsRememberedFallback: true),
+                JoyCon2Key: scannedJc2Rights.Length == 0 ? "jc2:right" : $"jc2:right:{_settings.LastJoyCon2RightAddress}"));
         }
 
         if (!string.IsNullOrWhiteSpace(_settings.LastBleAddress) && seenBle.Add(_settings.LastBleAddress))

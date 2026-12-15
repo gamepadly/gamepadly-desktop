@@ -32,6 +32,11 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
     private GattCharacteristic? _fd2Char;
     private GattCharacteristic? _primaryChar;
     private GattCharacteristic? _rumbleChar;
+    private GattCharacteristic? _disFwChar;
+    private GattCharacteristic? _disHwChar;
+    private GattCharacteristic? _disPnpChar;
+    private bool _isWindowsPaired;
+    private int _firstSecondTelemetryLogged;
 
     private sealed record PendingAckWaiter(byte Command, byte Subcommand, TaskCompletionSource<byte[]> Tcs);
 
@@ -94,30 +99,47 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
         BluetoothAddress = address;
         FormattedAddress = Pro2BleTransport.FormatBluetoothAddress(address);
 
+        bool heardAd = true;
         if (waitForAdvertisementFirst)
         {
             _log($"[{Tag}] Waiting for advertisement from {FormattedAddress}...");
-            bool heard = await Pro2BleTransport.WaitForAdvertisementAsync(
+            heardAd = await Pro2BleTransport.WaitForAdvertisementAsync(
                 address,
                 TimeSpan.FromSeconds(Math.Min(3.5, Math.Max(2.0, timeout.TotalSeconds))),
                 preferExtendedAdvertising,
                 _log,
                 ct).ConfigureAwait(false);
-            _log(heard
+            _log(heardAd
                 ? $"[{Tag}] Heard advertisement from {FormattedAddress}; opening GATT..."
-                : $"[{Tag}] No advertisement heard yet for {FormattedAddress}; attempting direct GATT connect...");
+                : $"[{Tag}] No advertisement heard yet for {FormattedAddress}; attempting brief direct GATT connect...");
         }
 
+        // If a remembered controller wasn't heard advertising, cap the direct GATT probe to 5-8s
+        // so swapping to a different Joy-Con 2 pair falls back to live scanning promptly.
+        double handshakeSeconds = waitForAdvertisementFirst && !heardAd
+            ? Math.Clamp(timeout.TotalSeconds, 5.0, 8.0)
+            : Math.Max(12.0, timeout.TotalSeconds);
         using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        handshakeCts.CancelAfter(TimeSpan.FromSeconds(Math.Max(12.0, timeout.TotalSeconds)));
+        handshakeCts.CancelAfter(TimeSpan.FromSeconds(handshakeSeconds));
         CancellationToken hct = handshakeCts.Token;
+
+        string connParamsSummary = $"UnsupportedOS({Environment.OSVersion.Version})";
+        long gattMs = 0;
+        int initAcked = 0;
+        int initTotal = 0;
+        List<int>? initTimedOut = null;
+        string spiCalSummary = "auto";
+        string fd2RateSummary = "unchanged";
+        string disSummary = "none";
 
         try
         {
             _device = await BluetoothLEDevice.FromBluetoothAddressAsync(address).AsTask(hct).ConfigureAwait(false)
                 ?? throw new IOException($"Failed to open Joy-Con 2 ({(_side == JoyCon2Side.Left ? "L" : "R")}) BLE device {FormattedAddress}.");
 
+            _isWindowsPaired = Pro2BleTransport.TryCheckWindowsPaired(_device);
             _device.ConnectionStatusChanged += OnDeviceConnectionStatusChanged;
+            _log($"[{Tag}] Opened BLE device {FormattedAddress} (os={Environment.OSVersion.Version}, winPaired={_isWindowsPaired}, connStatus={_device.ConnectionStatus})");
 
             try
             {
@@ -138,21 +160,28 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
                 {
                     _connParamsRequest = _device.RequestPreferredConnectionParameters(
                         BluetoothLEPreferredConnectionParameters.ThroughputOptimized);
+                    connParamsSummary = _connParamsRequest.Status.ToString();
                     _log($"[{Tag}] Requested ThroughputOptimized connection parameters: {_connParamsRequest.Status}");
                 }
                 catch (Exception ex)
                 {
+                    connParamsSummary = $"Error({ex.GetType().Name})";
                     _log($"[{Tag}] Connection parameter request skipped: {ex.Message}");
                 }
             }
 
+            long gattStart = Stopwatch.GetTimestamp();
             await DiscoverCharacteristicsAsync(hct).ConfigureAwait(false);
+            gattMs = (long)Math.Round(Stopwatch.GetElapsedTime(gattStart).TotalMilliseconds);
 
             if (_cmdChar is null || _ackChar is null || _fd2Char is null)
             {
+                string pairedHint = _isWindowsPaired
+                    ? Pro2BleTransport.FormatGattFailureHint(GattCommunicationStatus.Unreachable, isWindowsPaired: true, isJoyCon2: true)
+                    : string.Empty;
                 throw new IOException(
                     $"Target Joy-Con 2 BLE device {FormattedAddress} is missing required GATT characteristics " +
-                    $"(cmd={_cmdChar is not null}, ack={_ackChar is not null}, fd2={_fd2Char is not null}).");
+                    $"(cmd={_cmdChar is not null}, ack={_ackChar is not null}, fd2={_fd2Char is not null}){pairedHint}.");
             }
 
             _ackChar.ValueChanged += OnAckValueChanged;
@@ -162,13 +191,27 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
             // Execute strictly read-only Joy-Con 2 session initialization (official mask 0x37, per-side report ID 0x07/0x08,
             // Joy-Con 2 rumble profile; zero 0x15/0x03 pairing-commit, zero Flash writes).
             byte[][] initCommands = Pro2ProtocolConstants.GetSafeJoyCon2BleInitCommands(_side == JoyCon2Side.Right);
+            initTotal = initCommands.Length;
             for (int i = 0; i < initCommands.Length; i++)
             {
-                await SendCommandWaitAckAsync(initCommands[i], $"init-{i}", hct).ConfigureAwait(false);
+                byte[] cmd = initCommands[i];
+                byte[]? ack = await SendCommandWaitAckAsync(cmd, $"init-{i}", hct).ConfigureAwait(false);
+                if (ack is null && cmd.Length >= 4 && cmd[0] == 0x0A && cmd[3] == 0x08)
+                {
+                    _log($"[{Tag}] Retrying HD Rumble 2 init with universal 0x0A/0x08 profile...");
+                    ack = await SendCommandWaitAckAsync(
+                        Pro2ProtocolConstants.UniversalBleRumbleInitCommand,
+                        $"init-{i}-universal",
+                        hct,
+                        timeoutMs: 800).ConfigureAwait(false);
+                }
+
+                if (ack is not null) initAcked++;
+                else (initTimedOut ??= []).Add(i);
             }
 
             // Read factory + user SPI stick calibration (strictly read-only 0x02/0x04) for exact circularity.
-            await TryLoadSpiStickCalibrationAsync(hct).ConfigureAwait(false);
+            spiCalSummary = await TryLoadSpiStickCalibrationAsync(hct).ConfigureAwait(false);
 
             // Capture native 0..9 fuel-gauge battery snapshot on primary characteristic (0x07/0x08), then unsubscribe cleanly.
             await TryCaptureInitialBatteryAsync(hct).ConfigureAwait(false);
@@ -177,7 +220,10 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
             await TryPlayConnectionChimeAsync(hct).ConfigureAwait(false);
 
             // Request 133Hz FD2 report cadence via the custom report-rate descriptor if present.
-            await TryConfigureFd2ReportRateAsync(hct).ConfigureAwait(false);
+            fd2RateSummary = await TryConfigureFd2ReportRateAsync(hct).ConfigureAwait(false);
+
+            // Best-effort read-only Bluetooth SIG Device Information metadata (non-PII: PnP/FW/HW).
+            disSummary = await Pro2BleTransport.ReadDisDiagnosticsAsync(_disFwChar, _disHwChar, _disPnpChar, hct).ConfigureAwait(false);
 
             _fd2Char.ValueChanged += OnFd2ValueChanged;
             await WriteCccdWithRetryAsync(_fd2Char, GattClientCharacteristicConfigurationDescriptorValue.Notify, "fd2", hct)
@@ -185,8 +231,11 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            string pairedHint = _isWindowsPaired
+                ? Pro2BleTransport.FormatGattFailureHint(GattCommunicationStatus.Unreachable, isWindowsPaired: true, isJoyCon2: true)
+                : string.Empty;
             throw new TimeoutException(
-                $"Timed out connecting to Joy-Con 2 ({(_side == JoyCon2Side.Left ? "L" : "R")}) {FormattedAddress}. Long-press the sync button on the magnetic rail and retry.");
+                $"Timed out connecting to Joy-Con 2 ({(_side == JoyCon2Side.Left ? "L" : "R")}) {FormattedAddress}{pairedHint}. Long-press the sync button on the magnetic rail and retry.");
         }
 
         long connectedNow = Stopwatch.GetTimestamp();
@@ -210,7 +259,11 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
         _watchdogCts = new CancellationTokenSource();
         _watchdogTask = Task.Run(() => RunSilentLinkWatchdogAsync(_watchdogCts.Token));
 
-        _log($"[{Tag}] Connected and streaming FD2 from {FormattedAddress} (rumble={_rumbleChar is not null}, primary={_primaryChar is not null})");
+        string timedOutTag = initTimedOut is not null ? $" (timedOut=[{string.Join(",", initTimedOut)}])" : string.Empty;
+        string rumbleDesc = _rumbleChar is null
+            ? "False"
+            : (_rumbleChar.CharacteristicProperties & GattCharacteristicProperties.WriteWithoutResponse) != 0 ? "True(WNR)" : "True(WR)";
+        _log($"[{Tag}] Connected {FormattedAddress} | os={Environment.OSVersion.Version} winPaired={_isWindowsPaired} connParams={connParamsSummary} gattMs={gattMs} initAck={initAcked}/{initTotal}{timedOutTag} spiCal={spiCalSummary} fd2Rate={fd2RateSummary} rumble={rumbleDesc} primary={_primaryChar is not null} dis=[{disSummary}]");
     }
 
     private async Task DiscoverCharacteristicsAsync(CancellationToken ct)
@@ -219,9 +272,7 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
             .AsTask(ct).ConfigureAwait(false);
         if (svcResult.Status != GattCommunicationStatus.Success)
         {
-            string hint = svcResult.Status == GattCommunicationStatus.Unreachable
-                ? " (hold the magnetic-rail sync button until LEDs flash; if it failed repeatedly, wait a moment for controller cooldown)"
-                : string.Empty;
+            string hint = Pro2BleTransport.FormatGattFailureHint(svcResult.Status, _isWindowsPaired, isJoyCon2: true);
             throw new IOException($"BLE GATT service discovery failed on {Tag}: {svcResult.Status}{hint}");
         }
 
@@ -239,6 +290,9 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
                 else if (ch.Uuid == Pro2ProtocolConstants.NotifyFd2Uuid) _fd2Char = ch;
                 else if (ch.Uuid == ExpectedPrimaryUuid) _primaryChar = ch;
                 else if (ch.Uuid == ExpectedRumbleUuid) _rumbleChar = ch;
+                else if (ch.Uuid == Pro2ProtocolConstants.DisFirmwareRevisionUuid) _disFwChar = ch;
+                else if (ch.Uuid == Pro2ProtocolConstants.DisHardwareRevisionUuid) _disHwChar = ch;
+                else if (ch.Uuid == Pro2ProtocolConstants.DisPnpIdUuid) _disPnpChar = ch;
             }
         }
     }
@@ -281,11 +335,12 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
         }
     }
 
-    private async Task TryLoadSpiStickCalibrationAsync(CancellationToken ct)
+    private async Task<string> TryLoadSpiStickCalibrationAsync(CancellationToken ct)
     {
         try
         {
             SingleStickCalibration? cal = null;
+            string source = "auto";
 
             byte[]? factoryAck = await SendCommandWaitAckAsync(
                 Pro2ProtocolConstants.BuildBleFlashReadCommand(
@@ -302,6 +357,7 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
                     out SingleStickCalibration parsedFactory))
             {
                 cal = parsedFactory;
+                source = "factory";
             }
 
             byte[]? userAck = await SendCommandWaitAckAsync(
@@ -319,6 +375,7 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
                     out SingleStickCalibration parsedUser))
             {
                 cal = parsedUser;
+                source = "user";
             }
 
             if (cal.HasValue)
@@ -328,7 +385,8 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
                     ? profile.WithLeftStick(cal.Value, isExplicit: true)
                     : profile.WithRightStick(cal.Value, isExplicit: true);
                 _parser.StickNormalizer.SetProfile(profile);
-                _log($"[{Tag}] Loaded SPI stick calibration: center=({cal.Value.CenterX},{cal.Value.CenterY}) rangeX=(-{cal.Value.RangeMinusX}/+{cal.Value.RangePlusX}) rangeY=(-{cal.Value.RangeMinusY}/+{cal.Value.RangePlusY})");
+                _log($"[{Tag}] Loaded SPI stick calibration ({source}): center=({cal.Value.CenterX},{cal.Value.CenterY}) rangeX=(-{cal.Value.RangeMinusX}/+{cal.Value.RangePlusX}) rangeY=(-{cal.Value.RangeMinusY}/+{cal.Value.RangePlusY})");
+                return source;
             }
         }
         catch (OperationCanceledException)
@@ -339,6 +397,7 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
         {
             _log($"[{Tag}] SPI stick calibration skipped (using auto-center): {ex.Message}");
         }
+        return "auto";
     }
 
     private async Task TryCaptureInitialBatteryAsync(CancellationToken ct)
@@ -435,14 +494,14 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
         catch { /* non-fatal haptic chime */ }
     }
 
-    private async Task TryConfigureFd2ReportRateAsync(CancellationToken ct)
+    private async Task<string> TryConfigureFd2ReportRateAsync(CancellationToken ct)
     {
-        if (_fd2Char is null) return;
+        if (_fd2Char is null) return "none";
         try
         {
             GattDescriptorsResult descResult = await _fd2Char.GetDescriptorsAsync(BluetoothCacheMode.Uncached)
                 .AsTask(ct).ConfigureAwait(false);
-            if (descResult.Status != GattCommunicationStatus.Success) return;
+            if (descResult.Status != GattCommunicationStatus.Success) return $"desc-{descResult.Status}";
 
             var candidates = descResult.Descriptors
                 .Where(d => d.Uuid != Pro2ProtocolConstants.CccdUuid)
@@ -455,16 +514,18 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
                 ?? candidates.FirstOrDefault(d => d.AttributeHandle == pref2)
                 ?? (candidates.Count == 1 ? candidates[0] : null);
 
-            if (target is null) return;
+            if (target is null) return "no-desc";
 
             byte[] req = new byte[2];
             BinaryPrimitives.WriteUInt16LittleEndian(req, Pro2ProtocolConstants.RequestedFd2ReportRateHz);
             GattCommunicationStatus st = await target.WriteValueAsync(req.AsBuffer()).AsTask(ct).ConfigureAwait(false);
             _log($"[{Tag}] Requested FD2 report rate {Pro2ProtocolConstants.RequestedFd2ReportRateHz}Hz on descriptor 0x{target.AttributeHandle:X4}: {st}");
+            return $"{Pro2ProtocolConstants.RequestedFd2ReportRateHz}Hz({st})";
         }
         catch (Exception ex)
         {
             _log($"[{Tag}] FD2 report rate descriptor write skipped: {ex.Message}");
+            return $"error({ex.GetType().Name})";
         }
     }
 
@@ -485,7 +546,8 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
             }
             await Task.Delay(250 * attempt, ct).ConfigureAwait(false);
         }
-        throw new IOException($"Failed to subscribe {Tag} characteristic '{label}': {lastStatus}");
+        string hint = Pro2BleTransport.FormatGattFailureHint(lastStatus, _isWindowsPaired, isJoyCon2: true);
+        throw new IOException($"Failed to subscribe {Tag} characteristic '{label}': {lastStatus}{hint}");
     }
 
     private void OnAckValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
@@ -522,7 +584,10 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
         }
 
         Volatile.Write(ref _lastFd2Ticks, now);
-        UpdateRateCounter(now);
+        if (UpdateRateCounter(now) && Interlocked.CompareExchange(ref _firstSecondTelemetryLogged, 1, 0) == 0)
+        {
+            _log($"[{Tag}] First-second telemetry: rate={InputRateHz:F1}Hz, fd2Len={payload.Length}, rawStick=({frame.RawStickX},{frame.RawStickY}), imuValid={frame.ImuValid}, accel=({frame.Imu.AccelX},{frame.Imu.AccelY},{frame.Imu.AccelZ}), optValid={frame.Optical.Valid}, optDist={frame.Optical.Distance}, optQual={frame.Optical.Quality}, bat={frame.Battery.ApproximatePercent}%({frame.Battery.VoltageMillivolts}mV)");
+        }
         FrameReceived?.Invoke(frame);
     }
 
@@ -554,7 +619,7 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
         catch { /* non-fatal watchdog */ }
     }
 
-    private void UpdateRateCounter(long nowTicks)
+    private bool UpdateRateCounter(long nowTicks)
     {
         Interlocked.Increment(ref _rateWindowCount);
         long start = Volatile.Read(ref _rateWindowStartTicks);
@@ -565,8 +630,10 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
             {
                 long delta = Interlocked.Exchange(ref _rateWindowCount, 0);
                 Volatile.Write(ref _inputRateHz, delta / elapsed);
+                return true;
             }
         }
+        return false;
     }
 
     private void OnDeviceConnectionStatusChanged(BluetoothLEDevice sender, object args)

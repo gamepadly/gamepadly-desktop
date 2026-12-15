@@ -48,6 +48,11 @@ public static class Pro2ProtocolConstants
     public static readonly Guid JoyCon2RightRumbleUuid = Guid.Parse("fa19b0fb-cd1f-46a7-84a1-bbb09e00c149");
     public static readonly Guid CccdUuid = Guid.Parse("00002902-0000-1000-8000-00805f9b34fb");
 
+    // Standard Bluetooth SIG Device Information Service (0x180A) read-only metadata characteristics (non-PII)
+    public static readonly Guid DisFirmwareRevisionUuid = Guid.Parse("00002a26-0000-1000-8000-00805f9b34fb");
+    public static readonly Guid DisHardwareRevisionUuid = Guid.Parse("00002a27-0000-1000-8000-00805f9b34fb");
+    public static readonly Guid DisPnpIdUuid = Guid.Parse("00002a50-0000-1000-8000-00805f9b34fb");
+
     // Read-only SPI flash calibration addresses (2 MB internal flash, strictly read-only via 0x02/0x04)
     public const uint SpiFactoryPrimaryStickAddress = 0x000130A8;
     public const uint SpiFactorySecondaryStickAddress = 0x000130E8;
@@ -62,6 +67,13 @@ public static class Pro2ProtocolConstants
     // 0x01=buttons, 0x02=sticks, 0x04=IMU, 0x10=optical mouse, 0x20=rumble/battery current
     public const byte JoyCon2FeatureMask = 0x37;
     public const byte ConnectionConfirmHapticSampleId = 0x03;
+
+    /// <summary>
+    /// Universal Switch 2 BLE HD Rumble 2 initialization command (0x0A/0x08 with wildcard 0xFF profile).
+    /// Used by Switch 2 Pro and as an automatic fallback if a Joy-Con 2 revision times out on the Joy-Con 2 specific profile.
+    /// </summary>
+    public static readonly byte[] UniversalBleRumbleInitCommand =
+        [0x0A, 0x91, 0x01, 0x08, 0x00, 0x14, 0x00, 0x00, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x35, 0x00, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
     /// <summary>
     /// Safe BLE session initialization sequence (explicitly omits 0x15/0x03 pairing-commit to avoid touching controller pairing Flash).
@@ -396,5 +408,58 @@ public static class Pro2ProtocolConstants
             serviceUuids,
             hasSwitch2ProSignature ? Switch2BleDeviceKind.Switch2Pro : Switch2BleDeviceKind.Unknown,
             out _);
+    }
+
+    /// <summary>
+    /// Formats a standard 7-byte Bluetooth SIG PnP ID characteristic payload (UUID 0x2A50)
+    /// into a compact non-PII diagnostic string (e.g. "057E:2067 v0001 src=2").
+    /// </summary>
+    public static bool TryFormatBlePnpId(ReadOnlySpan<byte> payload, out string formatted)
+    {
+        formatted = string.Empty;
+        if (payload.Length < 7)
+        {
+            return false;
+        }
+
+        byte vidSource = payload[0];
+        ushort vid = (ushort)(payload[1] | (payload[2] << 8));
+        ushort pid = (ushort)(payload[3] | (payload[4] << 8));
+        ushort version = (ushort)(payload[5] | (payload[6] << 8));
+        if (vid == 0 && pid == 0)
+        {
+            return false;
+        }
+
+        formatted = $"{vid:X4}:{pid:X4} v{version:X4} src={vidSource}";
+        return true;
+    }
+
+    /// <summary>
+    /// Extracts a bounded printable ASCII string from a read-only GATT metadata characteristic
+    /// (such as Firmware Revision 0x2A26 or Hardware Revision 0x2A27) for diagnostic logging.
+    /// </summary>
+    public static string? SanitizeDiagnosticAscii(ReadOnlySpan<byte> payload, int maxLength = 32)
+    {
+        if (payload.Length == 0 || maxLength <= 0)
+        {
+            return null;
+        }
+
+        int limit = Math.Min(payload.Length, maxLength);
+        Span<char> chars = stackalloc char[limit];
+        int written = 0;
+        for (int i = 0; i < limit; i++)
+        {
+            byte b = payload[i];
+            if (b == 0) break;
+            if (b is >= 0x20 and <= 0x7E)
+            {
+                chars[written++] = (char)b;
+            }
+        }
+
+        string trimmed = new string(chars[..written]).Trim();
+        return trimmed.Length > 0 ? trimmed : null;
     }
 }

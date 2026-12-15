@@ -596,4 +596,42 @@ public class JoyCon2Tests
         buf[offset + 1] = (byte)(((x >> 8) & 0x0F) | ((y & 0x0F) << 4));
         buf[offset + 2] = (byte)((y >> 4) & 0xFF);
     }
+
+    [Fact]
+    public void TryFormatBlePnpId_ParsesNintendoJoyCon2AndRejectsInvalid()
+    {
+        // USB VID Source=2, VID=0x057E (LE: 7E 05), PID=0x2067 (LE: 67 20), Ver=0x0102 (LE: 02 01)
+        byte[] jc2Left = [0x02, 0x7E, 0x05, 0x67, 0x20, 0x02, 0x01];
+        Assert.True(Pro2ProtocolConstants.TryFormatBlePnpId(jc2Left, out string formatted));
+        Assert.Equal("057E:2067 v0102 src=2", formatted);
+
+        Assert.False(Pro2ProtocolConstants.TryFormatBlePnpId([0x02, 0x7E, 0x05], out _));
+        Assert.False(Pro2ProtocolConstants.TryFormatBlePnpId([0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], out _));
+    }
+
+    [Fact]
+    public void SanitizeDiagnosticAscii_StripsControlCharsStopsAtNulAndBoundsLength()
+    {
+        byte[] fwBytes = [.. System.Text.Encoding.ASCII.GetBytes(" 1.2.3\t"), 0x01, 0x00, (byte)'X', (byte)'Y'];
+        Assert.Equal("1.2.3", Pro2ProtocolConstants.SanitizeDiagnosticAscii(fwBytes));
+
+        byte[] longBytes = System.Text.Encoding.ASCII.GetBytes("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        Assert.Equal("0123456789ABCDEF", Pro2ProtocolConstants.SanitizeDiagnosticAscii(longBytes, maxLength: 16));
+
+        Assert.Null(Pro2ProtocolConstants.SanitizeDiagnosticAscii([]));
+        Assert.Null(Pro2ProtocolConstants.SanitizeDiagnosticAscii([0x00, 0x01, 0x20, 0x00]));
+    }
+
+    [Fact]
+    public void UniversalBleRumbleInitCommand_UsesStandardWildcardProfile()
+    {
+        byte[] cmd = Pro2ProtocolConstants.UniversalBleRumbleInitCommand;
+        Assert.Equal(28, cmd.Length);
+        Assert.Equal(0x0A, cmd[0]);
+        Assert.Equal(0x91, cmd[1]);
+        Assert.Equal(0x01, cmd[2]);
+        Assert.Equal(0x08, cmd[3]);
+        Assert.Equal(0xFF, cmd[9]);
+        Assert.Equal(0xFF, cmd[10]);
+    }
 }

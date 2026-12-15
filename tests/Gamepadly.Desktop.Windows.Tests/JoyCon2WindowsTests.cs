@@ -4,6 +4,7 @@ using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;
 using Gamepadly.Desktop.Windows.Transport;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Xunit;
 
 namespace Gamepadly.Desktop.Windows.Tests;
@@ -198,5 +199,70 @@ public class JoyCon2WindowsTests
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { /* ignored */ }
         }
+    }
+
+    [Fact]
+    public void BridgeControllerService_JoyCon2RememberedFallbackPolicyMatchesIntent()
+    {
+        var settings = new BridgeSettings
+        {
+            LastJoyCon2LeftAddress = "AA:BB:CC:DD:EE:01",
+            LastJoyCon2RightAddress = "AA:BB:CC:DD:EE:02"
+        };
+
+        // Remembered pair (flagged or address-matched) without fresh scan -> fallback allowed
+        Assert.True(BridgeControllerService.ShouldFallbackToWirelessScanOnJoyCon2Failure(
+            settings,
+            new JoyCon2ConnectTarget("AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02", IsRememberedFallback: true),
+            addressesFromFreshScan: false));
+        Assert.True(BridgeControllerService.ShouldFallbackToWirelessScanOnJoyCon2Failure(
+            settings,
+            new JoyCon2ConnectTarget("aa:bb:cc:dd:ee:01", null, IsRememberedFallback: false),
+            addressesFromFreshScan: false));
+
+        // Fresh scan selection -> never silently hide real GATT error behind fallback scan
+        Assert.False(BridgeControllerService.ShouldFallbackToWirelessScanOnJoyCon2Failure(
+            settings,
+            new JoyCon2ConnectTarget("AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02", IsRememberedFallback: true),
+            addressesFromFreshScan: true));
+
+        // Explicit non-remembered MAC -> do not silently hijack to a different device
+        Assert.False(BridgeControllerService.ShouldFallbackToWirelessScanOnJoyCon2Failure(
+            settings,
+            new JoyCon2ConnectTarget("11:22:33:44:55:66", null, IsRememberedFallback: false),
+            addressesFromFreshScan: false));
+
+        // Empty target with IsRememberedFallback=false -> false
+        Assert.False(BridgeControllerService.ShouldFallbackToWirelessScanOnJoyCon2Failure(
+            settings,
+            new JoyCon2ConnectTarget(null, null, IsRememberedFallback: false),
+            addressesFromFreshScan: false));
+    }
+
+    [Fact]
+    public void Pro2BleTransport_FormatGattFailureHintPrioritizesWindowsPairingConflict()
+    {
+        string pairedHint = Pro2BleTransport.FormatGattFailureHint(
+            GattCommunicationStatus.Unreachable,
+            isWindowsPaired: true,
+            isJoyCon2: true);
+        Assert.Contains("Windows Bluetooth Settings", pairedHint, StringComparison.OrdinalIgnoreCase);
+
+        string jc2Unreachable = Pro2BleTransport.FormatGattFailureHint(
+            GattCommunicationStatus.Unreachable,
+            isWindowsPaired: false,
+            isJoyCon2: true);
+        Assert.Contains("magnetic-rail sync button", jc2Unreachable, StringComparison.OrdinalIgnoreCase);
+
+        string accessDenied = Pro2BleTransport.FormatGattFailureHint(
+            GattCommunicationStatus.AccessDenied,
+            isWindowsPaired: false,
+            isJoyCon2: false);
+        Assert.Contains("privacy", accessDenied, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(string.Empty, Pro2BleTransport.FormatGattFailureHint(
+            GattCommunicationStatus.Success,
+            isWindowsPaired: false,
+            isJoyCon2: true));
     }
 }
