@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <strong>Use your Nintendo Switch 1 &amp; 2 Pro Controllers on Windows.</strong><br />
-  Native Bluetooth &amp; USB-C bridge to virtual <strong>Xbox 360 (XInput)</strong> or <strong>Switch Pro</strong> with live mode hot-swap, 6-axis gyro, HD Rumble, and anti-cheat auto-release.
+  <strong>Use your Nintendo Switch 1 Pro, Switch 2 Pro &amp; Joy-Con 2 on Windows.</strong><br />
+  Native Bluetooth &amp; USB-C bridge to virtual <strong>Xbox 360 (XInput)</strong> or <strong>Switch Pro</strong> with <strong>Joy-Con 2 wireless optical mouse</strong>, 6-axis motion, HD Rumble, built-in pairing guides, and anti-cheat auto-release.
 </p>
 
 <p align="center">
@@ -20,58 +20,73 @@
 </p>
 
 <p align="center">
+  <strong>English</strong> ·
+  <a href="./README.zh-CN.md">简体中文</a> ·
+  <a href="./README.ja.md">日本語</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/gamepadly/gamepadly-desktop/releases/latest"><strong>Download Latest</strong></a> ·
-  <a href="https://gamepadly.com/desktop">Guide (EN / 中文 / 日本語)</a> ·
-  <a href="https://youtu.be/GiqeRIUGLrk">70s Video Walkthrough</a> ·
+  <a href="https://gamepadly.com/desktop">Guide</a> ·
+  <a href="https://gamepadly.itch.io/gamepadly-desktop">itch.io (Mirror &amp; Support)</a> ·
   <a href="./SECURITY.md">Security</a>
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/GiqeRIUGLrk" title="Watch the 70-second setup walkthrough on YouTube">
-    <img src="./assets/video-preview.webp" alt="Gamepadly Desktop — Switch 2 Pro Wireless on PC (70-second setup walkthrough)" width="680" />
-  </a>
+  <img src="./assets/hero-showcase.png" alt="Gamepadly Desktop v0.5.0 studio showcase featuring Joy-Con 2 pairing guide and live connected optical mouse view" width="860" />
+</p>
+
+## Interactive Pairing Guides
+
+Click any controller card in the app to follow real-time vector guidance showing the exact Sync button and LED pattern for **Switch 2 Pro**, **Switch Pro**, and **Joy-Con 2 (L + R)**:
+
+<p align="center">
+  <img src="./assets/pairing-guides.gif" alt="Live animated pairing guides for Switch 2 Pro, Switch Pro, and Joy-Con 2" width="860" />
 </p>
 
 ## Quick Start
 
 1. **Download** `GamepadlyDesktop.exe` from the **[Latest Release](https://github.com/gamepadly/gamepadly-desktop/releases/latest)** (self-contained, no separate `.NET` install needed; an offline `GamepadlyDesktop-Setup.exe` is also available).
-2. **Install the virtual USB driver (one-time)**: Click **Install Driver** in the app to silently install the official Microsoft WHLK-signed `usbip-win2` driver (verified by pinned SHA-256). *A one-time reboot may be required after first install.*
-3. **Connect your Switch 1 or 2 Pro Controller**:
-   - **Switch 2 Pro (Wireless BLE / USB-C)**: Hold the top **Sync** button until the LEDs flash, then click **Connect** (or **Scan**). No Windows Bluetooth pairing needed, and your Switch 2 console pairing stays intact. For USB-C, close Steam first so it does not lock the controller's vendor interface.
-   - **Switch 1 Pro (Classic Bluetooth / USB-C)**: Hold **Sync** to discover and pair directly in-app (or plug in via USB-C). Uses read-only factory &amp; user SPI stick/IMU calibration.
-4. **Choose output mode &amp; play**: Switch live between **Xbox 360 (XInput)** (for Game Pass, Epic, non-Steam &amp; legacy PC games, with positional/literal ABXY toggle) and **Switch Pro** (for Steam, emulators &amp; WebHID motion/HD Rumble), or verify at **[gamepadly.com](https://gamepadly.com)**.
+2. **Install the virtual USB driver (one-time)**: Click **Install Driver** in the app to silently install the official Microsoft WHQL-signed `usbip-win2` driver (verified by pinned SHA-256). *A one-time reboot may be required after first install.*
+3. **Connect your controller**:
+   - **Switch 2 Pro (Wireless BLE / USB-C)**: Hold the top **Sync** button until the top LEDs flash, then click **Connect** (or **Scan**). No Windows Bluetooth pairing needed, and your Switch 2 console pairing stays intact. For USB-C, close Steam first so it does not lock the controller's vendor interface.
+   - **Joy-Con 2 (Wireless BLE only: Dual L + R / Single-Side / Optical Mouse)**: Detach L &amp; R, hold the inner rail **Sync** button (one by one or together), then click **Connect**. Supports paired play, single-side horizontal grip, hot-join/reconnect, and toggling **Optical Mouse** directly in-app.
+   - **Switch 1 Pro (Classic Bluetooth / USB-C)**: Hold **Sync** to discover and pair directly in-app (or plug in via USB-C), with automatic stale Windows Bluetooth cache filtering and read-only SPI calibration.
+4. **Choose output mode &amp; play**: Switch live between **Xbox 360 (XInput)** (for Game Pass, Epic, non-Steam &amp; legacy PC games, with positional/literal ABXY toggle) and **Switch Pro** (for Steam, emulators &amp; WebHID motion/HD Rumble), or verify raw inputs at **[gamepadly.com](https://gamepadly.com)**.
 
 ## Supported Features
 
 | Feature | Details |
 | :--- | :--- |
-| **Switch 1 &amp; 2 Pro (Wireless &amp; USB-C)** | Switch 2 Pro via native WinRT BLE &amp; WinUSB/HID; Switch 1 Pro via Classic Bluetooth (with in-app pairing) &amp; USB-C HID |
+| **Switch 2 Pro (BLE &amp; USB-C)** | Native WinRT BLE &amp; WinUSB/HID, read-only SPI stick calibration, native `0..9` battery readout, GL/GR back-button remapping, preserves console pairing |
+| **Joy-Con 2 (L + R &amp; Optical Mouse)** | Wireless BLE dual-hand pairing, single-side horizontal grip, single-side status indicator &amp; hot-join; independent wireless optical mouse smoothing ~67Hz BLE sensor deltas across ~200Hz (5ms) zero-inertia sub-ticks, with proximity + rail-gravity anti-drift gating |
+| **Switch 1 Pro (Bluetooth &amp; USB-C)** | Classic Bluetooth in-app discovery &amp; pairing (skips stale Windows Bluetooth cache) plus USB-C HID, with read-only factory/user SPI stick &amp; IMU calibration |
+| **Interactive Pairing Guides** | Built-in vector blueprint animations inside the main window for Switch 2 Pro (wireless &amp; USB-C), Switch Pro (wireless &amp; USB-C), and Joy-Con 2 (wireless) |
 | **Dual Virtual Output (Live Hot-Swap)** | Switch live while connected between **Xbox 360 (`045E:028E`, XInput)** and **Switch Pro (`057E:2009`)**, plus positional/literal ABXY layout toggle |
-| **Sticks, Calibration &amp; Tuning** | Read-only SPI factory/user stick calibration, auto-center learning, 0–20% inner deadzone, 0–150% rumble gain, and one-click reset defaults |
-| **GL / GR Back Buttons (Switch 2 Pro)** | Live remapping to any of the 18 standard Switch Pro buttons (shown automatically for Switch 2 Pro, persisted &amp; CLI-supported) |
-| **6-Axis Motion (Gyro &amp; Accel)** | 2-second stationary zero-bias calibration; works with Steam Input &amp; emulators in Switch Pro mode |
-| **Dual-Band HD Rumble &amp; XInput Synthesis** | Real-time Switch Pro ↔ Switch 2 Pro HD Rumble translation plus XInput dual-motor to HD Rumble synthesis (clamped `≤ 0.85` on Switch 1 Pro LRAs, safe stop-rumble on exit) |
+| **6-Axis Motion &amp; Dual-Band HD Rumble** | 2-second stationary gyro calibration; real-time Switch Pro to Switch 2 / Joy-Con 2 HD Rumble translation plus XInput dual-motor synthesis with LRA safety ceilings and guaranteed stop-rumble on disconnect or sleep |
 | **Anti-Cheat Auto-Release** | Automatically disconnects and releases the virtual USB controller when strict kernel anti-cheat games (such as VALORANT / League of Legends) launch, and blocks reconnect while running |
-| **Battery, LEDs, 10 Languages &amp; Auto-Updates** | Live battery/charging readout, host-driven player LEDs, 10 UI languages, and SHA-256 verified updates |
+| **10 Languages, Diagnostics &amp; Auto-Updates** | 10 UI languages, system sleep auto-disconnect protection, local rolling log (`%LocalAppData%\GamepadlyDesktop\desktop.log`), and SHA-256 verified updates |
 
 *Not yet supported: C button and 3.5mm audio (the virtual device emulates a standard Switch Pro `057E:2009`, which does not define these).*
 
 ## Trust & Safety
 
-- **Read-only & console-safe**: Never writes to controller Flash, NVRAM, or pairing tables; always emits a zero-amplitude stop-rumble packet on disconnect or shutdown.
-- **Loopback-only & zero telemetry**: The local USB/IP bridge binds strictly to `127.0.0.1` and sends zero analytics. Optional update checks query GitHub Releases over HTTPS only and can be disabled in-app.
-- **Unsigned binary (SmartScreen)**: Prebuilt releases (~82 MB, .NET 10 bundled) are currently unsigned. On first run, click **More info → Run anyway**, verify `SHA256SUMS.txt`, or build from source below.
+- **Read-only &amp; console-safe**: Never writes to controller Flash, NVRAM, or pairing tables; always emits a zero-amplitude stop-rumble packet on disconnect, sleep, or shutdown.
+- **Loopback-only &amp; zero telemetry**: The local USB/IP bridge binds strictly to `127.0.0.1` and sends zero analytics. Optional update checks query GitHub Releases over HTTPS only and can be disabled in-app.
+- **Unsigned binary (SmartScreen)**: Prebuilt releases (~82 MB, .NET 10 bundled) are currently unsigned. On first run, click **More info -> Run anyway**, verify `SHA256SUMS.txt`, or build from source below.
+- **Troubleshooting logs**: Local diagnostic logs are rotated automatically at `%LocalAppData%\GamepadlyDesktop\desktop.log` (attach when reporting Bluetooth discovery issues).
 - **Full threat model**: See [`SECURITY.md`](./SECURITY.md) for driver verification, update validation, and vulnerability reporting.
 
 <details>
 <summary><strong>How it works, portable mode, checksums &amp; clean uninstall</strong></summary>
 
 ```text
-Switch 1 / 2 Pro (WinRT BLE / Classic BT / USB-C)
+Switch 1 Pro / Switch 2 Pro / Joy-Con 2 (WinRT BLE / Classic BT / USB-C)
   └─► Gamepadly Desktop (single tray process, 127.0.0.1 USB/IP v1.1.1 server)
-        └─► usbip-win2 (Microsoft WHQL-signed, BSD-2-Clause virtual USB driver)
-              ├─► Virtual Xbox 360 (045E:028E → Windows xusb22.sys / XInput)
-              └─► Virtual Switch Pro (057E:2009 → Steam, SDL, Emulators & WebHID)
+        ├─► usbip-win2 (Microsoft WHQL-signed, BSD-2-Clause virtual USB driver)
+        │     ├─► Virtual Xbox 360 (045E:028E -> Windows xusb22.sys / XInput)
+        │     └─► Virtual Switch Pro (057E:2009 -> Steam, SDL, Emulators & WebHID)
+        └─► Joy-Con 2 Optical Mouse (~67Hz BLE deltas -> ~200Hz / 5ms zero-inertia Windows mouse input)
 ```
 
 - **Portable mode**: By default, `GamepadlyDesktop.exe` standardizes into `%LocalAppData%\Gamepadly\Desktop\` to keep one Windows 11 tray entry across upgrades. Place an empty `gamepadly-desktop.portable` file (or `portable` in a dedicated folder) next to the EXE, or pass `--portable` to run strictly in place.
@@ -79,7 +94,7 @@ Switch 1 / 2 Pro (WinRT BLE / Classic BT / USB-C)
   ```powershell
   (Get-FileHash .\GamepadlyDesktop.exe -Algorithm SHA256).Hash.ToLowerInvariant()
   ```
-- **Clean uninstall**: Quit from the tray and delete `%LocalAppData%\Gamepadly\Desktop\` and `%LocalAppData%\GamepadlyDesktop\` (or uninstall via **Windows Settings → Apps** if installed with Setup). To also remove the virtual driver, uninstall **USBip** in **Windows Settings → Apps** (reboot first if a virtual controller was active in the current session).
+- **Clean uninstall**: Quit from the tray and delete `%LocalAppData%\Gamepadly\Desktop\` and `%LocalAppData%\GamepadlyDesktop\` (or uninstall via **Windows Settings -> Apps** if installed with Setup). To also remove the virtual driver, uninstall **USBip** in **Windows Settings -> Apps** (reboot first if a virtual controller was active in the current session).
 
 </details>
 
@@ -100,14 +115,16 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --gl l3 --gr r3
 .\installer\build-installer.ps1 -Version <version> -SkipInstaller
 ```
 
-- `src/Gamepadly.Desktop.Core/` — Protocol parser, stick/gyro calibration, HD Rumble translator, virtual HID state machine, loopback USB/IP server
-- `src/Gamepadly.Desktop.Windows/` — WinRT BLE & WinUSB/HID transports, `usbip-win2` driver installer, updater & settings
-- `src/Gamepadly.Desktop.App/` — Single-tray WPF application (`GamepadlyDesktop.exe`)
-- `src/Gamepadly.Desktop.Cli/` — CLI (`doctor`, `scan`, `run`) for diagnostics and scripting
-- `installer/` & `tests/` — Inno Setup packaging script and xUnit/integration test suites
+- `src/Gamepadly.Desktop.Core/`: Protocol parsers, Joy-Con 2 optical mouse &amp; pairing guide specs, stick/gyro SPI calibration, HD Rumble translator, virtual HID state machines, loopback USB/IP server
+- `src/Gamepadly.Desktop.Windows/`: WinRT BLE, Classic Bluetooth &amp; WinUSB/HID transports, `usbip-win2` driver installer, updater, rolling logger &amp; settings
+- `src/Gamepadly.Desktop.App/`: Single-tray WPF application (`GamepadlyDesktop.exe`) with vector pairing animations
+- `src/Gamepadly.Desktop.Cli/`: CLI (`doctor`, `scan`, `run`) for diagnostics and scripting
+- `installer/` &amp; `tests/`: Inno Setup packaging script and xUnit/integration test suites
 
 </details>
 
 ---
+
+Gamepadly Desktop is free, ad-free, and MIT open source. If it saved you from buying a hardware adapter, optional donations on **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** help fund new controllers for hardware testing.
 
 Part of the **[Gamepadly](https://gamepadly.com)** ecosystem · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · [Gamepadly Link](https://github.com/gamepadly/gamepadly-link) · Licensed under [MIT](./LICENSE) ([`NOTICE.md`](./NOTICE.md))

@@ -1,0 +1,130 @@
+<p align="center">
+  <a href="https://gamepadly.com/zh/desktop">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://gamepadly.com/brand/gamepadly-desktop-lockup-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="https://gamepadly.com/brand/gamepadly-desktop-lockup-light.svg" />
+      <img src="https://gamepadly.com/brand/gamepadly-desktop-lockup-light.svg" alt="Gamepadly / Desktop" height="44" />
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <strong>在 Windows 上直连 Nintendo Switch 1 Pro、Switch 2 Pro 与 Joy-Con 2 手柄。</strong><br />
+  通过系统原生蓝牙与 USB-C 桥接为虚拟 <strong>Xbox 360（XInput）</strong> 或 <strong>Switch Pro</strong> 手柄，支持 <strong>Joy-Con 2 无线光学鼠标</strong>、6 轴体感、双频 HD 震动、内置配对引导动画与反作弊自动释放。
+</p>
+
+<p align="center">
+  <a href="https://github.com/gamepadly/gamepadly-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/gamepadly/gamepadly-desktop?display_name=tag&style=flat&color=007AFF" alt="最新版本" /></a>
+  <a href="#快速上手"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1C1C1E?style=flat" alt="Windows 10 / 11 x64" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-34C759?style=flat" alt="MIT 许可证" /></a>
+</p>
+
+<p align="center">
+  <a href="./README.md">English</a> ·
+  <strong>简体中文</strong> ·
+  <a href="./README.ja.md">日本語</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/gamepadly/gamepadly-desktop/releases/latest"><strong>下载最新版</strong></a> ·
+  <a href="https://gamepadly.com/zh/desktop">中文说明与在线测试</a> ·
+  <a href="https://gamepadly.itch.io/gamepadly-desktop">itch.io（镜像与自愿支持）</a> ·
+  <a href="./SECURITY.md">安全说明</a>
+</p>
+
+<p align="center">
+  <img src="./assets/hero-showcase.png" alt="Gamepadly Desktop v0.5.0 界面展示：Joy-Con 2 配对引导与已连接光学鼠标状态" width="860" />
+</p>
+
+## 内置交互式配对引导动画
+
+在软件主界面点击对应手柄卡片，即可对照实时矢量动画找到精确的配对键位置与指示灯闪烁方式（完整覆盖 **Switch 2 Pro**、**Switch Pro** 与 **Joy-Con 2**）：
+
+<p align="center">
+  <img src="./assets/pairing-guides-zh.gif" alt="Switch 2 Pro、Switch Pro 与 Joy-Con 2 三套实时配对引导动画" width="860" />
+</p>
+
+## 快速上手
+
+1. **下载软件**：前往 **[Latest Release](https://github.com/gamepadly/gamepadly-desktop/releases/latest)** 下载 `GamepadlyDesktop.exe`（单文件自包含，免额外安装 `.NET` 环境；同时提供内嵌驱动的离线安装包 `GamepadlyDesktop-Setup.exe`）。
+2. **首次安装虚拟 USB 驱动（一次性）**：在软件内点击 **一键安装驱动**，会自动校验固定 SHA-256 并静默安装微软 WHQL 签名的开源 `usbip-win2` 驱动。*首次安装后可能需要重启一次电脑。*
+3. **连接手柄**：
+   - **Switch 2 Pro（无线 BLE / USB-C）**：长按顶部 **配对键（Sync）** 至顶部指示灯闪烁，在软件内点击 **连接**（或 **扫描**）即可。无需在 Windows 系统蓝牙里添加设备，也不会覆盖 Switch 2 主机原有配对。使用 USB-C 有线模式时请先关闭 Steam，避免其独占硬件接口。
+   - **Joy-Con 2（仅无线 BLE：双柄 L + R / 单边横握 / 光学鼠标）**：拆下左右手柄，先后或同时长按内侧滑轨 **配对键**，然后点击 **连接**。支持双柄合体、单边横握、单侧热加入，也可在主界面直接打开 **光学鼠标** 开关。
+   - **Switch 1 Pro（经典蓝牙 / USB-C）**：长按顶部 **配对键** 即可在软件内一键发现并配对（或插 USB-C 直连），自动过滤 Windows 过期蓝牙缓存并读取只读 SPI 校准数据。
+4. **切换输出模式开玩**：连接状态下可直接在线热切换 **Xbox 360（XInput）**（适配 XGP、Epic 与各类非 Steam / 老游戏，支持任天堂/Xbox 按键布局切换）与 **Switch Pro**（适配 Steam、模拟器及 WebHID 体感与 HD 震动），也可访问 **[gamepadly.com/zh](https://gamepadly.com/zh)** 实测原始输入。
+
+## 核心功能
+
+| 功能 | 说明 |
+| :--- | :--- |
+| **Switch 2 Pro（BLE 与 USB-C）** | 原生 WinRT BLE 与 WinUSB/HID 直连，只读 SPI 摇杆校准，原生 `0..9` 电量显示，GL/GR 背键实时映射，保留主机原有配对 |
+| **Joy-Con 2（双柄与光学鼠标）** | 无线 BLE 双柄协同配对、单边横握、单侧连接状态提示与热加入；左右独立无线光学鼠标（将约 67Hz BLE 位移平滑插值至约 200Hz / 5ms 零惯性输出，支持距离与导轨重力双重手持防误触） |
+| **Switch 1 Pro（蓝牙与 USB-C）** | 应用内经典蓝牙一键发现配对（自动跳过 Windows 过期经典蓝牙缓存）及 USB-C HID，支持只读出厂/用户 SPI 摇杆与陀螺仪校准 |
+| **交互式配对引导动画** | 主界面内置 Switch 2 Pro（无线/有线）、Switch Pro（无线/有线）与 Joy-Con 2（无线）实时矢量配对演示 |
+| **双虚拟输出在线热切换** | 无需断连即可在 **Xbox 360（`045E:028E`，XInput）** 与 **Switch Pro（`057E:2009`）** 之间实时切换，附按键布局切换 |
+| **6 轴体感与双频 HD 震动** | 2 秒静止陀螺仪零偏校准；实时 Switch Pro 与 Switch 2 / Joy-Con 2 双频 HD 震动转译及 XInput 双马达合成，具备安全振幅上限与断开/休眠停震保护 |
+| **反作弊自动释放** | 检测到严格内核级反作弊游戏（如《无畏契约》/《英雄联盟》）启动时自动断开并释放虚拟 USB 手柄，运行期间阻止误连 |
+| **10 国语言、本地日志与自动更新** | 支持 10 种界面语言、系统休眠自动断开保护、本地轮转诊断日志（`%LocalAppData%\GamepadlyDesktop\desktop.log`）以及 SHA-256 校验更新 |
+
+*暂不支持的功能：C 键与 3.5mm 耳机孔音频（虚拟设备模拟标准 Switch Pro `057E:2009`，标准协议不包含这两项）。*
+
+## 信任与安全
+
+- **严格只读，不伤主机配对**：绝不向手柄 Flash、NVRAM 或配对表写入任何数据；断开、休眠或退出程序前固定发送零振幅停震包保护马达。
+- **仅本机回环与零遥测**：本地 USB/IP 服务严格绑定 `127.0.0.1`，不收集任何遥测数据。可选版本检查仅通过 HTTPS 只读访问 GitHub Releases，可在设置内关闭。
+- **未签名安装包提示（SmartScreen）**：当前预编译发布包（约 82 MB，内置 .NET 10）暂未购买商业代码签名证书。首次运行如遇 Windows 提示，点击 **更多信息 -> 仍要运行** 即可，也可核对 `SHA256SUMS.txt` 或自行从源码构建。
+- **排障日志**：如在特定蓝牙网卡上遇到扫描异常，提交 Issue 时请附上 `%LocalAppData%\GamepadlyDesktop\desktop.log`。
+- **完整安全模型**：驱动校验、更新验证与漏洞反馈见 [`SECURITY.md`](./SECURITY.md)。
+
+<details>
+<summary><strong>工作原理、便携模式、哈希校验与彻底卸载</strong></summary>
+
+```text
+Switch 1 Pro / Switch 2 Pro / Joy-Con 2（WinRT BLE / 经典蓝牙 / USB-C）
+  └─► Gamepadly Desktop（单托盘进程，127.0.0.1 USB/IP v1.1.1 服务）
+        ├─► usbip-win2（微软 WHQL 签名，BSD-2-Clause 开源虚拟 USB 驱动）
+        │     ├─► 虚拟 Xbox 360（045E:028E -> Windows xusb22.sys / XInput）
+        │     └─► 虚拟 Switch Pro（057E:2009 -> Steam、SDL、模拟器与 WebHID）
+        └─► Joy-Con 2 光学鼠标（约 67Hz BLE 位移 -> 约 200Hz / 5ms 零惯性 Windows 鼠标输入）
+```
+
+- **便携模式**：默认情况下 `GamepadlyDesktop.exe` 会归位到 `%LocalAppData%\Gamepadly\Desktop\`，以便在版本升级时保持 Windows 11 托盘图标唯一。如需原地绿色运行，在 EXE 同级目录放置空文件 `gamepadly-desktop.portable`（或在独立文件夹内放 `portable`），也可加 `--portable` 参数启动。
+- **校验 SHA-256**（与 Release 页面 `SHA256SUMS.txt` 逐位比对）：
+  ```powershell
+  (Get-FileHash .\GamepadlyDesktop.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+  ```
+- **彻底卸载**：从托盘退出程序后，删除 `%LocalAppData%\Gamepadly\Desktop\` 与 `%LocalAppData%\GamepadlyDesktop\`（使用安装包安装的可在 **Windows 设置 -> 应用** 中直接卸载）。如需同时移除虚拟驱动，在 **Windows 设置 -> 应用** 中卸载 **USBip**（若本次开机曾连接虚拟手柄，建议先重启电脑再卸载）。
+
+</details>
+
+<details>
+<summary><strong>从源码构建、CLI 与项目结构</strong></summary>
+
+需要 Windows 10（Build 19041+）或 Windows 11 x64，以及 [.NET 10 SDK](https://dotnet.microsoft.com/)。
+
+```powershell
+# 运行全部单元测试与本机回环协议测试（无需实体手柄）
+dotnet test
+
+# 直接运行桌面客户端或命令行工具
+dotnet run --project src/Gamepadly.Desktop.App
+dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --gl l3 --gr r3
+
+# 打包单文件 EXE（去掉 -SkipInstaller 可配合 Inno Setup 6 同步生成离线安装包）
+.\installer\build-installer.ps1 -Version <version> -SkipInstaller
+```
+
+- `src/Gamepadly.Desktop.Core/`：协议解析、Joy-Con 2 光学鼠标与配对动画规格、摇杆/陀螺仪 SPI 校准、HD 震动转译、虚拟 HID 状态机与本机回环 USB/IP 服务
+- `src/Gamepadly.Desktop.Windows/`：WinRT BLE、经典蓝牙与 WinUSB/HID 传输层、`usbip-win2` 驱动安装器、自动更新器、轮转日志与配置管理
+- `src/Gamepadly.Desktop.App/`：单托盘 WPF 桌面应用（`GamepadlyDesktop.exe`）与矢量配对动画
+- `src/Gamepadly.Desktop.Cli/`：命令行诊断与脚本入口（`doctor`、`scan`、`run`）
+- `installer/` 与 `tests/`：Inno Setup 打包脚本与 xUnit / 集成测试套件
+
+</details>
+
+---
+
+Gamepadly Desktop 完全免费、无广告且按 MIT 开源。如果它帮你省下了购买硬件接收器的费用，欢迎在 **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** 自愿支持，用于添置更多新手柄进行真机适配测试。
+
+**[Gamepadly](https://gamepadly.com/zh)** 生态成员 · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · [Gamepadly Link](https://github.com/gamepadly/gamepadly-link) · 基于 [MIT](./LICENSE) 许可开源（[`NOTICE.md`](./NOTICE.md)）
