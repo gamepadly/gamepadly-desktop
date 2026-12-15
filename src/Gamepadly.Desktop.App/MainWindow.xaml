@@ -83,7 +83,7 @@
                             </Border>
                         </StackPanel>
                         <TextBlock x:Name="HeaderSubtitleText"
-                                   Text="Switch 1 &amp; 2 Pro"
+                                   Text="Switch Pro &amp; Joy-Con 2"
                                    FontFamily="Consolas"
                                    FontSize="11"
                                    Foreground="{StaticResource InkSecondary}"
@@ -606,6 +606,68 @@
                 </Border>
             </StackPanel>
 
+            <!-- Row 1b: Joy-Con 2 Controls (shown only when Joy-Con 2 is connected) -->
+            <StackPanel x:Name="JoyCon2Section" Visibility="Collapsed">
+                <Grid Height="42">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                        <TextBlock x:Name="JoyCon2OpticalMouseLabel"
+                                   Text="Optical Mouse"
+                                   FontSize="12.5"
+                                   Foreground="{StaticResource InkPrimary}"
+                                   VerticalAlignment="Center"
+                                   Cursor="Hand"
+                                   MouseLeftButtonUp="OnJoyCon2OpticalMouseLabelClick" />
+                        <Border x:Name="JoyCon2MouseActiveBadge"
+                                Visibility="Collapsed"
+                                Background="{StaticResource BrandBlueSoft}"
+                                CornerRadius="6"
+                                Padding="6,2"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock x:Name="JoyCon2MouseActiveBadgeText"
+                                       Text="Active"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource BrandBlue}" />
+                        </Border>
+                    </StackPanel>
+
+                    <CheckBox x:Name="JoyCon2OpticalMouseCheck"
+                              Grid.Column="1"
+                              Style="{StaticResource IosSwitchStyle}"
+                              VerticalAlignment="Center"
+                              Checked="OnJoyCon2OptionsChanged"
+                              Unchecked="OnJoyCon2OptionsChanged" />
+                </Grid>
+
+                <Grid x:Name="JoyCon2SidewaysRow" Height="42" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock x:Name="JoyCon2SidewaysModeLabel"
+                               Text="Horizontal Grip"
+                               FontSize="12.5"
+                               Foreground="{StaticResource InkPrimary}"
+                               VerticalAlignment="Center"
+                               Cursor="Hand"
+                               MouseLeftButtonUp="OnJoyCon2SidewaysLabelClick" />
+
+                    <CheckBox x:Name="JoyCon2SidewaysCheck"
+                              Grid.Column="1"
+                              Style="{StaticResource IosSwitchStyle}"
+                              VerticalAlignment="Center"
+                              Checked="OnJoyCon2OptionsChanged"
+                              Unchecked="OnJoyCon2OptionsChanged" />
+                </Grid>
+            </StackPanel>
+
             <!-- Row 2: Tuning Disclosure Row (clean flat list row; expands inline) -->
             <StackPanel>
                 <ToggleButton x:Name="TuningDisclosureToggle"
@@ -687,6 +749,17 @@
                             <TextBlock x:Name="RumbleLabel" Text="Rumble Strength" FontSize="12" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <Slider x:Name="RumbleSlider" Grid.Column="1" Style="{StaticResource IosSliderStyle}" Minimum="0" Maximum="150" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="4,0,8,0" ValueChanged="OnTuningSliderChanged" />
                             <TextBlock x:Name="RumbleValueText" Grid.Column="2" Text="100%" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <Grid x:Name="JoyCon2MouseSpeedRow" Margin="0,9,0,0" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" MinWidth="104" SharedSizeGroup="TuningLabel" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="40" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="JoyCon2MouseSpeedLabel" Text="Mouse Speed" FontSize="12" Foreground="{StaticResource InkPrimary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Slider x:Name="JoyCon2MouseSpeedSlider" Grid.Column="1" Style="{StaticResource IosSliderStyle}" Minimum="30" Maximum="300" TickFrequency="10" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="4,0,8,0" ValueChanged="OnTuningSliderChanged" />
+                            <TextBlock x:Name="JoyCon2MouseSpeedValueText" Grid.Column="2" Text="100%" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                         </Grid>
 
                         <UniformGrid Columns="2" Margin="0,11,0,0">

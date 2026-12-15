@@ -8,7 +8,9 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Windows.Driver;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
@@ -26,10 +28,13 @@ public partial class MainWindow : Window
         string Label,
         string? Pro1HidPath = null,
         Pro1ConnectionBus? Pro1Bus = null,
-        ClassicBluetoothPro1Candidate? UnpairedPro1 = null)
+        ClassicBluetoothPro1Candidate? UnpairedPro1 = null,
+        JoyCon2ConnectTarget? JoyCon2Target = null,
+        string? JoyCon2Key = null)
     {
         public bool IsPro1 => !string.IsNullOrWhiteSpace(Pro1HidPath) || UnpairedPro1 is not null;
         public bool IsUnpairedPro1 => UnpairedPro1 is not null;
+        public bool IsJoyCon2 => JoyCon2Target is not null;
         public override string ToString() => Label;
     }
 
@@ -64,6 +69,8 @@ public partial class MainWindow : Window
     private bool _installingDriver;
     private bool _checkingOrUpdating;
     private bool _scanningBle;
+    private long _lastBleScanCompletedTicks;
+    private string? _liveScanSubtitle;
     private bool _switchingOutputProfile;
     private bool _guardBusy;
     private bool _settingsDirty;
@@ -112,6 +119,7 @@ public partial class MainWindow : Window
 
         _service.StateChanged += () => Dispatcher.BeginInvoke(RefreshFromService);
         _service.BleDeviceConnected += OnBleDeviceConnected;
+        _service.JoyCon2Connected += OnJoyCon2Connected;
 
         _telemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _telemetryTimer.Tick += (_, _) =>
@@ -342,6 +350,10 @@ public partial class MainWindow : Window
         SectionTuningLabel.Text = UiText.SectionTuning;
         DeadzoneLabel.Text = UiText.StickDeadzoneLabel;
         RumbleLabel.Text = UiText.RumbleGainLabel;
+        JoyCon2OpticalMouseLabel.Text = UiText.JoyCon2OpticalMouseLabel;
+        JoyCon2MouseActiveBadgeText.Text = UiText.JoyCon2MouseActiveTag;
+        JoyCon2SidewaysModeLabel.Text = UiText.JoyCon2SidewaysModeLabel;
+        JoyCon2MouseSpeedLabel.Text = UiText.JoyCon2MouseSpeedLabel;
         ResetCenterButton.Content = UiText.BtnResetCenter;
         ResetCenterButton.ToolTip = UiText.ResetCenterTooltip;
         ResetGyroButton.Content = UiText.BtnResetGyro;
@@ -390,6 +402,13 @@ public partial class MainWindow : Window
         double rumblePct = Math.Clamp(Math.Round(_settings.RumbleGain * 100.0), 0, 150);
         RumbleSlider.Value = rumblePct;
         RumbleValueText.Text = $"{rumblePct:F0}%";
+
+        double mousePct = Math.Clamp(Math.Round(_settings.JoyCon2MouseSensitivity * 100.0), 30, 300);
+        JoyCon2MouseSpeedSlider.Value = mousePct;
+        JoyCon2MouseSpeedValueText.Text = $"{mousePct:F0}%";
+        JoyCon2OpticalMouseCheck.IsChecked = _settings.JoyCon2OpticalMouseEnabled;
+        JoyCon2SidewaysCheck.IsChecked = _settings.JoyCon2SingleSideHorizontal;
+
         UpdateBackButtonsSummary();
         UpdateTuningSummary();
 
@@ -398,6 +417,7 @@ public partial class MainWindow : Window
         AutoCheckUpdatesCheck.IsChecked = _settings.CheckUpdatesOnLaunch;
 
         _service.ApplyTuning(_settings.StickDeadzonePercent, _settings.RumbleGain);
+        _service.ApplyJoyCon2Options(_settings.JoyCon2OpticalMouseEnabled, _settings.JoyCon2MouseSensitivity, _settings.JoyCon2SingleSideHorizontal);
         _service.ApplyBackButtonMapping(_settings.GetBackButtonMapping());
         _service.ApplyFaceButtonLayout(_settings.FaceButtonLayout);
     }
@@ -500,7 +520,8 @@ public partial class MainWindow : Window
         IReadOnlyList<BleScanCandidate>? candidates = null,
         string? selectedBleAddress = null,
         string? selectedPro1HidPath = null,
-        string? selectedUnpairedPro1DeviceId = null)
+        string? selectedUnpairedPro1DeviceId = null,
+        string? selectedJoyCon2Key = null)
     {
         var items = new List<DeviceComboItem> { new(null, null, UiText.NoDeviceRemembered) };
         var seenBle = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -549,18 +570,61 @@ public partial class MainWindow : Window
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(_settings.LastBleAddress))
+        // Joy-Con 2 entries (combined L + R pair + individual sides, from fresh scan or remembered MACs)
+        BleScanCandidate? scannedJc2L = candidates?.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Left);
+        BleScanCandidate? scannedJc2R = candidates?.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Right);
+        string? jc2LeftAddr = scannedJc2L?.FormattedAddress ?? _settings.LastJoyCon2LeftAddress;
+        string? jc2RightAddr = scannedJc2R?.FormattedAddress ?? _settings.LastJoyCon2RightAddress;
+
+        if (!string.IsNullOrWhiteSpace(jc2LeftAddr) && !string.IsNullOrWhiteSpace(jc2RightAddr))
+        {
+            items.Add(new DeviceComboItem(
+                BleAddress: null,
+                DeviceName: "Joy-Con 2 (L + R)",
+                Label: "Joy-Con 2 (L + R)",
+                JoyCon2Target: new JoyCon2ConnectTarget(jc2LeftAddr, jc2RightAddr, AllowCompanionHotJoin: true),
+                JoyCon2Key: "jc2:pair"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(jc2LeftAddr))
+        {
+            string rssiTag = scannedJc2L is not null ? $" · {scannedJc2L.Rssi} dBm" : string.Empty;
+            items.Add(new DeviceComboItem(
+                BleAddress: null,
+                DeviceName: "Joy-Con 2 (L)",
+                Label: $"Joy-Con 2 (L) ({jc2LeftAddr}){rssiTag}",
+                JoyCon2Target: new JoyCon2ConnectTarget(jc2LeftAddr, null, AllowCompanionHotJoin: true),
+                JoyCon2Key: "jc2:left"));
+            seenBle.Add(jc2LeftAddr);
+        }
+
+        if (!string.IsNullOrWhiteSpace(jc2RightAddr))
+        {
+            string rssiTag = scannedJc2R is not null ? $" · {scannedJc2R.Rssi} dBm" : string.Empty;
+            items.Add(new DeviceComboItem(
+                BleAddress: null,
+                DeviceName: "Joy-Con 2 (R)",
+                Label: $"Joy-Con 2 (R) ({jc2RightAddr}){rssiTag}",
+                JoyCon2Target: new JoyCon2ConnectTarget(null, jc2RightAddr, AllowCompanionHotJoin: true),
+                JoyCon2Key: "jc2:right"));
+            seenBle.Add(jc2RightAddr);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_settings.LastBleAddress) && seenBle.Add(_settings.LastBleAddress))
         {
             string devName = string.IsNullOrWhiteSpace(_settings.LastBleName) ? "Switch 2 Pro" : _settings.LastBleName;
             string label = $"{devName} ({_settings.LastBleAddress})";
             items.Add(new DeviceComboItem(_settings.LastBleAddress, devName, label));
-            seenBle.Add(_settings.LastBleAddress);
         }
 
         if (candidates is not null)
         {
             foreach (BleScanCandidate c in candidates)
             {
+                if (Pro2ProtocolConstants.IsJoyCon2(c.DeviceKind))
+                {
+                    continue;
+                }
                 if (seenBle.Add(c.FormattedAddress))
                 {
                     items.Add(new DeviceComboItem(c.FormattedAddress, c.Name, $"{c.Name} ({c.FormattedAddress}) · {c.Rssi} dBm"));
@@ -574,7 +638,11 @@ public partial class MainWindow : Window
         {
             BleDeviceCombo.ItemsSource = items;
             int idx = -1;
-            if (!string.IsNullOrWhiteSpace(selectedUnpairedPro1DeviceId))
+            if (!string.IsNullOrWhiteSpace(selectedJoyCon2Key))
+            {
+                idx = items.FindIndex(i => string.Equals(i.JoyCon2Key, selectedJoyCon2Key, StringComparison.OrdinalIgnoreCase));
+            }
+            if (idx < 0 && !string.IsNullOrWhiteSpace(selectedUnpairedPro1DeviceId))
             {
                 idx = items.FindIndex(i => string.Equals(i.UnpairedPro1?.DeviceId, selectedUnpairedPro1DeviceId, StringComparison.OrdinalIgnoreCase));
             }
@@ -658,7 +726,8 @@ public partial class MainWindow : Window
                     _lastBleCandidates,
                     selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
                     selectedPro1HidPath: currentSel?.Pro1HidPath,
-                    selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId);
+                    selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
+                    selectedJoyCon2Key: currentSel?.JoyCon2Key);
             }
             if (snap.Lifecycle == BridgeLifecycleState.Connected)
             {
@@ -712,43 +781,98 @@ public partial class MainWindow : Window
                 break;
 
             case BridgeLifecycleState.Error:
-                SetStatusDotBrush((WpfBrush)FindResource("DangerInk"));
-                StatusTitleText.Text = UiText.ErrorTitle;
-                StatusSubtitleText.Text = UiText.ReadyHint;
-                PrimaryActionButton.Content = UiText.BtnConnect;
-                PrimaryActionButton.Style = (Style)FindResource("PrimaryButtonStyle");
-                PrimaryActionButton.IsEnabled = true;
+                if (_scanningBle)
+                {
+                    SetStatusDotBrush((WpfBrush)FindResource("WarnDot"));
+                    StatusTitleText.Text = UiText.BtnScanning;
+                    StatusSubtitleText.Text = _liveScanSubtitle ?? UiText.ScanningHint;
+                    PrimaryActionButton.Content = UiText.BtnConnect;
+                    PrimaryActionButton.Style = (Style)FindResource("PrimaryButtonStyle");
+                    PrimaryActionButton.IsEnabled = true;
+                }
+                else
+                {
+                    SetStatusDotBrush((WpfBrush)FindResource("DangerInk"));
+                    StatusTitleText.Text = UiText.ErrorTitle;
+                    StatusSubtitleText.Text = UiText.ReadyHint;
+                    PrimaryActionButton.Content = UiText.BtnConnect;
+                    PrimaryActionButton.Style = (Style)FindResource("PrimaryButtonStyle");
+                    PrimaryActionButton.IsEnabled = true;
+                }
                 break;
 
             default:
-                SetStatusDotBrush((WpfBrush)FindResource("InkMuted"));
-                StatusTitleText.Text = UiText.Disconnected;
-                StatusSubtitleText.Text = UiText.ReadyHint;
-                PrimaryActionButton.Content = UiText.BtnConnect;
-                PrimaryActionButton.Style = (Style)FindResource("PrimaryButtonStyle");
-                PrimaryActionButton.IsEnabled = true;
+                if (_scanningBle)
+                {
+                    SetStatusDotBrush((WpfBrush)FindResource("WarnDot"));
+                    StatusTitleText.Text = UiText.BtnScanning;
+                    StatusSubtitleText.Text = _liveScanSubtitle ?? UiText.ScanningHint;
+                    PrimaryActionButton.Content = UiText.BtnConnect;
+                    PrimaryActionButton.Style = (Style)FindResource("PrimaryButtonStyle");
+                    PrimaryActionButton.IsEnabled = true;
+                }
+                else
+                {
+                    SetStatusDotBrush((WpfBrush)FindResource("InkMuted"));
+                    StatusTitleText.Text = UiText.Disconnected;
+                    StatusSubtitleText.Text = UiText.ReadyHint;
+                    PrimaryActionButton.Content = UiText.BtnConnect;
+                    PrimaryActionButton.Style = (Style)FindResource("PrimaryButtonStyle");
+                    PrimaryActionButton.IsEnabled = true;
+                }
                 break;
         }
 
         // Telemetry metrics
         if (snap.Lifecycle == BridgeLifecycleState.Connected)
         {
-            HeaderSubtitleText.Text = snap.ActiveControllerKind == ControllerKind.Switch1Pro
-                ? "Switch Pro"
-                : "Switch 2 Pro";
+            HeaderSubtitleText.Text = snap.ActiveControllerKind switch
+            {
+                ControllerKind.Switch1Pro => "Switch Pro",
+                ControllerKind.JoyCon2Pair => snap.JoyCon2LeftConnected && snap.JoyCon2RightConnected
+                    ? "Joy-Con 2 (L + R)"
+                    : snap.JoyCon2LeftConnected
+                        ? "Joy-Con 2 (L)"
+                        : snap.JoyCon2RightConnected
+                            ? "Joy-Con 2 (R)"
+                            : "Joy-Con 2",
+                _ => "Switch 2 Pro"
+            };
 
-            BatteryInfo bat = snap.LatestState.Battery;
-            if (bat.HasLevel)
+            if (snap.ActiveControllerKind == ControllerKind.JoyCon2Pair &&
+                snap.JoyCon2LeftConnected && snap.JoyCon2RightConnected)
             {
-                MetricBatteryValue.Text = $"{bat.ApproximatePercent}%{(bat.Charging ? UiText.ChargingSuffix : "")}";
-            }
-            else if (bat.VoltageMillivolts > 0)
-            {
-                MetricBatteryValue.Text = $"{bat.VoltageMillivolts / 1000.0:F2}V";
+                BatteryInfo lBat = snap.JoyCon2LeftBattery ?? BatteryInfo.Empty;
+                BatteryInfo rBat = snap.JoyCon2RightBattery ?? BatteryInfo.Empty;
+                string lShort = lBat.HasLevel ? $"L{lBat.ApproximatePercent}" : "L—";
+                string rShort = rBat.HasLevel ? $"R{rBat.ApproximatePercent}" : "R—";
+                MetricBatteryValue.FontSize = 11.5;
+                MetricBatteryValue.Text = $"{lShort} {rShort}";
+                string lDetail = lBat.HasLevel
+                    ? $"L {lBat.ApproximatePercent}%{(lBat.Charging ? UiText.ChargingSuffix : "")} ({lBat.VoltageMillivolts / 1000.0:F2}V)"
+                    : "L —";
+                string rDetail = rBat.HasLevel
+                    ? $"R {rBat.ApproximatePercent}%{(rBat.Charging ? UiText.ChargingSuffix : "")} ({rBat.VoltageMillivolts / 1000.0:F2}V)"
+                    : "R —";
+                MetricBatteryValue.ToolTip = $"{lDetail} · {rDetail}";
             }
             else
             {
-                MetricBatteryValue.Text = "—";
+                MetricBatteryValue.FontSize = 12.5;
+                MetricBatteryValue.ToolTip = null;
+                BatteryInfo bat = snap.LatestState.Battery;
+                if (bat.HasLevel)
+                {
+                    MetricBatteryValue.Text = $"{bat.ApproximatePercent}%{(bat.Charging ? UiText.ChargingSuffix : "")}";
+                }
+                else if (bat.VoltageMillivolts > 0)
+                {
+                    MetricBatteryValue.Text = $"{bat.VoltageMillivolts / 1000.0:F2}V";
+                }
+                else
+                {
+                    MetricBatteryValue.Text = "—";
+                }
             }
 
             MetricRateValue.Text = snap.InputRateHz >= 1 ? $"{snap.InputRateHz:F0} Hz" : "—";
@@ -770,7 +894,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            HeaderSubtitleText.Text = "Switch 1 & 2 Pro";
+            HeaderSubtitleText.Text = "Switch Pro & Joy-Con 2";
+            MetricBatteryValue.FontSize = 12.5;
+            MetricBatteryValue.ToolTip = null;
             MetricBatteryValue.Text = "—";
             MetricRateValue.Text = "—";
             MetricVirtualValue.Text = "—";
@@ -893,11 +1019,22 @@ public partial class MainWindow : Window
             BackButtonsDisclosureToggle.IsChecked = false;
         }
 
+        bool showJoyCon2 = isConnected && snap.ActiveControllerKind == ControllerKind.JoyCon2Pair;
+        JoyCon2Section.Visibility = showJoyCon2 ? Visibility.Visible : Visibility.Collapsed;
+        JoyCon2MouseActiveBadge.Visibility = showJoyCon2 && snap.JoyCon2MouseActive
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        JoyCon2SidewaysRow.Visibility = showJoyCon2 && (snap.JoyCon2LeftConnected ^ snap.JoyCon2RightConnected)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        JoyCon2MouseSpeedRow.Visibility = showJoyCon2 ? Visibility.Visible : Visibility.Collapsed;
+
         ResetCenterButton.IsEnabled = isConnected;
         ResetGyroButton.IsEnabled = isConnected && displayedOutput != VirtualOutputProfile.Xbox360;
         ResetTuningDefaultsButton.IsEnabled = isConnected ||
                                               Math.Abs(_settings.StickDeadzonePercent - 4.0) > 0.01 ||
-                                              Math.Abs(_settings.RumbleGain - 1.0) > 0.005;
+                                              Math.Abs(_settings.RumbleGain - 1.0) > 0.005 ||
+                                              Math.Abs(_settings.JoyCon2MouseSensitivity - 1.0) > 0.005;
 
         if (showWiredRow)
         {
@@ -968,20 +1105,59 @@ public partial class MainWindow : Window
         string? selectedAddr = null;
         string? selectedPro1Path = null;
         ClassicBluetoothPro1Candidate? selectedUnpairedPro1 = null;
+        JoyCon2ConnectTarget? selectedJoyCon2 = null;
         if (_settings.ConnectionMode != ConnectionModePreference.Usb)
         {
             DeviceComboItem? selected = BleDeviceCombo.SelectedItem as DeviceComboItem;
             selectedAddr = selected?.BleAddress;
             selectedPro1Path = selected?.Pro1HidPath;
             selectedUnpairedPro1 = selected?.UnpairedPro1;
+            selectedJoyCon2 = selected?.JoyCon2Target;
         }
+        bool fromFreshScan = IsSelectionFromFreshScan(selectedAddr, selectedJoyCon2);
         await _service.ConnectAsync(
             _settings,
             explicitBleAddress: selectedAddr,
             ct: _connectCts.Token,
             explicitPro1HidPath: selectedPro1Path,
             allowPro1ToPro1: _userOverrodePro1Output && _settings.OutputProfile == VirtualOutputProfile.SwitchPro1,
-            explicitUnpairedPro1: selectedUnpairedPro1);
+            explicitUnpairedPro1: selectedUnpairedPro1,
+            explicitJoyCon2: selectedJoyCon2,
+            addressesFromFreshScan: fromFreshScan);
+    }
+
+    private bool IsSelectionFromFreshScan(string? selectedBleAddress, JoyCon2ConnectTarget? selectedJoyCon2)
+    {
+        if (_lastBleScanCompletedTicks <= 0 ||
+            _lastBleCandidates is null ||
+            _lastBleCandidates.Count == 0 ||
+            Stopwatch.GetElapsedTime(_lastBleScanCompletedTicks).TotalSeconds > 20.0)
+        {
+            return false;
+        }
+
+        if (selectedJoyCon2 is not null)
+        {
+            bool leftMatch = !string.IsNullOrWhiteSpace(selectedJoyCon2.LeftAddress) &&
+                             _lastBleCandidates.Any(c => string.Equals(c.FormattedAddress, selectedJoyCon2.LeftAddress, StringComparison.OrdinalIgnoreCase));
+            bool rightMatch = !string.IsNullOrWhiteSpace(selectedJoyCon2.RightAddress) &&
+                              _lastBleCandidates.Any(c => string.Equals(c.FormattedAddress, selectedJoyCon2.RightAddress, StringComparison.OrdinalIgnoreCase));
+            return leftMatch || rightMatch;
+        }
+
+        if (!string.IsNullOrWhiteSpace(selectedBleAddress))
+        {
+            return _lastBleCandidates.Any(c => string.Equals(c.FormattedAddress, selectedBleAddress, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return false;
+    }
+
+    public void CancelInFlightOperations()
+    {
+        try { _scanCts?.Cancel(); } catch { /* ignored */ }
+        try { _outputSwitchCts?.Cancel(); } catch { /* ignored */ }
+        try { _connectCts?.Cancel(); } catch { /* ignored */ }
     }
 
     private async Task RunConnectedGuardTickAsync()
@@ -1334,6 +1510,7 @@ public partial class MainWindow : Window
         }
 
         _scanningBle = true;
+        _liveScanSubtitle = UiText.ScanningHint;
         _scanCts?.Cancel();
         _scanCts?.Dispose();
         var scanCts = new CancellationTokenSource();
@@ -1344,18 +1521,35 @@ public partial class MainWindow : Window
 
         try
         {
-            TimeSpan scanDuration = TimeSpan.FromSeconds(10);
+            TimeSpan scanDuration = TimeSpan.FromSeconds(12);
             using var bleScanCts = CancellationTokenSource.CreateLinkedTokenSource(scanCts.Token);
             using var btScanCts = CancellationTokenSource.CreateLinkedTokenSource(scanCts.Token);
+
+            void OnLiveBleCandidate(BleScanCandidate cand)
+            {
+                if (!Pro2ProtocolConstants.IsJoyCon2(cand.DeviceKind)) return;
+                string label = Pro2ProtocolConstants.GetDefaultDisplayName(cand.DeviceKind);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_scanningBle && ReferenceEquals(_scanCts, scanCts))
+                    {
+                        _liveScanSubtitle = UiText.FormatScanningFoundCompanion(label);
+                        StatusSubtitleText.Text = _liveScanSubtitle;
+                    }
+                });
+            }
 
             Task<IReadOnlyList<BleScanCandidate>> bleTask = _service.ScanBleAsync(
                 scanDuration,
                 ct: bleScanCts.Token,
-                stopEarlyOnExactMatch: true);
+                stopEarlyOnExactMatch: true,
+                onCandidateFound: OnLiveBleCandidate);
             Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> btTask = ScanUnpairedPro1SafeAsync(
                 scanDuration,
                 btScanCts.Token);
 
+            // Never let Classic Bluetooth prematurely abort BLE scanning: Switch 2 Pro / Joy-Con 2 BLE discovery
+            // must always get its full window unless BLE itself already matched or failed.
             Task firstDone = await Task.WhenAny(bleTask, btTask);
             if (firstDone == bleTask)
             {
@@ -1374,10 +1568,6 @@ public partial class MainWindow : Window
                     btScanCts.Cancel();
                 }
             }
-            else if (btTask.IsCompletedSuccessfully && btTask.Result.Count > 0)
-            {
-                bleScanCts.CancelAfter(TimeSpan.FromMilliseconds(800));
-            }
 
             IReadOnlyList<BleScanCandidate> bleFound = [];
             Exception? bleError = null;
@@ -1387,7 +1577,7 @@ public partial class MainWindow : Window
             }
             catch (OperationCanceledException) when (!scanCts.IsCancellationRequested)
             {
-                // Stopped early because Classic Bluetooth found an unpaired Switch 1 Pro.
+                // Non-user cancellation.
             }
             catch (OperationCanceledException)
             {
@@ -1409,16 +1599,47 @@ public partial class MainWindow : Window
             if (bleFound.Count > 0)
             {
                 _lastBleCandidates = bleFound;
-                RebuildDeviceList(bleFound, selectedBleAddress: bleFound[0].FormattedAddress);
-                _settings = _settings with
+                _lastBleScanCompletedTicks = Stopwatch.GetTimestamp();
+                BleScanCandidate? foundJc2L = bleFound.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Left);
+                BleScanCandidate? foundJc2R = bleFound.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Right);
+                BleScanCandidate? foundPro2 = bleFound.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.Switch2Pro);
+
+                BridgeSettings updated = _settings;
+                if (foundJc2L is not null)
                 {
-                    LastBleAddress = bleFound[0].FormattedAddress,
-                    LastBleName = bleFound[0].Name
-                };
+                    updated = updated with { LastJoyCon2LeftAddress = foundJc2L.FormattedAddress };
+                }
+                if (foundJc2R is not null)
+                {
+                    updated = updated with { LastJoyCon2RightAddress = foundJc2R.FormattedAddress };
+                }
+                if (foundPro2 is not null && !Pro2ProtocolConstants.IsJoyCon2(bleFound[0].DeviceKind))
+                {
+                    updated = updated with
+                    {
+                        LastBleAddress = foundPro2.FormattedAddress,
+                        LastBleName = foundPro2.Name
+                    };
+                }
+                _settings = updated;
                 SaveSettingsSafe();
+
+                if (Pro2ProtocolConstants.IsJoyCon2(bleFound[0].DeviceKind))
+                {
+                    string jc2Key = foundJc2L is not null && foundJc2R is not null
+                        ? "jc2:pair"
+                        : foundJc2L is not null ? "jc2:left" : "jc2:right";
+                    RebuildDeviceList(bleFound, selectedJoyCon2Key: jc2Key);
+                }
+                else
+                {
+                    RebuildDeviceList(bleFound, selectedBleAddress: bleFound[0].FormattedAddress);
+                }
             }
             else if (unpairedPro1Found.Count > 0)
             {
+                _lastBleCandidates = null;
+                _lastBleScanCompletedTicks = 0;
                 RebuildDeviceList(
                     _lastBleCandidates,
                     selectedUnpairedPro1DeviceId: unpairedPro1Found[0].DeviceId);
@@ -1429,7 +1650,9 @@ public partial class MainWindow : Window
                 RebuildDeviceList(
                     _lastBleCandidates,
                     selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
-                    selectedPro1HidPath: currentSel?.Pro1HidPath);
+                    selectedPro1HidPath: currentSel?.Pro1HidPath,
+                    selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
+                    selectedJoyCon2Key: currentSel?.JoyCon2Key);
                 if (bleError is BleScanException bleEx)
                 {
                     _localErrorReason = bleEx.Reason;
@@ -1442,11 +1665,15 @@ public partial class MainWindow : Window
             }
             else
             {
+                _lastBleCandidates = null;
+                _lastBleScanCompletedTicks = 0;
                 DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
                 RebuildDeviceList(
                     _lastBleCandidates,
                     selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
-                    selectedPro1HidPath: currentSel?.Pro1HidPath);
+                    selectedPro1HidPath: currentSel?.Pro1HidPath,
+                    selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
+                    selectedJoyCon2Key: currentSel?.JoyCon2Key);
                 bool hasVisiblePro1 = _settings.ConnectionMode == ConnectionModePreference.Ble
                     ? _detectedPro1Devices.Any(d => d.Bus == Pro1ConnectionBus.Bluetooth)
                     : _detectedPro1Devices.Count > 0;
@@ -1477,6 +1704,7 @@ public partial class MainWindow : Window
             }
             scanCts.Dispose();
             _scanningBle = false;
+            _liveScanSubtitle = null;
             if (!_allowClose)
             {
                 ScanButton.Content = UiText.BtnScan;
@@ -1519,7 +1747,8 @@ public partial class MainWindow : Window
             _lastBleCandidates,
             selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
             selectedPro1HidPath: currentSel?.Pro1HidPath,
-            selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId);
+            selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
+            selectedJoyCon2Key: currentSel?.JoyCon2Key);
         SaveSettingsSafe();
         RefreshFromService();
     }
@@ -1639,7 +1868,8 @@ public partial class MainWindow : Window
             _lastBleCandidates,
             selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
             selectedPro1HidPath: currentSel?.Pro1HidPath,
-            selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId);
+            selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
+            selectedJoyCon2Key: currentSel?.JoyCon2Key);
         RefreshFromService();
         LanguageChanged?.Invoke();
     }
@@ -1649,7 +1879,7 @@ public partial class MainWindow : Window
         if (_initializing) return;
         if (BleDeviceCombo.SelectedItem is DeviceComboItem item)
         {
-            if (item.IsPro1)
+            if (item.IsPro1 || item.IsJoyCon2)
             {
                 // Visually default Switch 1 Pro selections to Xbox 360 via RefreshFromService()
                 // without overwriting the user's saved Switch 2 Pro preference on disk.
@@ -1745,18 +1975,48 @@ public partial class MainWindow : Window
 
         double deadzone = Math.Round(DeadzoneSlider.Value);
         double rumblePct = Math.Round(RumbleSlider.Value);
+        double mousePct = Math.Round(JoyCon2MouseSpeedSlider.Value);
         DeadzoneValueText.Text = $"{deadzone:F0}%";
         RumbleValueText.Text = $"{rumblePct:F0}%";
+        JoyCon2MouseSpeedValueText.Text = $"{mousePct:F0}%";
 
         _settings = _settings with
         {
             StickDeadzonePercent = deadzone,
-            RumbleGain = rumblePct / 100.0
+            RumbleGain = rumblePct / 100.0,
+            JoyCon2MouseSensitivity = mousePct / 100.0
         };
         UpdateTuningSummary();
         _service.ApplyTuning(_settings.StickDeadzonePercent, _settings.RumbleGain);
+        _service.ApplyJoyCon2Options(_settings.JoyCon2OpticalMouseEnabled, _settings.JoyCon2MouseSensitivity, _settings.JoyCon2SingleSideHorizontal);
         ScheduleSettingsSave();
         RefreshFromService();
+    }
+
+    private void OnJoyCon2OptionsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool opticalMouse = JoyCon2OpticalMouseCheck.IsChecked == true;
+        bool sideways = JoyCon2SidewaysCheck.IsChecked == true;
+        _settings = _settings with
+        {
+            JoyCon2OpticalMouseEnabled = opticalMouse,
+            JoyCon2SingleSideHorizontal = sideways
+        };
+        _service.ApplyJoyCon2Options(opticalMouse, _settings.JoyCon2MouseSensitivity, sideways);
+        SaveSettingsSafe();
+        RefreshFromService();
+    }
+
+    private void OnJoyCon2OpticalMouseLabelClick(object sender, MouseButtonEventArgs e)
+    {
+        JoyCon2OpticalMouseCheck.IsChecked = JoyCon2OpticalMouseCheck.IsChecked != true;
+    }
+
+    private void OnJoyCon2SidewaysLabelClick(object sender, MouseButtonEventArgs e)
+    {
+        JoyCon2SidewaysCheck.IsChecked = JoyCon2SidewaysCheck.IsChecked != true;
     }
 
     private void OnResetCenterClick(object sender, RoutedEventArgs e) => _service.RecalibrateStickCenter();
@@ -1767,6 +2027,7 @@ public partial class MainWindow : Window
     {
         const double defaultDeadzone = 4.0;
         const double defaultRumbleGain = 1.0;
+        const double defaultMouseSensitivity = JoyCon2OpticalMouseEngine.DefaultSensitivity;
 
         bool prevInit = _initializing;
         _initializing = true;
@@ -1774,8 +2035,10 @@ public partial class MainWindow : Window
         {
             DeadzoneSlider.Value = defaultDeadzone;
             RumbleSlider.Value = defaultRumbleGain * 100.0;
+            JoyCon2MouseSpeedSlider.Value = defaultMouseSensitivity * 100.0;
             DeadzoneValueText.Text = $"{defaultDeadzone:F0}%";
             RumbleValueText.Text = $"{defaultRumbleGain * 100.0:F0}%";
+            JoyCon2MouseSpeedValueText.Text = $"{defaultMouseSensitivity * 100.0:F0}%";
         }
         finally
         {
@@ -1785,10 +2048,12 @@ public partial class MainWindow : Window
         _settings = _settings with
         {
             StickDeadzonePercent = defaultDeadzone,
-            RumbleGain = defaultRumbleGain
+            RumbleGain = defaultRumbleGain,
+            JoyCon2MouseSensitivity = defaultMouseSensitivity
         };
         UpdateTuningSummary();
         _service.ApplyTuning(defaultDeadzone, defaultRumbleGain);
+        _service.ApplyJoyCon2Options(_settings.JoyCon2OpticalMouseEnabled, defaultMouseSensitivity, _settings.JoyCon2SingleSideHorizontal);
         _service.RecalibrateStickCenter();
         _service.RecalibrateGyro();
         SaveSettingsSafe();
@@ -1932,6 +2197,37 @@ public partial class MainWindow : Window
             _settings = _settings with { LastBleAddress = address, LastBleName = name };
             SaveSettingsSafe();
             RebuildDeviceList(_lastBleCandidates, selectedBleAddress: address);
+        });
+    }
+
+    private void OnJoyCon2Connected(string? leftAddress, string? rightAddress)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_allowClose) return;
+            BridgeSettings updated = _settings;
+            if (!string.IsNullOrWhiteSpace(leftAddress))
+            {
+                updated = updated with { LastJoyCon2LeftAddress = leftAddress };
+            }
+            if (!string.IsNullOrWhiteSpace(rightAddress))
+            {
+                updated = updated with { LastJoyCon2RightAddress = rightAddress };
+            }
+            if (!Equals(updated, _settings))
+            {
+                _settings = updated;
+                SaveSettingsSafe();
+            }
+
+            string? jc2Key = !string.IsNullOrWhiteSpace(leftAddress) && !string.IsNullOrWhiteSpace(rightAddress)
+                ? "jc2:pair"
+                : !string.IsNullOrWhiteSpace(leftAddress)
+                    ? "jc2:left"
+                    : !string.IsNullOrWhiteSpace(rightAddress)
+                        ? "jc2:right"
+                        : null;
+            RebuildDeviceList(_lastBleCandidates, selectedJoyCon2Key: jc2Key);
         });
     }
 

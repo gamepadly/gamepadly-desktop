@@ -29,7 +29,24 @@ public enum ControllerButtons : uint
     Capture = 1u << 17,
     GripRight = 1u << 18, // Switch 2 Pro GR
     GripLeft = 1u << 19,  // Switch 2 Pro GL
-    C = 1u << 20          // Switch 2 Pro C button
+    C = 1u << 20,         // Switch 2 Pro / Joy-Con 2 (R) C button
+    LeftSL = 1u << 21,    // Joy-Con 2 (L) SL rail button
+    LeftSR = 1u << 22,    // Joy-Con 2 (L) SR rail button
+    RightSL = 1u << 23,   // Joy-Con 2 (R) SL rail button
+    RightSR = 1u << 24    // Joy-Con 2 (R) SR rail button
+}
+
+/// <summary>
+/// Raw optical mouse sensor telemetry reported in Joy-Con 2 BLE FD2 frames (bytes 16..23).
+/// </summary>
+public readonly record struct OpticalMouseSample(
+    short RawX,
+    short RawY,
+    ushort Quality,
+    ushort Distance,
+    bool Valid)
+{
+    public static OpticalMouseSample Empty => new(0, 0, 0, ushort.MaxValue, false);
 }
 
 /// <summary>

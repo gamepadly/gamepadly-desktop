@@ -45,8 +45,8 @@ internal static class Program
     {
         Console.WriteLine("""
             Gamepadly Desktop (Clean-Room MIT CLI)
-            Bridges Nintendo Switch 2 Pro (BLE / USB-C) or Switch Pro 1 (USB-C / Bluetooth HID)
-            to a virtual Xbox 360 (045E:028E) or Switch Pro 1 (057E:2009) via usbip-win2.
+            Bridges Nintendo Switch 2 Pro (BLE / USB-C), Switch 2 Joy-Con 2 (Dual BLE + Optical Mouse),
+            or Switch Pro 1 (USB-C / Bluetooth HID) to a virtual Xbox 360 (045E:028E) or Switch Pro 1 (057E:2009) via usbip-win2.
 
             Usage:
               gamepadly-desktop-cli doctor
@@ -55,13 +55,15 @@ internal static class Program
 
             Run options:
               --auto                   Prefer wired USB-C if plugged in, otherwise wireless (default)
-              --ble                    Connect wirelessly only (Switch 2 Pro BLE or paired Switch Pro BT)
+              --ble                    Connect wirelessly only (Switch 2 Pro / Joy-Con 2 BLE or paired Switch Pro BT)
               --usb                    Connect via wired USB-C only
-              --controller <type>      Physical controller: auto | pro2 | pro1 (default: auto)
-              --output <profile>       Virtual output: xbox360 | pro1 (default: pro1 for Pro 2, xbox360 for Pro 1)
+              --controller <type>      Physical controller: auto | pro2 | pro1 | joycon2 (default: auto)
+              --output <profile>       Virtual output: xbox360 | pro1 (default: pro1 for Pro 2/Joy-Con 2, xbox360 for Pro 1)
               --abxy <layout>          Xbox 360 face buttons: xbox (positional B->A, default) | nintendo (literal)
               --virtual-only           Attach virtual controller without a physical controller (driver test)
               --address <MAC>          Connect directly to a known Switch 2 Pro BLE MAC (e.g. AA:BB:CC:DD:EE:FF)
+              --no-mouse               Disable Joy-Con 2 optical mouse cursor mode
+              --mouse-speed <0.3..3>   Joy-Con 2 optical mouse speed multiplier (default: 1.0)
               --deadzone <0..20>       Stick inner deadzone percentage (default: 4)
               --rumble-gain <0..2>     Rumble output gain multiplier (default: 1.0)
               --gl <button>            Map Switch 2 Pro GL back button (e.g. a, b, x, y, l3, r3, zl, zr, none)
@@ -148,7 +150,7 @@ internal static class Program
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
-        Console.WriteLine($"Scanning BLE advertisements for {seconds}s... Put Switch 2 Pro in sync/wake mode.");
+        Console.WriteLine($"Scanning BLE advertisements for {seconds}s... Put Switch 2 Pro or Joy-Con 2 in sync/wake mode.");
         try
         {
             IReadOnlyList<BleScanCandidate> list = await Pro2BleTransport.ScanAsync(
@@ -159,7 +161,7 @@ internal static class Program
             Console.WriteLine($"\nFound {list.Count} candidate(s):");
             foreach (BleScanCandidate c in list)
             {
-                Console.WriteLine($"  {c.FormattedAddress}  RSSI={c.Rssi,4} dBm  Score={c.Score,3}  NintendoMfg={c.HasNintendoCompanyId}  Name=\"{c.Name}\"");
+                Console.WriteLine($"  {c.FormattedAddress}  Kind={c.DeviceKind,-12}  Adv={c.AdvertisementKind,-9}  RSSI={c.Rssi,4} dBm  Score={c.Score,3}  Name=\"{c.Name}\"");
             }
             return 0;
         }
@@ -184,6 +186,8 @@ internal static class Program
         ulong? bleAddress = null;
         double deadzone = 4.0;
         double rumbleGain = 1.0;
+        bool joyCon2Mouse = true;
+        double joyCon2MouseSpeed = 1.0;
         BackButtonTarget gripLeftTarget = BackButtonTarget.None;
         BackButtonTarget gripRightTarget = BackButtonTarget.None;
         int tcpPort = UsbipLocalServer.DefaultPort;
@@ -204,20 +208,36 @@ internal static class Program
                 case "--usb": mode = "usb"; break;
                 case "--virtual-only": mode = "virtual"; break;
                 case "--no-attach": autoAttach = false; break;
+                case "--no-mouse": joyCon2Mouse = false; break;
                 case "--trace": trace = true; break;
+                case "--mouse-speed":
+                    if (i + 1 >= args.Length)
+                    {
+                        Console.Error.WriteLine("Missing value for --mouse-speed. Expected number 0.3..3.0");
+                        return 1;
+                    }
+                    string msArg = args[++i];
+                    if (!double.TryParse(msArg, CultureInfo.InvariantCulture, out double ms) ||
+                        !double.IsFinite(ms) || ms is < 0.3 or > 3.0)
+                    {
+                        Console.Error.WriteLine($"Invalid --mouse-speed value: {msArg}. Expected number 0.3..3.0");
+                        return 1;
+                    }
+                    joyCon2MouseSpeed = ms;
+                    break;
                 case "--controller":
                     if (i + 1 >= args.Length)
                     {
-                        Console.Error.WriteLine("Missing value for --controller. Expected auto | pro2 | pro1");
+                        Console.Error.WriteLine("Missing value for --controller. Expected auto | pro2 | pro1 | joycon2");
                         return 1;
                     }
                     string ctrlArg = args[++i].Trim().ToLowerInvariant();
-                    if (ctrlArg is not ("auto" or "pro2" or "pro1"))
+                    if (ctrlArg is not ("auto" or "pro2" or "pro1" or "joycon2" or "jc2"))
                     {
-                        Console.Error.WriteLine($"Invalid --controller value: {ctrlArg}. Expected auto | pro2 | pro1");
+                        Console.Error.WriteLine($"Invalid --controller value: {ctrlArg}. Expected auto | pro2 | pro1 | joycon2");
                         return 1;
                     }
-                    controllerPref = ctrlArg;
+                    controllerPref = ctrlArg == "jc2" ? "joycon2" : ctrlArg;
                     break;
                 case "--output":
                     if (i + 1 >= args.Length)
@@ -384,7 +404,10 @@ internal static class Program
                     scanSeconds,
                     pro2Parser,
                     pro1Parser,
+                    deadzone,
                     rumbleGain,
+                    joyCon2Mouse,
+                    joyCon2MouseSpeed,
                     cts.Token).ConfigureAwait(false);
             }
             else
@@ -507,9 +530,36 @@ internal static class Program
         int scanSeconds,
         Pro2ReportParser pro2Parser,
         Pro1ReportParser pro1Parser,
+        double deadzone,
         double rumbleGain,
+        bool joyCon2Mouse,
+        double joyCon2MouseSpeed,
         CancellationToken ct)
     {
+        if (controllerPref == "joycon2")
+        {
+            if (mode == "usb")
+            {
+                throw new IOException("Joy-Con 2 connects wirelessly over Bluetooth LE, not Wired USB.");
+            }
+            var jc2 = new JoyCon2PairBleTransport(
+                deadzonePercent: deadzone,
+                rumbleGain: rumbleGain,
+                opticalMouseEnabled: joyCon2Mouse,
+                opticalMouseSensitivity: joyCon2MouseSpeed,
+                singleSideHorizontalMode: true,
+                log: Console.WriteLine);
+            try
+            {
+                await jc2.ConnectAsync(null, null, TimeSpan.FromSeconds(scanSeconds), ct).ConfigureAwait(false);
+                return jc2;
+            }
+            catch
+            {
+                await jc2.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
         if (controllerPref == "pro1")
         {
             IReadOnlyList<PhysicalPro1Device> allPro1 = Pro1HidTransport.EnumerateDevices();
@@ -608,10 +658,48 @@ internal static class Program
             }
         }
 
+        bool scannedPro2Fresh = false;
+        if (controllerPref == "auto" && bleAddress is null)
+        {
+            IReadOnlyList<BleScanCandidate> found = await Pro2BleTransport.ScanAsync(
+                TimeSpan.FromSeconds(scanSeconds),
+                Console.WriteLine,
+                ct,
+                stopEarlyOnExactMatch: true).ConfigureAwait(false);
+            if (found.Count == 0)
+            {
+                throw new TimeoutException("No Switch 2 Pro or Joy-Con 2 BLE advertisement detected.");
+            }
+            if (Pro2ProtocolConstants.IsJoyCon2(found[0].DeviceKind))
+            {
+                BleScanCandidate? left = found.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Left);
+                BleScanCandidate? right = found.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Right);
+                var jc2 = new JoyCon2PairBleTransport(
+                    deadzonePercent: deadzone,
+                    rumbleGain: rumbleGain,
+                    opticalMouseEnabled: joyCon2Mouse,
+                    opticalMouseSensitivity: joyCon2MouseSpeed,
+                    singleSideHorizontalMode: true,
+                    log: Console.WriteLine);
+                try
+                {
+                    await jc2.ConnectAsync(left?.Address, right?.Address, TimeSpan.FromSeconds(scanSeconds), ct, addressesFromFreshScan: true).ConfigureAwait(false);
+                    return jc2;
+                }
+                catch
+                {
+                    await jc2.DisposeAsync().ConfigureAwait(false);
+                    throw;
+                }
+            }
+            bleAddress = found[0].Address;
+            scannedPro2Fresh = true;
+        }
+
         var ble = new Pro2BleTransport(pro2Parser, rumbleGain, Console.WriteLine);
         try
         {
-            await ble.ConnectAsync(bleAddress, TimeSpan.FromSeconds(scanSeconds), ct).ConfigureAwait(false);
+            await ble.ConnectAsync(bleAddress, TimeSpan.FromSeconds(scanSeconds), ct, skipAdvertisementWait: scannedPro2Fresh).ConfigureAwait(false);
             return ble;
         }
         catch

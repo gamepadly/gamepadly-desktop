@@ -107,6 +107,10 @@ internal static class UiText
         public required string TuningSummaryFmt { get; init; }
         public required string StickDeadzoneLabel { get; init; }
         public required string RumbleGainLabel { get; init; }
+        public required string JoyCon2OpticalMouseLabel { get; init; }
+        public required string JoyCon2MouseActiveTag { get; init; }
+        public required string JoyCon2SidewaysModeLabel { get; init; }
+        public required string JoyCon2MouseSpeedLabel { get; init; }
         public required string BtnResetCenter { get; init; }
         public required string BtnResetGyro { get; init; }
         public required string BtnResetTuningDefaults { get; init; }
@@ -140,6 +144,8 @@ internal static class UiText
         public required string TrayQuit { get; init; }
         public required string QuitAppLabel { get; init; }
         public required string ReadyHint { get; init; }
+        public required string ScanningHint { get; init; }
+        public required string ScanningFoundCompanionFmt { get; init; }
         public required string ScanNotFound { get; init; }
         public required string BleNoAdapter { get; init; }
         public required string BleUnsupported { get; init; }
@@ -373,6 +379,10 @@ internal static class UiText
         string.Format(CultureInfo.InvariantCulture, S.TuningSummaryFmt, deadzonePct, rumblePct);
     public static string StickDeadzoneLabel => S.StickDeadzoneLabel;
     public static string RumbleGainLabel => S.RumbleGainLabel;
+    public static string JoyCon2OpticalMouseLabel => S.JoyCon2OpticalMouseLabel;
+    public static string JoyCon2MouseActiveTag => S.JoyCon2MouseActiveTag;
+    public static string JoyCon2SidewaysModeLabel => S.JoyCon2SidewaysModeLabel;
+    public static string JoyCon2MouseSpeedLabel => S.JoyCon2MouseSpeedLabel;
     public static string BtnResetCenter => S.BtnResetCenter;
     public static string BtnResetGyro => S.BtnResetGyro;
     public static string BtnResetTuningDefaults => S.BtnResetTuningDefaults;
@@ -414,6 +424,9 @@ internal static class UiText
     public static string TrayQuit => S.TrayQuit;
     public static string QuitAppLabel => S.QuitAppLabel;
     public static string ReadyHint => S.ReadyHint;
+    public static string ScanningHint => S.ScanningHint;
+    public static string FormatScanningFoundCompanion(string foundName) =>
+        string.Format(CultureInfo.InvariantCulture, S.ScanningFoundCompanionFmt, foundName);
     public static string ScanNotFound => S.ScanNotFound;
 
     public static string FormatBleScanError(BleScanFailureReason reason, string? fallback) => reason switch
@@ -508,6 +521,10 @@ internal static class UiText
             TuningSummaryFmt = "Deadzone {0:F0}% · Rumble {1:F0}%",
             StickDeadzoneLabel = "Stick Deadzone",
             RumbleGainLabel = "Rumble Strength",
+            JoyCon2OpticalMouseLabel = "Optical Mouse",
+            JoyCon2MouseActiveTag = "Active",
+            JoyCon2SidewaysModeLabel = "Horizontal Grip",
+            JoyCon2MouseSpeedLabel = "Mouse Speed",
             BtnResetCenter = "Reset Stick Center",
             BtnResetGyro = "Zero Gyro Bias",
             BtnResetTuningDefaults = "Reset Defaults",
@@ -538,8 +555,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Update to v{0}...",
             TrayQuit = "Quit",
             QuitAppLabel = "Quit Gamepadly Desktop",
-            ReadyHint = "Ready for Switch 1 / 2 Pro Controller",
-            ScanNotFound = "No Switch 1 or 2 Pro found. Hold the top sync button until the LEDs flash and retry (for Switch 2 Pro, remove it from Windows Bluetooth if previously paired).",
+            ReadyHint = "Ready for Switch Pro / Joy-Con 2",
+            ScanningHint = "Scanning Bluetooth... Hold the sync button until LEDs flash",
+            ScanningFoundCompanionFmt = "Found {0}, waiting for the other side...",
+            ScanNotFound = "No Switch Pro or Joy-Con 2 found. Hold the sync button until the LEDs flash and retry (remove Switch 2 controllers from Windows Bluetooth if previously paired).",
             BleNoAdapter = "No Bluetooth adapter detected. Turn on Bluetooth, connect a BLE adapter, or use USB-C.",
             BleUnsupported = "This Bluetooth adapter does not support Bluetooth LE (BLE). Use a BLE adapter or connect via USB-C.",
             BleRadioOff = "Windows Bluetooth is turned off. Enable Bluetooth in Windows Settings and retry.",
@@ -622,6 +641,10 @@ internal static class UiText
             TuningSummaryFmt = "死区 {0:F0}% · 震动 {1:F0}%",
             StickDeadzoneLabel = "摇杆死区",
             RumbleGainLabel = "震动强度",
+            JoyCon2OpticalMouseLabel = "光学鼠标",
+            JoyCon2MouseActiveTag = "已激活",
+            JoyCon2SidewaysModeLabel = "单边横握",
+            JoyCon2MouseSpeedLabel = "鼠标速度",
             BtnResetCenter = "重置摇杆居中",
             BtnResetGyro = "重置陀螺仪零偏",
             BtnResetTuningDefaults = "恢复默认",
@@ -652,8 +675,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "更新至 v{0}…",
             TrayQuit = "退出",
             QuitAppLabel = "退出 Gamepadly Desktop",
-            ReadyHint = "等待连接 Switch 1 / 2 Pro 手柄",
-            ScanNotFound = "未发现 Switch 1 / 2 Pro 手柄。请长按顶部配对键至指示灯闪烁后重试（Switch 2 Pro 若已在系统蓝牙配对请先删除）。",
+            ReadyHint = "等待连接 Switch Pro / Joy-Con 2",
+            ScanningHint = "正在扫描蓝牙，请长按配对键直到指示灯闪烁",
+            ScanningFoundCompanionFmt = "已发现 {0}，继续等待另一只…",
+            ScanNotFound = "未发现 Switch Pro 或 Joy-Con 2。请长按配对键至指示灯闪烁后重试（Switch 2 手柄若已在系统蓝牙配对请先删除）。",
             BleNoAdapter = "未检测到蓝牙适配器，请开启蓝牙、插入支持 BLE 的蓝牙接收器，或改用 USB-C 有线连接。",
             BleUnsupported = "当前蓝牙适配器不支持低功耗蓝牙（BLE）扫描，请更换蓝牙适配器或改用 USB-C 有线连接。",
             BleRadioOff = "Windows 蓝牙已关闭，请在系统设置中开启蓝牙后重试。",
@@ -736,6 +761,10 @@ internal static class UiText
             TuningSummaryFmt = "死區 {0:F0}% · 震動 {1:F0}%",
             StickDeadzoneLabel = "搖桿死區",
             RumbleGainLabel = "震動強度",
+            JoyCon2OpticalMouseLabel = "光學滑鼠",
+            JoyCon2MouseActiveTag = "使用中",
+            JoyCon2SidewaysModeLabel = "單邊橫握",
+            JoyCon2MouseSpeedLabel = "滑鼠速度",
             BtnResetCenter = "重設搖桿中心",
             BtnResetGyro = "重設陀螺儀零偏",
             BtnResetTuningDefaults = "恢復預設",
@@ -766,8 +795,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "更新至 v{0}…",
             TrayQuit = "結束",
             QuitAppLabel = "結束 Gamepadly Desktop",
-            ReadyHint = "等待連線 Switch 1 / 2 Pro 控制器",
-            ScanNotFound = "未偵測到 Switch 1 / 2 Pro 控制器。請長按頂部配對鍵至指示燈閃爍後重試（Switch 2 Pro 若已在系統藍牙配對請先移除）。",
+            ReadyHint = "等待連線 Switch Pro / Joy-Con 2",
+            ScanningHint = "正在掃描藍牙，請長按配對鍵直到指示燈閃爍",
+            ScanningFoundCompanionFmt = "已發現 {0}，繼續等待另一隻…",
+            ScanNotFound = "未偵測到 Switch Pro 或 Joy-Con 2。請長按配對鍵至指示燈閃爍後重試（Switch 2 控制器若已在系統藍牙配對請先移除）。",
             BleNoAdapter = "未偵測到藍牙介面卡，請開啟藍牙、插入支援 BLE 的藍牙接收器，或改用 USB-C 有線連線。",
             BleUnsupported = "此藍牙介面卡不支援低功耗藍牙（BLE）掃描，請更換介面卡或改用 USB-C 有線連線。",
             BleRadioOff = "Windows 藍牙已關閉，請在系統設定中開啟藍牙後重試。",
@@ -850,6 +881,10 @@ internal static class UiText
             TuningSummaryFmt = "デッドゾーン {0:F0}% · 振動 {1:F0}%",
             StickDeadzoneLabel = "スティックデッドゾーン",
             RumbleGainLabel = "振動の強さ",
+            JoyCon2OpticalMouseLabel = "光学マウス",
+            JoyCon2MouseActiveTag = "動作中",
+            JoyCon2SidewaysModeLabel = "横持ちモード",
+            JoyCon2MouseSpeedLabel = "マウス速度",
             BtnResetCenter = "スティック中心をリセット",
             BtnResetGyro = "ジャイロ補正をリセット",
             BtnResetTuningDefaults = "初期値に戻す",
@@ -880,8 +915,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "v{0} に更新…",
             TrayQuit = "終了",
             QuitAppLabel = "Gamepadly Desktop を終了",
-            ReadyHint = "Switch 1 / 2 Pro コントローラーの接続待機中",
-            ScanNotFound = "Switch 1 / 2 Pro が見つかりませんでした。上部のシンクロボタンをランプが点滅するまで長押しして再試行してください（Switch 2 Pro が Windows の Bluetooth に登録済みの場合は削除してください）。",
+            ReadyHint = "Switch Pro / Joy-Con 2 の接続待機中",
+            ScanningHint = "Bluetooth をスキャン中…ランプが点滅するまでシンクロボタンを長押し",
+            ScanningFoundCompanionFmt = "{0} を検出しました。もう一方を待機中…",
+            ScanNotFound = "Switch Pro または Joy-Con 2 が見つかりませんでした。シンクロボタンをランプが点滅するまで長押しして再試行してください（Switch 2 コントローラーが Windows の Bluetooth に登録済みの場合は削除してください）。",
             BleNoAdapter = "Bluetooth アダプターが見つかりません。Bluetooth を有効にするか、BLE 対応アダプターまたは USB-C で接続してください。",
             BleUnsupported = "この Bluetooth アダプターは Bluetooth LE (BLE) スキャンに非対応です。対応アダプターまたは USB-C をご利用ください。",
             BleRadioOff = "Windows の Bluetooth がオフです。設定で Bluetooth をオンにしてから再試行してください。",
@@ -964,6 +1001,10 @@ internal static class UiText
             TuningSummaryFmt = "데드존 {0:F0}% · 진동 {1:F0}%",
             StickDeadzoneLabel = "스틱 데드존",
             RumbleGainLabel = "진동 세기",
+            JoyCon2OpticalMouseLabel = "광학 마우스",
+            JoyCon2MouseActiveTag = "활성",
+            JoyCon2SidewaysModeLabel = "가로 잡기 모드",
+            JoyCon2MouseSpeedLabel = "마우스 속도",
             BtnResetCenter = "스틱 중심 재설정",
             BtnResetGyro = "자이로 영점 재설정",
             BtnResetTuningDefaults = "기본값 복원",
@@ -994,8 +1035,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "v{0}로 업데이트…",
             TrayQuit = "종료",
             QuitAppLabel = "Gamepadly Desktop 종료",
-            ReadyHint = "Switch 1 / 2 Pro 컨트롤러 연결 대기 중",
-            ScanNotFound = "Switch 1 / 2 Pro가 감지되지 않았습니다. 상단 싱크 버튼을 LED가 깜박일 때까지 길게 누른 뒤 다시 시도하세요 (Switch 2 Pro가 Windows 블루투스에 페어링되어 있다면 먼저 제거하세요).",
+            ReadyHint = "Switch Pro / Joy-Con 2 연결 대기 중",
+            ScanningHint = "Bluetooth 스캔 중... LED가 깜박일 때까지 싱크 버튼을 길게 누르세요",
+            ScanningFoundCompanionFmt = "{0} 발견, 다른 한쪽 대기 중...",
+            ScanNotFound = "Switch Pro 또는 Joy-Con 2가 감지되지 않았습니다. 싱크 버튼을 LED가 깜박일 때까지 길게 누른 뒤 다시 시도하세요 (Switch 2 컨트롤러가 Windows 블루투스에 페어링되어 있다면 먼저 제거하세요).",
             BleNoAdapter = "블루투스 어댑터가 감지되지 않았습니다. 블루투스를 켜거나 BLE 어댑터 또는 USB-C를 사용하세요.",
             BleUnsupported = "현재 블루투스 어댑터는 Bluetooth LE(BLE) 스캔을 지원하지 않습니다. BLE 어댑터나 USB-C를 사용하세요.",
             BleRadioOff = "Windows 블루투스가 꺼져 있습니다. 설정에서 블루투스를 켠 뒤 다시 시도하세요.",
@@ -1078,6 +1121,10 @@ internal static class UiText
             TuningSummaryFmt = "Zona muerta {0:F0}% · Vibración {1:F0}%",
             StickDeadzoneLabel = "Zona muerta",
             RumbleGainLabel = "Vibración",
+            JoyCon2OpticalMouseLabel = "Ratón óptico",
+            JoyCon2MouseActiveTag = "Activo",
+            JoyCon2SidewaysModeLabel = "Modo horizontal",
+            JoyCon2MouseSpeedLabel = "Velocidad ratón",
             BtnResetCenter = "Centrar sticks",
             BtnResetGyro = "Calibrar giroscopio",
             BtnResetTuningDefaults = "Restablecer valores",
@@ -1108,8 +1155,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Actualizar a v{0}...",
             TrayQuit = "Salir",
             QuitAppLabel = "Salir de Gamepadly Desktop",
-            ReadyHint = "Listo para Switch 1 / 2 Pro Controller",
-            ScanNotFound = "No se encontró ningún Switch 1 o 2 Pro. Mantén pulsado el botón Sync superior hasta que parpadeen los LED e inténtalo de nuevo (en Switch 2 Pro, elimínalo del Bluetooth de Windows si ya estaba emparejado).",
+            ReadyHint = "Listo para Switch Pro / Joy-Con 2",
+            ScanningHint = "Buscando Bluetooth... Mantén pulsado Sync hasta que parpadeen los LED",
+            ScanningFoundCompanionFmt = "{0} detectado, esperando el otro lado...",
+            ScanNotFound = "No se encontró Switch Pro ni Joy-Con 2. Mantén pulsado el botón Sync hasta que parpadeen los LED e inténtalo de nuevo (elimina los mandos Switch 2 del Bluetooth de Windows si ya estaban emparejados).",
             BleNoAdapter = "No se detectó ningún adaptador Bluetooth. Activa el Bluetooth, conecta un adaptador BLE o usa USB-C.",
             BleUnsupported = "Este adaptador Bluetooth no admite escaneo Bluetooth LE (BLE). Usa un adaptador BLE o conéctalo por USB-C.",
             BleRadioOff = "El Bluetooth de Windows está desactivado. Actívalo en Configuración de Windows e inténtalo de nuevo.",
@@ -1192,6 +1241,10 @@ internal static class UiText
             TuningSummaryFmt = "Zona morta {0:F0}% · Vibração {1:F0}%",
             StickDeadzoneLabel = "Zona morta",
             RumbleGainLabel = "Vibração",
+            JoyCon2OpticalMouseLabel = "Mouse óptico",
+            JoyCon2MouseActiveTag = "Ativo",
+            JoyCon2SidewaysModeLabel = "Modo horizontal",
+            JoyCon2MouseSpeedLabel = "Velocidade mouse",
             BtnResetCenter = "Centralizar sticks",
             BtnResetGyro = "Zerar giroscópio",
             BtnResetTuningDefaults = "Restaurar padrões",
@@ -1222,8 +1275,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Atualizar para v{0}...",
             TrayQuit = "Sair",
             QuitAppLabel = "Sair do Gamepadly Desktop",
-            ReadyHint = "Pronto para Switch 1 / 2 Pro Controller",
-            ScanNotFound = "Nenhum Switch 1 ou 2 Pro encontrado. Segure o botão Sync superior até os LEDs piscarem e tente novamente (no Switch 2 Pro, remova-o do Bluetooth do Windows se já estiver pareado).",
+            ReadyHint = "Pronto para Switch Pro / Joy-Con 2",
+            ScanningHint = "Buscando Bluetooth... Segure Sync até os LEDs piscarem",
+            ScanningFoundCompanionFmt = "{0} encontrado, aguardando o outro lado...",
+            ScanNotFound = "Nenhum Switch Pro ou Joy-Con 2 encontrado. Segure o botão Sync até os LEDs piscarem e tente novamente (remova controles Switch 2 do Bluetooth do Windows se já estiverem pareados).",
             BleNoAdapter = "Nenhum adaptador Bluetooth detectado. Ative o Bluetooth, conecte um adaptador BLE ou use USB-C.",
             BleUnsupported = "Este adaptador Bluetooth não oferece suporte a Bluetooth LE (BLE). Use um adaptador BLE ou conecte via USB-C.",
             BleRadioOff = "O Bluetooth do Windows está desativado. Ative o Bluetooth nas Configurações do Windows e tente novamente.",
@@ -1306,6 +1361,10 @@ internal static class UiText
             TuningSummaryFmt = "Totzone {0:F0}% · Vibration {1:F0}%",
             StickDeadzoneLabel = "Totzone",
             RumbleGainLabel = "Vibration",
+            JoyCon2OpticalMouseLabel = "Optische Maus",
+            JoyCon2MouseActiveTag = "Aktiv",
+            JoyCon2SidewaysModeLabel = "Querformat-Modus",
+            JoyCon2MouseSpeedLabel = "Maustempo",
             BtnResetCenter = "Sticks zentrieren",
             BtnResetGyro = "Gyro kalibrieren",
             BtnResetTuningDefaults = "Standardwerte",
@@ -1336,8 +1395,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Auf v{0} aktualisieren...",
             TrayQuit = "Beenden",
             QuitAppLabel = "Gamepadly Desktop beenden",
-            ReadyHint = "Bereit für Switch 1 / 2 Pro Controller",
-            ScanNotFound = "Kein Switch 1 oder 2 Pro gefunden. Obere Sync-Taste gedrückt halten, bis die LEDs blinken, und erneut versuchen (Switch 2 Pro bei bestehender Kopplung zuerst aus Windows-Bluetooth entfernen).",
+            ReadyHint = "Bereit für Switch Pro / Joy-Con 2",
+            ScanningHint = "Suche Bluetooth... Sync-Taste gedrückt halten, bis die LEDs blinken",
+            ScanningFoundCompanionFmt = "{0} gefunden, warte auf die andere Seite...",
+            ScanNotFound = "Kein Switch Pro oder Joy-Con 2 gefunden. Sync-Taste gedrückt halten, bis die LEDs blinken, und erneut versuchen (Switch-2-Controller bei bestehender Kopplung zuerst aus Windows-Bluetooth entfernen).",
             BleNoAdapter = "Kein Bluetooth-Adapter erkannt. Bluetooth aktivieren, einen BLE-Adapter anschließen oder USB-C verwenden.",
             BleUnsupported = "Dieser Bluetooth-Adapter unterstützt kein Bluetooth LE (BLE). Bitte einen BLE-Adapter oder USB-C verwenden.",
             BleRadioOff = "Windows-Bluetooth ist deaktiviert. Bluetooth in den Windows-Einstellungen einschalten und erneut versuchen.",
@@ -1420,6 +1481,10 @@ internal static class UiText
             TuningSummaryFmt = "Zone morte {0:F0}% · Vibration {1:F0}%",
             StickDeadzoneLabel = "Zone morte",
             RumbleGainLabel = "Vibration",
+            JoyCon2OpticalMouseLabel = "Souris optique",
+            JoyCon2MouseActiveTag = "Actif",
+            JoyCon2SidewaysModeLabel = "Mode horizontal",
+            JoyCon2MouseSpeedLabel = "Vitesse souris",
             BtnResetCenter = "Centrer les sticks",
             BtnResetGyro = "Calibrer le gyro",
             BtnResetTuningDefaults = "Réinitialiser",
@@ -1450,8 +1515,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Mettre à jour vers v{0}...",
             TrayQuit = "Quitter",
             QuitAppLabel = "Quitter Gamepadly Desktop",
-            ReadyHint = "Prêt pour manette Switch 1 / 2 Pro",
-            ScanNotFound = "Aucune Switch 1 ou 2 Pro détectée. Maintenez le bouton Sync en haut jusqu'au clignotement des voyants puis réessayez (pour Switch 2 Pro, supprimez-la du Bluetooth Windows si déjà appairée).",
+            ReadyHint = "Prêt pour Switch Pro / Joy-Con 2",
+            ScanningHint = "Recherche Bluetooth... Maintenez Sync jusqu'au clignotement des voyants",
+            ScanningFoundCompanionFmt = "{0} détecté, attente de l'autre côté...",
+            ScanNotFound = "Aucun Switch Pro ou Joy-Con 2 détecté. Maintenez le bouton Sync jusqu'au clignotement des voyants puis réessayez (supprimez les manettes Switch 2 du Bluetooth Windows si déjà appairées).",
             BleNoAdapter = "Aucun adaptateur Bluetooth détecté. Activez le Bluetooth, branchez un adaptateur BLE ou utilisez USB-C.",
             BleUnsupported = "Cet adaptateur Bluetooth ne prend pas en charge le Bluetooth LE (BLE). Utilisez un adaptateur BLE ou USB-C.",
             BleRadioOff = "Le Bluetooth Windows est désactivé. Activez-le dans les paramètres Windows puis réessayez.",
@@ -1534,6 +1601,10 @@ internal static class UiText
             TuningSummaryFmt = "Мёртвая зона {0:F0}% · Вибрация {1:F0}%",
             StickDeadzoneLabel = "Мёртвая зона",
             RumbleGainLabel = "Вибрация",
+            JoyCon2OpticalMouseLabel = "Оптическая мышь",
+            JoyCon2MouseActiveTag = "Активна",
+            JoyCon2SidewaysModeLabel = "Горизонтальный режим",
+            JoyCon2MouseSpeedLabel = "Скорость мыши",
             BtnResetCenter = "Центр стиков",
             BtnResetGyro = "Калибровка гиро",
             BtnResetTuningDefaults = "Сбросить по умолчанию",
@@ -1564,8 +1635,10 @@ internal static class UiText
             TrayUpdateAvailableFmt = "Обновить до v{0}…",
             TrayQuit = "Выход",
             QuitAppLabel = "Выйти из Gamepadly Desktop",
-            ReadyHint = "Ожидание Switch 1 / 2 Pro Controller",
-            ScanNotFound = "Switch 1 или 2 Pro не найден. Удерживайте верхнюю кнопку Sync до мигания индикаторов и повторите попытку (для Switch 2 Pro удалите его из Bluetooth Windows, если он уже был сопряжён).",
+            ReadyHint = "Ожидание Switch Pro / Joy-Con 2",
+            ScanningHint = "Поиск Bluetooth… удерживайте кнопку Sync до мигания индикаторов",
+            ScanningFoundCompanionFmt = "Найден {0}, ожидание второго контроллера…",
+            ScanNotFound = "Switch Pro или Joy-Con 2 не найдены. Удерживайте кнопку Sync до мигания индикаторов и повторите попытку (удалите контроллеры Switch 2 из Bluetooth Windows, если они уже были сопряжены).",
             BleNoAdapter = "Адаптер Bluetooth не найден. Включите Bluetooth, подключите адаптер BLE или используйте USB-C.",
             BleUnsupported = "Этот адаптер Bluetooth не поддерживает Bluetooth LE (BLE). Используйте адаптер BLE или подключение по USB-C.",
             BleRadioOff = "Bluetooth в Windows отключён. Включите Bluetooth в параметрах Windows и повторите попытку.",

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Windows.Runtime;
 
@@ -22,6 +23,11 @@ public sealed record BridgeSettings
     public string Language { get; init; } = "auto";
     public string? LastBleAddress { get; init; }
     public string? LastBleName { get; init; }
+    public string? LastJoyCon2LeftAddress { get; init; }
+    public string? LastJoyCon2RightAddress { get; init; }
+    public bool JoyCon2OpticalMouseEnabled { get; init; } = true;
+    public double JoyCon2MouseSensitivity { get; init; } = JoyCon2OpticalMouseEngine.DefaultSensitivity;
+    public bool JoyCon2SingleSideHorizontal { get; init; } = true;
     public double StickDeadzonePercent { get; init; } = 4.0;
     public double RumbleGain { get; init; } = 1.0;
     public BackButtonTarget GripLeftTarget { get; init; } = BackButtonTarget.None;
@@ -46,6 +52,9 @@ public sealed record BridgeSettings
         UsbipTcpPort = UsbipTcpPort is >= 1024 and <= 65535 ? UsbipTcpPort : 3240,
         LastBleAddress = string.IsNullOrWhiteSpace(LastBleAddress) ? null : LastBleAddress.Trim().ToUpperInvariant(),
         LastBleName = string.IsNullOrWhiteSpace(LastBleName) ? null : LastBleName.Trim(),
+        LastJoyCon2LeftAddress = string.IsNullOrWhiteSpace(LastJoyCon2LeftAddress) ? null : LastJoyCon2LeftAddress.Trim().ToUpperInvariant(),
+        LastJoyCon2RightAddress = string.IsNullOrWhiteSpace(LastJoyCon2RightAddress) ? null : LastJoyCon2RightAddress.Trim().ToUpperInvariant(),
+        JoyCon2MouseSensitivity = JoyCon2OpticalMouseEngine.SanitizeSensitivity(JoyCon2MouseSensitivity),
         LastNotifiedUpdateVersion = NormalizeNotifiedVersion(LastNotifiedUpdateVersion)
     };
 

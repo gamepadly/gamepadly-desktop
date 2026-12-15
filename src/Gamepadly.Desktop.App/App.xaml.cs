@@ -5,6 +5,7 @@ using System.Windows.Media.Imaging;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 using WpfApp = System.Windows.Application;
 
@@ -26,6 +27,8 @@ public partial class App : WpfApp
     private CancellationTokenSource? _ipcListenerCts;
 
     private BridgeControllerService? _service;
+    private RollingFileLogger? _fileLogger;
+    private bool _powerModeSubscribed;
     private MainWindow? _mainWindow;
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _trayOpenItem;
@@ -142,6 +145,13 @@ public partial class App : WpfApp
         BridgeSettings settings = isScreenshot ? new BridgeSettings() : BridgeSettingsStore.Load(settingsPath);
         UiText.SetLanguagePreference(settings.Language);
         _service = new BridgeControllerService();
+        if (!isScreenshot)
+        {
+            string logPath = RollingFileLogger.ResolveDefaultLogPath(settingsPath);
+            _fileLogger = new RollingFileLogger(logPath);
+            _service.LogEmitted += _fileLogger.WriteLine;
+            _fileLogger.WriteLine($"[APP] Starting Gamepadly Desktop v{currentVersion} (dev={IsDevBuild}, portable={isPortable})");
+        }
         _mainWindow = new MainWindow(
             _service,
             settings,
@@ -161,6 +171,11 @@ public partial class App : WpfApp
         }
 
         SessionEnding += (_, _) => HandleSessionEnding();
+        if (!isScreenshot)
+        {
+            SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            _powerModeSubscribed = true;
+        }
 
         await _service.RefreshDriverStatusAsync();
         _mainWindow.RefreshFromService();
@@ -484,13 +499,58 @@ public partial class App : WpfApp
         await Dispatcher.InvokeAsync(() => Shutdown(exitCode));
     }
 
+    protected override void OnExit(ExitEventArgs e)
+    {
+        DisposeNativeResources();
+        base.OnExit(e);
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Suspend || Volatile.Read(ref _exiting) != 0) return;
+
+        BridgeControllerService? service = _service;
+        if (service is null || service.Lifecycle is BridgeLifecycleState.Disconnected or BridgeLifecycleState.Error)
+        {
+            return;
+        }
+
+        _fileLogger?.WriteLine("[APP] System suspending; cancelling in-flight ops and disconnecting active controller...");
+        try
+        {
+            _mainWindow?.CancelInFlightOperations();
+            // Bounded wait off the UI thread so Windows sleep cleanly detaches USB/IP and releases OS mouse buttons.
+            Task.Run(() => service.DisconnectAsync()).Wait(TimeSpan.FromMilliseconds(1500));
+        }
+        catch { /* best effort before OS suspend */ }
+    }
+
     private void DisposeNativeResources()
     {
+        if (_powerModeSubscribed)
+        {
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            _powerModeSubscribed = false;
+        }
+        if (_fileLogger is not null)
+        {
+            if (_service is not null)
+            {
+                _service.LogEmitted -= _fileLogger.WriteLine;
+            }
+            _fileLogger.Dispose();
+            _fileLogger = null;
+        }
         _idleIcon?.Dispose();
+        _idleIcon = null;
         _connectedIcon?.Dispose();
+        _connectedIcon = null;
         _activateEvent?.Dispose();
+        _activateEvent = null;
         _shutdownEvent?.Dispose();
+        _shutdownEvent = null;
         _ipcListenerCts?.Dispose();
+        _ipcListenerCts = null;
         if (_singleInstanceMutex is not null)
         {
             try { _singleInstanceMutex.ReleaseMutex(); } catch { /* ignored */ }

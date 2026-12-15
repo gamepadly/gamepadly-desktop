@@ -64,6 +64,12 @@ public readonly record struct ControllerCapabilities(
         HasImu: true,
         HasBattery: true);
 
+    public static ControllerCapabilities JoyCon2Pair => new(
+        HasBackButtons: false,
+        HasHdRumble: true,
+        HasImu: true,
+        HasBattery: true);
+
     public static ControllerCapabilities None => new(false, false, false, false);
 }
 

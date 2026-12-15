@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro1;
 using Gamepadly.Desktop.Core.Pro2;
@@ -22,6 +23,11 @@ public enum BridgeLifecycleState
     Error
 }
 
+public sealed record JoyCon2ConnectTarget(
+    string? LeftAddress,
+    string? RightAddress,
+    bool AllowCompanionHotJoin = true);
+
 public sealed record BridgeStatusSnapshot(
     BridgeLifecycleState Lifecycle,
     string StatusDetail,
@@ -43,7 +49,13 @@ public sealed record BridgeStatusSnapshot(
     VirtualOutputProfile? ActiveOutputProfile = null,
     Pro1ConnectionBus? ActivePro1Bus = null,
     string? PausedForProcess = null,
-    bool IsDevVirtualUsbip = false);
+    bool IsDevVirtualUsbip = false,
+    bool JoyCon2LeftConnected = false,
+    bool JoyCon2RightConnected = false,
+    BatteryInfo? JoyCon2LeftBattery = null,
+    BatteryInfo? JoyCon2RightBattery = null,
+    bool JoyCon2MouseActive = false,
+    bool JoyCon2SingleSideHorizontalActive = false);
 
 /// <summary>
 /// Thread-safe session controller shared by desktop UI hosts to connect, monitor, tune, and cleanly disconnect
@@ -72,19 +84,25 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
     private IControllerTransport? _transport;
     private Action<string>? _transportDisconnectHandler;
+    private Action<string?, string?>? _joyCon2MembershipHandler;
     private IVirtualControllerDevice? _virtualDevice;
     private ControllerBridgePipeline? _pipeline;
     private UsbipLocalServer? _server;
     private UsbipWin2Client? _usbip;
     private int? _attachedVhciPort;
     private int _activeTcpPort = UsbipLocalServer.DefaultPort;
+    private double _deadzonePercent = 4.0;
     private double _rumbleGain = 1.0;
+    private bool _joyCon2OpticalMouseEnabled = true;
+    private double _joyCon2MouseSensitivity = JoyCon2OpticalMouseEngine.DefaultSensitivity;
+    private bool _joyCon2SingleSideHorizontal = true;
     private BackButtonMapping _backButtonMapping = BackButtonMapping.None;
     private FaceButtonLayout _faceButtonLayout = FaceButtonLayout.PositionalXbox;
 
     public event Action? StateChanged;
     public event Action<string>? LogEmitted;
     public event Action<string, string>? BleDeviceConnected;
+    public event Action<string?, string?>? JoyCon2Connected;
 
     public BridgeLifecycleState Lifecycle
     {
@@ -148,6 +166,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
     public void ApplyTuning(double deadzonePercent, double rumbleGain)
     {
         var dz = new StickDeadzoneConfig(deadzonePercent, deadzonePercent).Normalize();
+        _deadzonePercent = dz.LeftPercent;
         _stickNormalizer.Deadzones = dz;
         _rumbleGain = double.IsFinite(rumbleGain) ? Math.Clamp(rumbleGain, 0.0, 2.0) : 1.0;
 
@@ -155,6 +174,29 @@ public sealed class BridgeControllerService : IAsyncDisposable
         if (active is not null)
         {
             active.RumbleGain = _rumbleGain;
+            if (active is JoyCon2PairBleTransport jc2)
+            {
+                jc2.ApplyDeadzone(_deadzonePercent);
+            }
+        }
+    }
+
+    public void ApplyJoyCon2Options(bool opticalMouseEnabled, double mouseSensitivity, bool singleSideHorizontal)
+    {
+        double cleanSens = JoyCon2OpticalMouseEngine.SanitizeSensitivity(mouseSensitivity);
+        lock (_snapshotGate)
+        {
+            _joyCon2OpticalMouseEnabled = opticalMouseEnabled;
+            _joyCon2MouseSensitivity = cleanSens;
+            _joyCon2SingleSideHorizontal = singleSideHorizontal;
+        }
+
+        if (_transport is JoyCon2PairBleTransport jc2)
+        {
+            jc2.OpticalMouseEnabled = opticalMouseEnabled;
+            jc2.OpticalMouseSensitivity = cleanSens;
+            jc2.SingleSideHorizontalMode = singleSideHorizontal;
+            StateChanged?.Invoke();
         }
     }
 
@@ -185,20 +227,23 @@ public sealed class BridgeControllerService : IAsyncDisposable
     public void RecalibrateStickCenter()
     {
         _stickNormalizer.ResetAutoCenter();
+        (_transport as JoyCon2PairBleTransport)?.ResetStickCalibration();
         Log("[CAL] Stick center auto-calibration reset.");
     }
 
     public void RecalibrateGyro()
     {
         _gyroCalibration.Reset();
+        (_transport as JoyCon2PairBleTransport)?.ResetGyroCalibration();
         Log("[CAL] Gyroscope zero-bias calibration reset; keep controller still for 2s.");
     }
 
     public Task<IReadOnlyList<BleScanCandidate>> ScanBleAsync(
         TimeSpan duration,
         CancellationToken ct = default,
-        bool stopEarlyOnExactMatch = false) =>
-        Pro2BleTransport.ScanAsync(duration, Log, ct, stopEarlyOnExactMatch);
+        bool stopEarlyOnExactMatch = false,
+        Action<BleScanCandidate>? onCandidateFound = null) =>
+        Pro2BleTransport.ScanAsync(duration, Log, ct, stopEarlyOnExactMatch, onCandidateFound: onCandidateFound);
 
     public Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> ScanUnpairedPro1BluetoothAsync(
         TimeSpan duration,
@@ -218,7 +263,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
         CancellationToken ct = default,
         string? explicitPro1HidPath = null,
         bool allowPro1ToPro1 = false,
-        ClassicBluetoothPro1Candidate? explicitUnpairedPro1 = null)
+        ClassicBluetoothPro1Candidate? explicitUnpairedPro1 = null,
+        JoyCon2ConnectTarget? explicitJoyCon2 = null,
+        bool addressesFromFreshScan = false)
     {
         BridgeSettings clean = settings.Sanitize();
         await _opGate.WaitAsync(ct).ConfigureAwait(false);
@@ -260,6 +307,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             lock (_snapshotGate) _driverInstalled = true;
             ResetSessionCalibration();
             ApplyTuning(clean.StickDeadzonePercent, clean.RumbleGain);
+            ApplyJoyCon2Options(clean.JoyCon2OpticalMouseEnabled, clean.JoyCon2MouseSensitivity, clean.JoyCon2SingleSideHorizontal);
             ApplyBackButtonMapping(clean.GetBackButtonMapping());
             ApplyFaceButtonLayout(clean.FaceButtonLayout);
             _activeTcpPort = clean.UsbipTcpPort;
@@ -271,11 +319,23 @@ public sealed class BridgeControllerService : IAsyncDisposable
                     explicitBleAddress,
                     explicitPro1HidPath,
                     explicitUnpairedPro1,
+                    explicitJoyCon2,
+                    addressesFromFreshScan,
                     ct).ConfigureAwait(false);
                 _transport = transport;
                 Action<string> disconnectHandler = reason => OnPhysicalDisconnected(transport, reason);
                 _transportDisconnectHandler = disconnectHandler;
                 transport.Disconnected += disconnectHandler;
+                if (transport is JoyCon2PairBleTransport jc2Transport)
+                {
+                    Action<string?, string?> membershipHandler = (lAddr, rAddr) =>
+                    {
+                        JoyCon2Connected?.Invoke(lAddr, rAddr);
+                        StateChanged?.Invoke();
+                    };
+                    _joyCon2MembershipHandler = membershipHandler;
+                    jc2Transport.PairMembershipChanged += membershipHandler;
+                }
 
                 bool allowLoopOutput = allowPro1ToPro1 &&
                                        !(transport is Pro1HidTransport pro1 && pro1.IsDevVirtualUsbip);
@@ -293,6 +353,10 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 if (transport is Pro2BleTransport ble && !string.IsNullOrEmpty(ble.ConnectedAddress))
                 {
                     BleDeviceConnected?.Invoke(ble.ConnectedAddress, ble.ConnectedName ?? "Switch 2 Pro");
+                }
+                else if (transport is JoyCon2PairBleTransport jc2Connected)
+                {
+                    JoyCon2Connected?.Invoke(jc2Connected.LeftAddress, jc2Connected.RightAddress);
                 }
 
                 SetLifecycle(BridgeLifecycleState.Connected, transport.DeviceDescription, null, pausedForProcess: null);
@@ -488,6 +552,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             driverVersion = _driverVersion;
         }
 
+        var jc2Snap = tr as JoyCon2PairBleTransport;
         return new BridgeStatusSnapshot(
             Lifecycle: lifecycle,
             StatusDetail: detail,
@@ -509,7 +574,13 @@ public sealed class BridgeControllerService : IAsyncDisposable
             ActiveOutputProfile: vd?.OutputProfile,
             ActivePro1Bus: (tr as Pro1HidTransport)?.Bus,
             PausedForProcess: pausedForProcess,
-            IsDevVirtualUsbip: (tr as Pro1HidTransport)?.IsDevVirtualUsbip ?? false);
+            IsDevVirtualUsbip: (tr as Pro1HidTransport)?.IsDevVirtualUsbip ?? false,
+            JoyCon2LeftConnected: jc2Snap?.LeftConnected ?? false,
+            JoyCon2RightConnected: jc2Snap?.RightConnected ?? false,
+            JoyCon2LeftBattery: jc2Snap?.LeftBattery,
+            JoyCon2RightBattery: jc2Snap?.RightBattery,
+            JoyCon2MouseActive: jc2Snap?.IsMouseActiveOnSurface ?? false,
+            JoyCon2SingleSideHorizontalActive: jc2Snap?.IsSingleSideHorizontalActive ?? false);
     }
 
     private async Task<IControllerTransport> ConnectPhysicalTransportAsync(
@@ -517,6 +588,8 @@ public sealed class BridgeControllerService : IAsyncDisposable
         string? explicitBleAddress,
         string? explicitPro1HidPath,
         ClassicBluetoothPro1Candidate? explicitUnpairedPro1,
+        JoyCon2ConnectTarget? explicitJoyCon2,
+        bool addressesFromFreshScan,
         CancellationToken ct)
     {
         // 0. Explicit unpaired Classic Bluetooth Switch 1 Pro selection (pair + await HID + connect)
@@ -527,6 +600,36 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 throw new IOException("Selected Switch Pro controller is Bluetooth, not Wired USB.");
             }
             return await PairAndConnectPro1Async(explicitUnpairedPro1, ct).ConfigureAwait(false);
+        }
+
+        // 0b. Explicit Joy-Con 2 pair or single-side selection
+        if (explicitJoyCon2 is not null)
+        {
+            if (settings.ConnectionMode == ConnectionModePreference.Usb)
+            {
+                throw new IOException("Joy-Con 2 connects wirelessly over Bluetooth LE, not Wired USB.");
+            }
+
+            ulong? leftMac = null;
+            ulong? rightMac = null;
+            if (!string.IsNullOrWhiteSpace(explicitJoyCon2.LeftAddress) &&
+                Pro2BleTransport.TryParseBluetoothAddress(explicitJoyCon2.LeftAddress, out ulong lm))
+            {
+                leftMac = lm;
+            }
+            if (!string.IsNullOrWhiteSpace(explicitJoyCon2.RightAddress) &&
+                Pro2BleTransport.TryParseBluetoothAddress(explicitJoyCon2.RightAddress, out ulong rm))
+            {
+                rightMac = rm;
+            }
+
+            return await ConnectJoyCon2Async(
+                leftMac,
+                rightMac,
+                TimeSpan.FromSeconds(10),
+                explicitJoyCon2.AllowCompanionHotJoin,
+                addressesFromFreshScan: addressesFromFreshScan,
+                ct).ConfigureAwait(false);
         }
 
         // 1. Explicit Switch 1 Pro selection (respecting ConnectionMode == Usb bus constraint)
@@ -596,7 +699,11 @@ public sealed class BridgeControllerService : IAsyncDisposable
             var directBle = new Pro2BleTransport(_pro2Parser, _rumbleGain, Log);
             try
             {
-                await directBle.ConnectAsync(parsedAddr, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+                await directBle.ConnectAsync(
+                    parsedAddr,
+                    TimeSpan.FromSeconds(8),
+                    ct,
+                    skipAdvertisementWait: addressesFromFreshScan && explicitBleAddress is not null).ConfigureAwait(false);
                 return directBle;
             }
             catch (Exception ex) when (isRememberedFallback && ex is not BleScanException && !ct.IsCancellationRequested)
@@ -627,16 +734,19 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
     private async Task<IControllerTransport> DiscoverAndConnectWirelessAsync(CancellationToken ct)
     {
-        SetLifecycle(BridgeLifecycleState.Connecting, "Scanning for Switch 1 / 2 Pro...", null);
-        TimeSpan scanWindow = TimeSpan.FromSeconds(10);
-        using var bleScanCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        SetLifecycle(BridgeLifecycleState.Connecting, "Scanning for Switch Pro / Joy-Con 2...", null);
+        TimeSpan scanWindow = TimeSpan.FromSeconds(12);
+        using var bleSoftStopCts = new CancellationTokenSource();
         using var btScanCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        int bleHeardCount = 0;
 
         Task<IReadOnlyList<BleScanCandidate>> bleScanTask = Pro2BleTransport.ScanAsync(
             scanWindow,
             Log,
-            bleScanCts.Token,
-            stopEarlyOnExactMatch: true);
+            ct,
+            stopEarlyOnExactMatch: true,
+            onCandidateFound: _ => Interlocked.Increment(ref bleHeardCount),
+            softStopToken: bleSoftStopCts.Token);
         Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> classicBtTask = Pro1BluetoothDiscovery.ScanUnpairedPro1Async(
             scanWindow,
             btScanCts.Token,
@@ -661,9 +771,12 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 btScanCts.Cancel();
             }
         }
-        else if (classicBtTask.IsCompletedSuccessfully && classicBtTask.Result.Count > 0)
+        else if (classicBtTask.IsCompletedSuccessfully && classicBtTask.Result.Count > 0 && Volatile.Read(ref bleHeardCount) == 0)
         {
-            bleScanCts.CancelAfter(TimeSpan.FromMilliseconds(500));
+            // A live Classic Bluetooth Switch 1 Pro inquiry matched, and no Switch 2 BLE ad has arrived yet.
+            // Use a soft-stop token after a generous 3s grace window so any Switch 2 / Joy-Con 2 heard during
+            // those 3s is still returned cleanly instead of being discarded by cancellation.
+            bleSoftStopCts.CancelAfter(TimeSpan.FromSeconds(3));
         }
 
         IReadOnlyList<BleScanCandidate> bleFound = [];
@@ -672,11 +785,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
         {
             bleFound = await bleScanTask.ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            // Stopped early because Classic Bluetooth discovered an unpaired Switch 1 Pro.
-        }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             btScanCts.Cancel();
             try { await classicBtTask.ConfigureAwait(false); } catch { /* ignored */ }
@@ -701,17 +810,48 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
         if (bleFound.Count > 0)
         {
+            BleScanCandidate? jc2Left = bleFound.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Left);
+            BleScanCandidate? jc2Right = bleFound.FirstOrDefault(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Right);
+
+            if (bleFound[0].DeviceKind == Switch2BleDeviceKind.Switch2Pro)
+            {
+                BleScanCandidate pro2Cand = bleFound[0];
+                SetLifecycle(BridgeLifecycleState.Connecting, $"Connecting BLE {pro2Cand.FormattedAddress}...", null);
+                var scanBle = new Pro2BleTransport(_pro2Parser, _rumbleGain, Log);
+                try
+                {
+                    await scanBle.ConnectAsync(pro2Cand.Address, TimeSpan.FromSeconds(8), ct, skipAdvertisementWait: true).ConfigureAwait(false);
+                    return scanBle;
+                }
+                catch
+                {
+                    await scanBle.DisposeAsync().ConfigureAwait(false);
+                    throw;
+                }
+            }
+
+            if (jc2Left is not null || jc2Right is not null)
+            {
+                return await ConnectJoyCon2Async(
+                    jc2Left?.Address,
+                    jc2Right?.Address,
+                    TimeSpan.FromSeconds(10),
+                    allowCompanionHotJoin: true,
+                    addressesFromFreshScan: true,
+                    ct).ConfigureAwait(false);
+            }
+
             BleScanCandidate best = bleFound[0];
             SetLifecycle(BridgeLifecycleState.Connecting, $"Connecting BLE {best.FormattedAddress}...", null);
-            var scanBle = new Pro2BleTransport(_pro2Parser, _rumbleGain, Log);
+            var fallbackBle = new Pro2BleTransport(_pro2Parser, _rumbleGain, Log);
             try
             {
-                await scanBle.ConnectAsync(best.Address, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
-                return scanBle;
+                await fallbackBle.ConnectAsync(best.Address, TimeSpan.FromSeconds(8), ct, skipAdvertisementWait: true).ConfigureAwait(false);
+                return fallbackBle;
             }
             catch
             {
-                await scanBle.DisposeAsync().ConfigureAwait(false);
+                await fallbackBle.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
         }
@@ -727,7 +867,59 @@ public sealed class BridgeControllerService : IAsyncDisposable
         }
 
         throw new TimeoutException(
-            "No Switch 1 or Switch 2 Pro Bluetooth controller found. Hold the top sync button until the LEDs flash and retry.");
+            "No Switch Pro or Joy-Con 2 Bluetooth controller found. Long-press the sync button until the LEDs flash and retry.");
+    }
+
+    private async Task<IControllerTransport> ConnectJoyCon2Async(
+        ulong? leftAddress,
+        ulong? rightAddress,
+        TimeSpan timeout,
+        bool allowCompanionHotJoin,
+        bool addressesFromFreshScan,
+        CancellationToken ct)
+    {
+        string sideTag = leftAddress.HasValue && rightAddress.HasValue
+            ? "Joy-Con 2 (L + R)"
+            : leftAddress.HasValue
+                ? "Joy-Con 2 (L)"
+                : rightAddress.HasValue
+                    ? "Joy-Con 2 (R)"
+                    : "Joy-Con 2";
+        SetLifecycle(BridgeLifecycleState.Connecting, $"Connecting {sideTag}...", null);
+
+        bool mouseEnabled;
+        double mouseSens;
+        bool singleSideHoriz;
+        lock (_snapshotGate)
+        {
+            mouseEnabled = _joyCon2OpticalMouseEnabled;
+            mouseSens = _joyCon2MouseSensitivity;
+            singleSideHoriz = _joyCon2SingleSideHorizontal;
+        }
+
+        var jc2 = new JoyCon2PairBleTransport(
+            deadzonePercent: _deadzonePercent,
+            rumbleGain: _rumbleGain,
+            opticalMouseEnabled: mouseEnabled,
+            opticalMouseSensitivity: mouseSens,
+            singleSideHorizontalMode: singleSideHoriz,
+            log: Log);
+        try
+        {
+            await jc2.ConnectAsync(
+                leftAddress,
+                rightAddress,
+                timeout,
+                ct,
+                allowCompanionHotJoin: allowCompanionHotJoin,
+                addressesFromFreshScan: addressesFromFreshScan).ConfigureAwait(false);
+            return jc2;
+        }
+        catch
+        {
+            await jc2.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     private async Task<IControllerTransport> PairAndConnectPro1Async(
@@ -789,7 +981,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
     private void ResetSessionCalibration()
     {
-        _stickNormalizer.ResetAutoCenter();
+        _stickNormalizer.ResetToDefaults();
         _gyroCalibration.Reset();
         _pro2Parser.ResetSession();
         _pro1Parser.ResetSession();
@@ -890,10 +1082,20 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
     private async Task TeardownLockedAsync()
     {
+        if (_transport is JoyCon2PairBleTransport jc2Immediate)
+        {
+            // Stop OS mouse injection immediately before waiting on USB/IP detach (up to 5s).
+            jc2Immediate.ReleaseMouseInputImmediately();
+        }
         if (_transport is not null && _transportDisconnectHandler is not null)
         {
             _transport.Disconnected -= _transportDisconnectHandler;
             _transportDisconnectHandler = null;
+        }
+        if (_transport is JoyCon2PairBleTransport jc2 && _joyCon2MembershipHandler is not null)
+        {
+            jc2.PairMembershipChanged -= _joyCon2MembershipHandler;
+            _joyCon2MembershipHandler = null;
         }
 
         await TeardownVirtualSideLockedAsync().ConfigureAwait(false);

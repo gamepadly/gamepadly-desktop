@@ -11,6 +11,14 @@ public readonly record struct StickDeadzoneConfig(double LeftPercent = 4.0, doub
     public StickDeadzoneConfig Normalize() => new(ClampPercent(LeftPercent), ClampPercent(RightPercent));
 }
 
+public readonly record struct SingleStickCalibration(
+    ushort CenterX,
+    ushort CenterY,
+    ushort RangeMinusX,
+    ushort RangePlusX,
+    ushort RangeMinusY,
+    ushort RangePlusY);
+
 public sealed record StickCalibrationProfile(
     ushort CenterLeftX = ControllerState.AxisCenter,
     ushort CenterLeftY = ControllerState.AxisCenter,
@@ -24,7 +32,78 @@ public sealed record StickCalibrationProfile(
     ushort RangeRightPlusX = 1600,
     ushort RangeRightMinusY = 1600,
     ushort RangeRightPlusY = 1600,
-    bool IsExplicit = false);
+    bool IsExplicit = false)
+{
+    /// <summary>
+    /// Decodes a 9-byte packed 12-bit Switch 2 SPI flash analog stick calibration block
+    /// (format: centerX, centerY, maxDeltaX, maxDeltaY, minDeltaX, minDeltaY).
+    /// Rejects uninitialized flash (0x000 / 0xFFF) or out-of-range values.
+    /// </summary>
+    public static bool TryParseSwitch2StickCalibration(ReadOnlySpan<byte> data9, out SingleStickCalibration calibration)
+    {
+        calibration = default;
+        if (data9.Length < 9)
+        {
+            return false;
+        }
+
+        ushort centerX = (ushort)(data9[0] | ((data9[1] & 0x0F) << 8));
+        ushort centerY = (ushort)((data9[1] >> 4) | (data9[2] << 4));
+        ushort plusX = (ushort)(data9[3] | ((data9[4] & 0x0F) << 8));
+        ushort plusY = (ushort)((data9[4] >> 4) | (data9[5] << 4));
+        ushort minusX = (ushort)(data9[6] | ((data9[7] & 0x0F) << 8));
+        ushort minusY = (ushort)((data9[7] >> 4) | (data9[8] << 4));
+
+        if (centerX is < 1200 or > 2900 ||
+            centerY is < 1200 or > 2900 ||
+            plusX is < 500 or > 2047 ||
+            plusY is < 500 or > 2047 ||
+            minusX is < 500 or > 2047 ||
+            minusY is < 500 or > 2047)
+        {
+            return false;
+        }
+
+        calibration = new SingleStickCalibration(centerX, centerY, minusX, plusX, minusY, plusY);
+        return true;
+    }
+
+    /// <summary>
+    /// Decodes an 11-byte Switch 2 SPI user stick calibration block prefixed with magic bytes 0xB2 0xA1.
+    /// </summary>
+    public static bool TryParseSwitch2UserStickCalibration(ReadOnlySpan<byte> data11, out SingleStickCalibration calibration)
+    {
+        calibration = default;
+        if (data11.Length < 11 || data11[0] != 0xB2 || data11[1] != 0xA1)
+        {
+            return false;
+        }
+
+        return TryParseSwitch2StickCalibration(data11.Slice(2, 9), out calibration);
+    }
+
+    public StickCalibrationProfile WithLeftStick(SingleStickCalibration left, bool isExplicit = true) => this with
+    {
+        CenterLeftX = left.CenterX,
+        CenterLeftY = left.CenterY,
+        RangeLeftMinusX = left.RangeMinusX,
+        RangeLeftPlusX = left.RangePlusX,
+        RangeLeftMinusY = left.RangeMinusY,
+        RangeLeftPlusY = left.RangePlusY,
+        IsExplicit = isExplicit
+    };
+
+    public StickCalibrationProfile WithRightStick(SingleStickCalibration right, bool isExplicit = true) => this with
+    {
+        CenterRightX = right.CenterX,
+        CenterRightY = right.CenterY,
+        RangeRightMinusX = right.RangeMinusX,
+        RangeRightPlusX = right.RangePlusX,
+        RangeRightMinusY = right.RangeMinusY,
+        RangeRightPlusY = right.RangePlusY,
+        IsExplicit = isExplicit
+    };
+}
 
 /// <summary>
 /// Normalizes physical 12-bit Switch 2 Pro stick values into full 0..4095 (center 2048) range,
@@ -32,17 +111,36 @@ public sealed record StickCalibrationProfile(
 /// </summary>
 public sealed class StickNormalizer
 {
+    public const ushort Pro2DefaultDirectionalRange = 1600;
+    public const ushort JoyCon2DefaultDirectionalRange = 1200;
+
     private const int AutoCenterSamplesRequired = 20;
     private const int CenterLearnMaxDelta = 256;
-    private const ushort DefaultDirectionalRange = 1600;
 
     private readonly object _gate = new();
+    private readonly ushort _defaultDirectionalRange;
     private StickDeadzoneConfig _deadzones = StickDeadzoneConfig.Default;
-    private StickCalibrationProfile _profile = new();
+    private StickCalibrationProfile _profile;
 
     private int _autoSamples;
     private int _sumLx, _sumLy, _sumRx, _sumRy;
     private bool _autoCenterLearned;
+
+    public StickNormalizer(ushort defaultDirectionalRange = Pro2DefaultDirectionalRange)
+    {
+        _defaultDirectionalRange = (ushort)Math.Clamp((int)defaultDirectionalRange, 256, 2047);
+        _profile = CreateDefaultProfile(_defaultDirectionalRange);
+    }
+
+    private static StickCalibrationProfile CreateDefaultProfile(ushort range) => new(
+        RangeLeftMinusX: range,
+        RangeLeftPlusX: range,
+        RangeLeftMinusY: range,
+        RangeLeftPlusY: range,
+        RangeRightMinusX: range,
+        RangeRightPlusX: range,
+        RangeRightMinusY: range,
+        RangeRightPlusY: range);
 
     public StickDeadzoneConfig Deadzones
     {
@@ -71,6 +169,10 @@ public sealed class StickNormalizer
         }
     }
 
+    /// <summary>
+    /// Resets center learning while preserving calibrated directional ranges (e.g. factory SPI ranges)
+    /// for in-session "Reset Stick Center" adjustments.
+    /// </summary>
     public void ResetAutoCenter()
     {
         lock (_gate)
@@ -78,7 +180,29 @@ public sealed class StickNormalizer
             _autoSamples = 0;
             _sumLx = _sumLy = _sumRx = _sumRy = 0;
             _autoCenterLearned = false;
-            _profile = new StickCalibrationProfile();
+            // Preserve calibrated directional ranges (e.g. factory SPI calibration) while re-learning resting center.
+            _profile = _profile with
+            {
+                CenterLeftX = ControllerState.AxisCenter,
+                CenterLeftY = ControllerState.AxisCenter,
+                CenterRightX = ControllerState.AxisCenter,
+                CenterRightY = ControllerState.AxisCenter,
+                IsExplicit = false
+            };
+        }
+    }
+
+    /// <summary>
+    /// Resets both resting centers and directional ranges back to default baseline for a new physical controller session.
+    /// </summary>
+    public void ResetToDefaults()
+    {
+        lock (_gate)
+        {
+            _autoSamples = 0;
+            _sumLx = _sumLy = _sumRx = _sumRy = 0;
+            _autoCenterLearned = false;
+            _profile = CreateDefaultProfile(_defaultDirectionalRange);
         }
     }
 
@@ -134,15 +258,7 @@ public sealed class StickNormalizer
                 CenterLeftX = (ushort)Math.Round(_sumLx / (double)_autoSamples),
                 CenterLeftY = (ushort)Math.Round(_sumLy / (double)_autoSamples),
                 CenterRightX = (ushort)Math.Round(_sumRx / (double)_autoSamples),
-                CenterRightY = (ushort)Math.Round(_sumRy / (double)_autoSamples),
-                RangeLeftMinusX = DefaultDirectionalRange,
-                RangeLeftPlusX = DefaultDirectionalRange,
-                RangeLeftMinusY = DefaultDirectionalRange,
-                RangeLeftPlusY = DefaultDirectionalRange,
-                RangeRightMinusX = DefaultDirectionalRange,
-                RangeRightPlusX = DefaultDirectionalRange,
-                RangeRightMinusY = DefaultDirectionalRange,
-                RangeRightPlusY = DefaultDirectionalRange
+                CenterRightY = (ushort)Math.Round(_sumRy / (double)_autoSamples)
             };
             _autoCenterLearned = true;
         }
