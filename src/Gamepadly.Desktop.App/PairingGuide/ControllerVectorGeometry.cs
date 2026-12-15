@@ -47,6 +47,13 @@ internal static class ControllerVectorGeometry
     private static readonly SolidColorBrush HairlineBrush = FreezeBrush(WpfColor.FromRgb(0xE5, 0xE5, 0xEA));
     private static readonly SolidColorBrush LeaderBrush = FreezeBrush(MutedLineColor);
 
+    // Muted monochrome palette for an unconnected Joy-Con 2 half when only one side is linked
+    private static readonly SolidColorBrush InactiveStrokeBrush = FreezeBrush(WpfColor.FromRgb(0xB4, 0xB4, 0xBC));
+    private static readonly SolidColorBrush InactiveSubtleBrush = FreezeBrush(WpfColor.FromRgb(0xCE, 0xCE, 0xD5));
+    private static readonly SolidColorBrush InactiveBodyBrush = FreezeBrush(WpfColor.FromRgb(0xF3, 0xF3, 0xF7));
+    private static readonly SolidColorBrush InactivePanelBrush = FreezeBrush(WpfColor.FromRgb(0xE8, 0xE8, 0xEE));
+    private static readonly SolidColorBrush InactiveBumperBrush = FreezeBrush(WpfColor.FromRgb(0xE2, 0xE2, 0xE9));
+
     private static readonly Typeface MicroLabelTypeface = new(
         new WpfFontFamily("Segoe UI"),
         FontStyles.Normal,
@@ -153,6 +160,12 @@ internal static class ControllerVectorGeometry
     private static readonly WpfPen CardDetailPen = FreezePen(InkBrush, 2.6);
     private static readonly WpfPen CardSubtlePen = FreezePen(SubtleBrush, 2.1);
 
+    // Inactive Joy-Con 2 half card pens (clean Apple silver-gray for unconnected side)
+    private static readonly WpfPen CardInactiveOutlinePen = FreezePen(InactiveStrokeBrush, 3.0);
+    private static readonly WpfPen CardInactiveBumperPen = FreezePen(InactiveStrokeBrush, 2.3);
+    private static readonly WpfPen CardInactiveDetailPen = FreezePen(InactiveStrokeBrush, 2.4);
+    private static readonly WpfPen CardInactiveSubtlePen = FreezePen(InactiveSubtleBrush, 1.9);
+
     // Left overview silhouette pens (medium weight for ~115x80 blueprint context)
     private static readonly WpfPen OverviewOutlinePen = FreezePen(InkBrush, 2.1);
     private static readonly WpfPen OverviewBumperPen = FreezePen(InkBrush, 1.7);
@@ -176,8 +189,14 @@ internal static class ControllerVectorGeometry
 
     /// <summary>
     /// Draws one of the 3 controller hardware thumbnails inside a 240x160 coordinate space.
+    /// For Joy-Con 2, <paramref name="leftActive"/> and <paramref name="rightActive"/> render an unconnected
+    /// half in muted gray when only a single side is linked.
     /// </summary>
-    public static void DrawCardIcon(DrawingContext dc, PairingControllerModel model)
+    public static void DrawCardIcon(
+        DrawingContext dc,
+        PairingControllerModel model,
+        bool leftActive = true,
+        bool rightActive = true)
     {
         switch (model)
         {
@@ -186,7 +205,7 @@ internal static class ControllerVectorGeometry
                 break;
 
             case PairingControllerModel.JoyCon2:
-                DrawJoyCon2CardPair(dc, compactCard: true, splitShiftPx: 0.0);
+                DrawJoyCon2CardPair(dc, compactCard: true, splitShiftPx: 0.0, leftActive: leftActive, rightActive: rightActive);
                 break;
 
             default:
@@ -798,40 +817,54 @@ internal static class ControllerVectorGeometry
         }
     }
 
-    private static void DrawJoyCon2CardPair(DrawingContext dc, bool compactCard, double splitShiftPx)
+    private static void DrawJoyCon2CardPair(
+        DrawingContext dc,
+        bool compactCard,
+        double splitShiftPx,
+        bool leftActive = true,
+        bool rightActive = true)
     {
-        WpfPen outlinePen = compactCard ? CardOutlinePen : OverviewOutlinePen;
-        WpfPen bumperPen = compactCard ? CardBumperPen : OverviewBumperPen;
-        WpfPen detailPen = compactCard ? CardDetailPen : OverviewDetailPen;
-        WpfPen subtlePen = compactCard ? CardSubtlePen : OverviewSubtlePen;
+        WpfPen activeOutlinePen = compactCard ? CardOutlinePen : OverviewOutlinePen;
+        WpfPen activeBumperPen = compactCard ? CardBumperPen : OverviewBumperPen;
+        WpfPen activeDetailPen = compactCard ? CardDetailPen : OverviewDetailPen;
+        WpfPen activeSubtlePen = compactCard ? CardSubtlePen : OverviewSubtlePen;
 
         // Left Joy-Con 2 (shifts outward -splitShiftPx when splitting apart)
+        WpfPen leftOutlinePen = leftActive || !compactCard ? activeOutlinePen : CardInactiveOutlinePen;
+        WpfPen leftBumperPen = leftActive || !compactCard ? activeBumperPen : CardInactiveBumperPen;
+        WpfPen leftDetailPen = leftActive || !compactCard ? activeDetailPen : CardInactiveDetailPen;
+        WpfPen leftSubtlePen = leftActive || !compactCard ? activeSubtlePen : CardInactiveSubtlePen;
+        WpfBrush leftBodyBrush = leftActive || !compactCard ? BodyBrush : InactiveBodyBrush;
+        WpfBrush leftPanelBrush = leftActive || !compactCard ? PanelBrush : InactivePanelBrush;
+        WpfBrush leftSaddleBrush = leftActive || !compactCard ? SaddleBrush : InactivePanelBrush;
+        WpfBrush leftBumperBrush = leftActive || !compactCard ? BumperBrush : InactiveBumperBrush;
+
         dc.PushTransform(new TranslateTransform(-splitShiftPx, 0.0));
         try
         {
-            dc.DrawGeometry(BumperBrush, bumperPen, JoyCon2LeftBumperGeo);
-            dc.DrawGeometry(BodyBrush, null, JoyCon2LeftBodyGeo);
+            dc.DrawGeometry(leftBumperBrush, leftBumperPen, JoyCon2LeftBumperGeo);
+            dc.DrawGeometry(leftBodyBrush, null, JoyCon2LeftBodyGeo);
             dc.PushClip(JoyCon2LeftBodyGeo);
             try
             {
-                dc.DrawRectangle(SaddleBrush, null, new Rect(101.0, 22.0, 8.0, 116.0));
-                dc.DrawLine(subtlePen, new WpfPoint(101.0, 24.0), new WpfPoint(101.0, 136.0));
+                dc.DrawRectangle(leftSaddleBrush, null, new Rect(101.0, 22.0, 8.0, 116.0));
+                dc.DrawLine(leftSubtlePen, new WpfPoint(101.0, 24.0), new WpfPoint(101.0, 136.0));
             }
             finally
             {
                 dc.Pop();
             }
-            dc.DrawGeometry(null, outlinePen, JoyCon2LeftBodyGeo);
+            dc.DrawGeometry(null, leftOutlinePen, JoyCon2LeftBodyGeo);
 
-            dc.DrawLine(detailPen, new WpfPoint(89.0, 34.0), new WpfPoint(96.5, 34.0));
-            dc.DrawEllipse(PanelBrush, detailPen, new WpfPoint(80.0, 58.0), 12.2, 12.2);
-            dc.DrawEllipse(BodyBrush, subtlePen, new WpfPoint(80.0, 58.0), 7.6, 7.6);
+            dc.DrawLine(leftDetailPen, new WpfPoint(89.0, 34.0), new WpfPoint(96.5, 34.0));
+            dc.DrawEllipse(leftPanelBrush, leftDetailPen, new WpfPoint(80.0, 58.0), 12.2, 12.2);
+            dc.DrawEllipse(leftBodyBrush, leftSubtlePen, new WpfPoint(80.0, 58.0), 7.6, 7.6);
 
-            dc.DrawEllipse(BodyBrush, detailPen, new WpfPoint(80.0, 84.5), 4.3, 4.3);
-            dc.DrawEllipse(BodyBrush, detailPen, new WpfPoint(80.0, 105.5), 4.3, 4.3);
-            dc.DrawEllipse(BodyBrush, detailPen, new WpfPoint(69.5, 95.0), 4.3, 4.3);
-            dc.DrawEllipse(BodyBrush, detailPen, new WpfPoint(90.5, 95.0), 4.3, 4.3);
-            dc.DrawRoundedRectangle(PanelBrush, detailPen, new Rect(86.0, 117.0, 8.0, 8.0), 1.8, 1.8);
+            dc.DrawEllipse(leftBodyBrush, leftDetailPen, new WpfPoint(80.0, 84.5), 4.3, 4.3);
+            dc.DrawEllipse(leftBodyBrush, leftDetailPen, new WpfPoint(80.0, 105.5), 4.3, 4.3);
+            dc.DrawEllipse(leftBodyBrush, leftDetailPen, new WpfPoint(69.5, 95.0), 4.3, 4.3);
+            dc.DrawEllipse(leftBodyBrush, leftDetailPen, new WpfPoint(90.5, 95.0), 4.3, 4.3);
+            dc.DrawRoundedRectangle(leftPanelBrush, leftDetailPen, new Rect(86.0, 117.0, 8.0, 8.0), 1.8, 1.8);
         }
         finally
         {
@@ -839,36 +872,45 @@ internal static class ControllerVectorGeometry
         }
 
         // Right Joy-Con 2 (shifts outward +splitShiftPx when splitting apart)
+        WpfPen rightOutlinePen = rightActive || !compactCard ? activeOutlinePen : CardInactiveOutlinePen;
+        WpfPen rightBumperPen = rightActive || !compactCard ? activeBumperPen : CardInactiveBumperPen;
+        WpfPen rightDetailPen = rightActive || !compactCard ? activeDetailPen : CardInactiveDetailPen;
+        WpfPen rightSubtlePen = rightActive || !compactCard ? activeSubtlePen : CardInactiveSubtlePen;
+        WpfBrush rightBodyBrush = rightActive || !compactCard ? BodyBrush : InactiveBodyBrush;
+        WpfBrush rightPanelBrush = rightActive || !compactCard ? PanelBrush : InactivePanelBrush;
+        WpfBrush rightSaddleBrush = rightActive || !compactCard ? SaddleBrush : InactivePanelBrush;
+        WpfBrush rightBumperBrush = rightActive || !compactCard ? BumperBrush : InactiveBumperBrush;
+
         dc.PushTransform(new TranslateTransform(splitShiftPx, 0.0));
         try
         {
-            dc.DrawGeometry(BumperBrush, bumperPen, JoyCon2RightBumperGeo);
-            dc.DrawGeometry(BodyBrush, null, JoyCon2RightBodyGeo);
+            dc.DrawGeometry(rightBumperBrush, rightBumperPen, JoyCon2RightBumperGeo);
+            dc.DrawGeometry(rightBodyBrush, null, JoyCon2RightBodyGeo);
             dc.PushClip(JoyCon2RightBodyGeo);
             try
             {
-                dc.DrawRectangle(SaddleBrush, null, new Rect(131.0, 22.0, 8.0, 116.0));
-                dc.DrawLine(subtlePen, new WpfPoint(139.0, 24.0), new WpfPoint(139.0, 136.0));
+                dc.DrawRectangle(rightSaddleBrush, null, new Rect(131.0, 22.0, 8.0, 116.0));
+                dc.DrawLine(rightSubtlePen, new WpfPoint(139.0, 24.0), new WpfPoint(139.0, 136.0));
             }
             finally
             {
                 dc.Pop();
             }
-            dc.DrawGeometry(null, outlinePen, JoyCon2RightBodyGeo);
+            dc.DrawGeometry(null, rightOutlinePen, JoyCon2RightBodyGeo);
 
-            dc.DrawLine(detailPen, new WpfPoint(143.5, 34.0), new WpfPoint(151.0, 34.0));
-            dc.DrawLine(detailPen, new WpfPoint(147.25, 30.25), new WpfPoint(147.25, 37.75));
+            dc.DrawLine(rightDetailPen, new WpfPoint(143.5, 34.0), new WpfPoint(151.0, 34.0));
+            dc.DrawLine(rightDetailPen, new WpfPoint(147.25, 30.25), new WpfPoint(147.25, 37.75));
 
-            dc.DrawEllipse(BodyBrush, detailPen, new WpfPoint(160.0, 45.5), 4.3, 4.3);
-            dc.DrawEllipse(BodyBrush, detailPen, new WpfPoint(160.0, 66.5), 4.3, 4.3);
-            dc.DrawEllipse(BodyBrush, detailPen, new WpfPoint(149.5, 56.0), 4.3, 4.3);
-            dc.DrawEllipse(BodyBrush, detailPen, new WpfPoint(170.5, 56.0), 4.3, 4.3);
+            dc.DrawEllipse(rightBodyBrush, rightDetailPen, new WpfPoint(160.0, 45.5), 4.3, 4.3);
+            dc.DrawEllipse(rightBodyBrush, rightDetailPen, new WpfPoint(160.0, 66.5), 4.3, 4.3);
+            dc.DrawEllipse(rightBodyBrush, rightDetailPen, new WpfPoint(149.5, 56.0), 4.3, 4.3);
+            dc.DrawEllipse(rightBodyBrush, rightDetailPen, new WpfPoint(170.5, 56.0), 4.3, 4.3);
 
-            dc.DrawEllipse(PanelBrush, detailPen, new WpfPoint(160.0, 91.5), 12.2, 12.2);
-            dc.DrawEllipse(BodyBrush, subtlePen, new WpfPoint(160.0, 91.5), 7.6, 7.6);
+            dc.DrawEllipse(rightPanelBrush, rightDetailPen, new WpfPoint(160.0, 91.5), 12.2, 12.2);
+            dc.DrawEllipse(rightBodyBrush, rightSubtlePen, new WpfPoint(160.0, 91.5), 7.6, 7.6);
 
-            dc.DrawEllipse(PanelBrush, detailPen, new WpfPoint(150.0, 114.5), 4.2, 4.2);
-            dc.DrawRoundedRectangle(PanelBrush, detailPen, new Rect(146.2, 123.0, 7.6, 6.2), 1.8, 1.8);
+            dc.DrawEllipse(rightPanelBrush, rightDetailPen, new WpfPoint(150.0, 114.5), 4.2, 4.2);
+            dc.DrawRoundedRectangle(rightPanelBrush, rightDetailPen, new Rect(146.2, 123.0, 7.6, 6.2), 1.8, 1.8);
         }
         finally
         {

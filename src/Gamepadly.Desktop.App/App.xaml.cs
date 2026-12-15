@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.PairingGuide;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
@@ -411,8 +412,124 @@ public partial class App : WpfApp
         string? viewArg = GetArgValue(args, "--view");
         bool openSettings = string.Equals(viewArg, "settings", StringComparison.OrdinalIgnoreCase);
 
-        _mainWindow.ConfigureScreenshotPreview(model, mode, frozenTime, openSettings: false);
+        BridgeStatusSnapshot? connectedPreview = BuildScreenshotConnectedSnapshot(GetArgValue(args, "--demo-connected"));
+        _mainWindow.ConfigureScreenshotPreview(model, mode, frozenTime, openSettings: false, connectedPreview: connectedPreview);
         return openSettings;
+    }
+
+    private static BridgeStatusSnapshot? BuildScreenshotConnectedSnapshot(string? arg)
+    {
+        if (string.IsNullOrWhiteSpace(arg)) return null;
+
+        BatteryInfo sampleBat = new(8, 89, true, false, false, 3950);
+        ControllerState sampleState = new() { Battery = sampleBat };
+
+        return arg.ToLowerInvariant() switch
+        {
+            "pro2" => new BridgeStatusSnapshot(
+                Lifecycle: BridgeLifecycleState.Connected,
+                StatusDetail: "Switch 2 Pro",
+                ErrorMessage: null,
+                DriverInstalled: true,
+                DriverVersion: "0.9.7",
+                TransportName: "BLE (WinRT)",
+                DeviceDescription: "Switch 2 Pro (BLE)",
+                VirtualHostAttached: true,
+                VirtualVhciPort: 1,
+                VirtualReportMode: 0x30,
+                ImuEnabled: true,
+                PlayerLedMask: 0x01,
+                InputRateHz: 133.0,
+                TranslatedRumbles: 0,
+                LatestState: sampleState,
+                ActiveControllerKind: ControllerKind.Switch2Pro,
+                ActiveOutputProfile: VirtualOutputProfile.SwitchPro1),
+            "pro1" => new BridgeStatusSnapshot(
+                Lifecycle: BridgeLifecycleState.Connected,
+                StatusDetail: "Switch Pro",
+                ErrorMessage: null,
+                DriverInstalled: true,
+                DriverVersion: "0.9.7",
+                TransportName: "Bluetooth HID",
+                DeviceDescription: "Switch Pro (Bluetooth)",
+                VirtualHostAttached: true,
+                VirtualVhciPort: 1,
+                VirtualReportMode: 0x30,
+                ImuEnabled: false,
+                PlayerLedMask: 0x01,
+                InputRateHz: 67.0,
+                TranslatedRumbles: 0,
+                LatestState: sampleState,
+                ActiveControllerKind: ControllerKind.Switch1Pro,
+                ActiveOutputProfile: VirtualOutputProfile.Xbox360),
+            "jc2-lr" => new BridgeStatusSnapshot(
+                Lifecycle: BridgeLifecycleState.Connected,
+                StatusDetail: "Joy-Con 2 (L + R)",
+                ErrorMessage: null,
+                DriverInstalled: true,
+                DriverVersion: "0.9.7",
+                TransportName: "BLE (WinRT)",
+                DeviceDescription: "Joy-Con 2 (L + R)",
+                VirtualHostAttached: true,
+                VirtualVhciPort: 1,
+                VirtualReportMode: 0x30,
+                ImuEnabled: true,
+                PlayerLedMask: 0x01,
+                InputRateHz: 74.0,
+                TranslatedRumbles: 0,
+                LatestState: sampleState,
+                ActiveControllerKind: ControllerKind.JoyCon2Pair,
+                ActiveOutputProfile: VirtualOutputProfile.SwitchPro1,
+                JoyCon2LeftConnected: true,
+                JoyCon2RightConnected: true,
+                JoyCon2LeftBattery: sampleBat,
+                JoyCon2RightBattery: sampleBat),
+            "jc2-l" => new BridgeStatusSnapshot(
+                Lifecycle: BridgeLifecycleState.Connected,
+                StatusDetail: "Joy-Con 2 (L)",
+                ErrorMessage: null,
+                DriverInstalled: true,
+                DriverVersion: "0.9.7",
+                TransportName: "BLE (WinRT)",
+                DeviceDescription: "Joy-Con 2 (L)",
+                VirtualHostAttached: true,
+                VirtualVhciPort: 1,
+                VirtualReportMode: 0x30,
+                ImuEnabled: true,
+                PlayerLedMask: 0x01,
+                InputRateHz: 74.0,
+                TranslatedRumbles: 0,
+                LatestState: sampleState,
+                ActiveControllerKind: ControllerKind.JoyCon2Pair,
+                ActiveOutputProfile: VirtualOutputProfile.SwitchPro1,
+                JoyCon2LeftConnected: true,
+                JoyCon2RightConnected: false,
+                JoyCon2LeftBattery: sampleBat,
+                JoyCon2RightBattery: null),
+            "jc2-r" => new BridgeStatusSnapshot(
+                Lifecycle: BridgeLifecycleState.Connected,
+                StatusDetail: "Joy-Con 2 (R)",
+                ErrorMessage: null,
+                DriverInstalled: true,
+                DriverVersion: "0.9.7",
+                TransportName: "BLE (WinRT)",
+                DeviceDescription: "Joy-Con 2 (R)",
+                VirtualHostAttached: true,
+                VirtualVhciPort: 1,
+                VirtualReportMode: 0x30,
+                ImuEnabled: true,
+                PlayerLedMask: 0x01,
+                InputRateHz: 74.0,
+                TranslatedRumbles: 0,
+                LatestState: sampleState,
+                ActiveControllerKind: ControllerKind.JoyCon2Pair,
+                ActiveOutputProfile: VirtualOutputProfile.SwitchPro1,
+                JoyCon2LeftConnected: false,
+                JoyCon2RightConnected: true,
+                JoyCon2LeftBattery: null,
+                JoyCon2RightBattery: sampleBat),
+            _ => null
+        };
     }
 
     private async Task CaptureScreenshotAndExitAsync(string outputPath, bool openSettingsAfterShow)

@@ -24,6 +24,34 @@ public sealed class ControllerCardIcon : FrameworkElement
         set => SetValue(ControllerModelProperty, value);
     }
 
+    public static readonly DependencyProperty LeftActiveProperty = DependencyProperty.Register(
+        nameof(LeftActive),
+        typeof(bool),
+        typeof(ControllerCardIcon),
+        new FrameworkPropertyMetadata(
+            true,
+            FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public bool LeftActive
+    {
+        get => (bool)GetValue(LeftActiveProperty);
+        set => SetValue(LeftActiveProperty, value);
+    }
+
+    public static readonly DependencyProperty RightActiveProperty = DependencyProperty.Register(
+        nameof(RightActive),
+        typeof(bool),
+        typeof(ControllerCardIcon),
+        new FrameworkPropertyMetadata(
+            true,
+            FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public bool RightActive
+    {
+        get => (bool)GetValue(RightActiveProperty);
+        set => SetValue(RightActiveProperty, value);
+    }
+
     public ControllerCardIcon()
     {
         IsHitTestVisible = false;
@@ -47,7 +75,7 @@ public sealed class ControllerCardIcon : FrameworkElement
         drawingContext.PushTransform(new ScaleTransform(scale, scale));
         try
         {
-            ControllerVectorGeometry.DrawCardIcon(drawingContext, ControllerModel);
+            ControllerVectorGeometry.DrawCardIcon(drawingContext, ControllerModel, LeftActive, RightActive);
         }
         finally
         {

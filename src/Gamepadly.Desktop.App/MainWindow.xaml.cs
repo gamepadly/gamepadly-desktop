@@ -79,6 +79,7 @@ public partial class MainWindow : Window
     private bool _userOverrodePro1Output;
     private bool _inSettingsView;
     private PairingControllerModel _selectedGuideModel = PairingControllerModel.Switch2Pro;
+    private BridgeStatusSnapshot? _screenshotConnectedPreview;
     private BleScanFailureReason? _localErrorReason;
     private string? _localErrorMessage;
 
@@ -276,8 +277,10 @@ public partial class MainWindow : Window
         PairingControllerModel? model,
         ConnectionModePreference? mode,
         double? frozenTimeSeconds,
-        bool openSettings)
+        bool openSettings,
+        BridgeStatusSnapshot? connectedPreview = null)
     {
+        _screenshotConnectedPreview = connectedPreview;
         bool prevInit = _initializing;
         _initializing = true;
         try
@@ -326,6 +329,64 @@ public partial class MainWindow : Window
             ? PairingDemoMode.WiredUsb
             : PairingDemoMode.Wireless;
 
+    private void UpdateControllerModelCards(bool isConnected, BridgeStatusSnapshot snap)
+    {
+        if (isConnected)
+        {
+            PairingControllerModel activeModel = snap.ActiveControllerKind switch
+            {
+                ControllerKind.Switch1Pro => PairingControllerModel.Switch1Pro,
+                ControllerKind.JoyCon2Pair => PairingControllerModel.JoyCon2,
+                _ => PairingControllerModel.Switch2Pro
+            };
+
+            if (_selectedGuideModel != activeModel)
+            {
+                _selectedGuideModel = activeModel;
+            }
+
+            bool prevInit = _initializing;
+            _initializing = true;
+            try
+            {
+                GuideModelPro2Radio.IsChecked = activeModel == PairingControllerModel.Switch2Pro;
+                GuideModelPro1Radio.IsChecked = activeModel == PairingControllerModel.Switch1Pro;
+                GuideModelJoyCon2Radio.IsChecked = activeModel == PairingControllerModel.JoyCon2;
+            }
+            finally
+            {
+                _initializing = prevInit;
+            }
+
+            ControllerModelStripGrid.IsHitTestVisible = false;
+            GuideModelPro2Radio.Opacity = activeModel == PairingControllerModel.Switch2Pro ? 1.0 : 0.40;
+            GuideModelPro1Radio.Opacity = activeModel == PairingControllerModel.Switch1Pro ? 1.0 : 0.40;
+            GuideModelJoyCon2Radio.Opacity = activeModel == PairingControllerModel.JoyCon2 ? 1.0 : 0.40;
+
+            if (activeModel == PairingControllerModel.JoyCon2)
+            {
+                bool leftOn = snap.JoyCon2LeftConnected;
+                bool rightOn = snap.JoyCon2RightConnected;
+                GuideIconJoyCon2.LeftActive = leftOn || !rightOn;
+                GuideIconJoyCon2.RightActive = rightOn || !leftOn;
+            }
+            else
+            {
+                GuideIconJoyCon2.LeftActive = true;
+                GuideIconJoyCon2.RightActive = true;
+            }
+        }
+        else
+        {
+            ControllerModelStripGrid.IsHitTestVisible = true;
+            GuideModelPro2Radio.Opacity = 1.0;
+            GuideModelPro1Radio.Opacity = 1.0;
+            GuideModelJoyCon2Radio.Opacity = 1.0;
+            GuideIconJoyCon2.LeftActive = true;
+            GuideIconJoyCon2.RightActive = true;
+        }
+    }
+
     private void UpdatePairingGuideContent()
     {
         PairingDemoMode demoMode = GetActivePairingDemoMode();
@@ -345,7 +406,7 @@ public partial class MainWindow : Window
         bool shouldAnimate = IsVisible &&
                              WindowState != WindowState.Minimized &&
                              !_inSettingsView &&
-                             PairingGuidePanel.Visibility == Visibility.Visible;
+                             PairingDemoCardBorder.Visibility == Visibility.Visible;
         PairingDemoCanvas.IsAnimating = shouldAnimate;
     }
 
@@ -881,7 +942,7 @@ public partial class MainWindow : Window
     {
         if (_allowClose) return;
 
-        BridgeStatusSnapshot snap = _service.GetSnapshot();
+        BridgeStatusSnapshot snap = _screenshotConnectedPreview ?? _service.GetSnapshot();
         if (snap.Lifecycle != _lastLifecycle)
         {
             bool wasActive = _lastLifecycle is BridgeLifecycleState.Connected or BridgeLifecycleState.Connecting or BridgeLifecycleState.Disconnecting;
@@ -1169,7 +1230,8 @@ public partial class MainWindow : Window
 
         TelemetryStripGrid.Visibility = isConnected ? Visibility.Visible : Visibility.Collapsed;
         OnlineTestButton.Visibility = isConnected ? Visibility.Visible : Visibility.Collapsed;
-        PairingGuidePanel.Visibility = isConnected ? Visibility.Collapsed : Visibility.Visible;
+        PairingDemoCardBorder.Visibility = isConnected ? Visibility.Collapsed : Visibility.Visible;
+        UpdateControllerModelCards(isConnected, snap);
         UpdatePairingGuideContent();
         UpdatePairingDemoPlaybackState();
 
@@ -1364,7 +1426,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            BridgeStatusSnapshot snap = _service.GetSnapshot();
+            BridgeStatusSnapshot snap = _screenshotConnectedPreview ?? _service.GetSnapshot();
             if (snap.Lifecycle == BridgeLifecycleState.Connected &&
                 snap.ActiveControllerKind == ControllerKind.Switch1Pro &&
                 snap.ActiveOutputProfile == VirtualOutputProfile.Xbox360)
@@ -1939,7 +2001,7 @@ public partial class MainWindow : Window
         if (_initializing) return;
         if (OutputProfileCombo.SelectedItem is not OutputProfileChoice choice) return;
 
-        BridgeStatusSnapshot snap = _service.GetSnapshot();
+        BridgeStatusSnapshot snap = _screenshotConnectedPreview ?? _service.GetSnapshot();
         bool isConnected = snap.Lifecycle == BridgeLifecycleState.Connected;
 
         bool showWiredRow = _settings.ConnectionMode == ConnectionModePreference.Usb;
