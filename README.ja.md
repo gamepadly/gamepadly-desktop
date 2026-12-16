@@ -33,7 +33,11 @@
 </p>
 
 <p align="center">
-  <img src="./assets/hero-showcase.png" alt="Gamepadly Desktop v0.5.0 のメイン画面：Joy-Con 2 ペアリングガイドと光学マウス接続状態" width="860" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/hero-ja-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/hero-ja-light.png" />
+    <img src="./assets/hero-ja-light.png" alt="Gamepadly Desktop 日本語メイン画面：Joy-Con 2 ペアリングガイドと光学マウス接続状態" width="860" />
+  </picture>
 </p>
 
 ## インタラクティブ・ペアリングガイド
@@ -41,7 +45,11 @@
 アプリ内のコントローラーカードを選ぶと、**Switch 2 Pro**・**Switch Pro**・**Joy-Con 2（L + R）** それぞれのシンクロボタンの位置と LED 点滅パターンをベクターアニメーションで直感的に確認できます。
 
 <p align="center">
-  <img src="./assets/pairing-guides.gif" alt="Switch 2 Pro、Switch Pro、Joy-Con 2 の 3 種類のペアリングガイドアニメーション" width="860" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/pairing-guides-ja-dark.gif" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/pairing-guides-ja-light.gif" />
+    <img src="./assets/pairing-guides-ja-light.gif" alt="Switch 2 Pro、Switch Pro、Joy-Con 2 の 3 種類のペアリングガイドアニメーション" width="860" />
+  </picture>
 </p>
 
 ## クイックスタート

@@ -33,7 +33,11 @@
 </p>
 
 <p align="center">
-  <img src="./assets/hero-showcase.png" alt="Gamepadly Desktop v0.5.0 界面展示：Joy-Con 2 配对引导与已连接光学鼠标状态" width="860" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/hero-zh-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/hero-zh-light.png" />
+    <img src="./assets/hero-zh-light.png" alt="Gamepadly Desktop 中文界面展示：Joy-Con 2 配对引导与已连接光学鼠标状态" width="860" />
+  </picture>
 </p>
 
 ## 内置交互式配对引导动画
@@ -41,7 +45,11 @@
 在软件主界面点击对应手柄卡片，即可对照实时矢量动画找到精确的配对键位置与指示灯闪烁方式（完整覆盖 **Switch 2 Pro**、**Switch Pro** 与 **Joy-Con 2**）：
 
 <p align="center">
-  <img src="./assets/pairing-guides-zh.gif" alt="Switch 2 Pro、Switch Pro 与 Joy-Con 2 三套实时配对引导动画" width="860" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/pairing-guides-zh-dark.gif" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/pairing-guides-zh-light.gif" />
+    <img src="./assets/pairing-guides-zh-light.gif" alt="Switch 2 Pro、Switch Pro 与 Joy-Con 2 三套实时配对引导动画" width="860" />
+  </picture>
 </p>
 
 ## 快速上手

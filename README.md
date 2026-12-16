@@ -33,7 +33,11 @@
 </p>
 
 <p align="center">
-  <img src="./assets/hero-showcase.png" alt="Gamepadly Desktop v0.5.0 studio showcase featuring Joy-Con 2 pairing guide and live connected optical mouse view" width="860" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/hero-en-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/hero-en-light.png" />
+    <img src="./assets/hero-en-light.png" alt="Gamepadly Desktop interface showing the Joy-Con 2 pairing guide and live connected optical mouse view" width="860" />
+  </picture>
 </p>
 
 ## Interactive Pairing Guides
@@ -41,7 +45,11 @@
 Click any controller card in the app to follow real-time vector guidance showing the exact Sync button and LED pattern for **Switch 2 Pro**, **Switch Pro**, and **Joy-Con 2 (L + R)**:
 
 <p align="center">
-  <img src="./assets/pairing-guides.gif" alt="Live animated pairing guides for Switch 2 Pro, Switch Pro, and Joy-Con 2" width="860" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/pairing-guides-en-dark.gif" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/pairing-guides-en-light.gif" />
+    <img src="./assets/pairing-guides-en-light.gif" alt="Live animated pairing guides for Switch 2 Pro, Switch Pro, and Joy-Con 2" width="860" />
+  </picture>
 </p>
 
 ## Quick Start
