@@ -19,6 +19,15 @@ namespace Gamepadly.Desktop.Core.VirtualPro1;
 public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
 {
     private const int StandardReportPeriodMs = 8; // 125Hz keepalive when physical input is steady
+    private const int SimpleReportKeepalivePeriodMs = 100; // 10Hz keepalive in configured 0x3F mode so DirectInput focus re-acquire stays centered
+
+    private const ControllerButtons SimpleReportButtonMask =
+        ControllerButtons.B | ControllerButtons.A | ControllerButtons.Y | ControllerButtons.X |
+        ControllerButtons.L | ControllerButtons.R | ControllerButtons.ZL | ControllerButtons.ZR |
+        ControllerButtons.Minus | ControllerButtons.Plus |
+        ControllerButtons.LeftStick | ControllerButtons.RightStick |
+        ControllerButtons.Home | ControllerButtons.Capture |
+        ControllerButtons.DPadUp | ControllerButtons.DPadDown | ControllerButtons.DPadLeft | ControllerButtons.DPadRight;
 
     private static readonly byte[] VirtualMacAddress = [0x98, 0xB6, 0xE9, 0x02, 0x00, 0x01];
     private static readonly byte[] ConfigDescriptor = SwitchPro1Descriptors.BuildConfigurationDescriptor();
@@ -45,6 +54,10 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
 
     private ulong _pushedInputSequence;
     private ulong _lastSentInputSequence;
+    private bool _initialSimpleReportPending;
+    private bool _pendingSimpleNeutralReset;
+    private bool _simpleReportHasNonNeutralState;
+    private bool _simpleReportDeliveredSinceConfig;
     private ControllerButtons _lastSimpleButtons;
     private (ushort Lx, ushort Ly, ushort Rx, ushort Ry) _lastSimpleAxes =
         (ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter);
@@ -110,7 +123,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
             }
 
             _pushedInputSequence++;
-            shouldWake = _usbStreamingEnabled || _reportMode == 0x30 || SimpleStateChangedLocked(_currentState);
+            shouldWake = IsStandardStreamingLocked() || SimpleStateChangedLocked(_currentState);
         }
 
         if (shouldWake)
@@ -128,6 +141,12 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
             _usbStreamingEnabled = false;
             _imuEnabled = false;
             _rumbleEnabled = true;
+            _initialSimpleReportPending = false;
+            _pendingSimpleNeutralReset = false;
+            _simpleReportHasNonNeutralState = false;
+            _simpleReportDeliveredSinceConfig = false;
+            _lastSimpleButtons = ControllerButtons.None;
+            _lastSimpleAxes = (ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter);
             while (_priorityReplies.TryDequeue(out _)) { }
         }
         HostAttachmentChanged?.Invoke(true);
@@ -137,7 +156,15 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
     {
         lock (_stateGate)
         {
+            _configurationValue = 0;
+            _reportMode = 0x3F;
             _usbStreamingEnabled = false;
+            _initialSimpleReportPending = false;
+            _pendingSimpleNeutralReset = false;
+            _simpleReportHasNonNeutralState = false;
+            _simpleReportDeliveredSinceConfig = false;
+            _lastSimpleButtons = ControllerButtons.None;
+            _lastSimpleAxes = (ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter);
             while (_priorityReplies.TryDequeue(out _)) { }
         }
         HostAttachmentChanged?.Invoke(false);
@@ -154,8 +181,37 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                     return HandleGetDescriptor(setup);
 
                 case 0x09: // SET_CONFIGURATION
-                    lock (_stateGate) _configurationValue = setup.ValueLow;
+                {
+                    bool shouldSignal = false;
+                    lock (_stateGate)
+                    {
+                        _configurationValue = setup.ValueLow;
+                        _pendingSimpleNeutralReset = false;
+                        _simpleReportHasNonNeutralState = false;
+                        _simpleReportDeliveredSinceConfig = false;
+                        _lastSimpleButtons = ControllerButtons.None;
+                        _lastSimpleAxes = (ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter);
+                        if (_configurationValue != 0)
+                        {
+                            if (!IsStandardStreamingLocked() && _reportMode == 0x3F)
+                            {
+                                _initialSimpleReportPending = true;
+                                shouldSignal = true;
+                            }
+                        }
+                        else
+                        {
+                            _usbStreamingEnabled = false;
+                            _reportMode = 0x3F;
+                            _initialSimpleReportPending = false;
+                        }
+                    }
+                    if (shouldSignal)
+                    {
+                        SignalInputAvailable();
+                    }
                     return UsbControlResult.Ok();
+                }
 
                 case 0x08: // GET_CONFIGURATION
                     byte cfg;
@@ -247,9 +303,14 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                 return inputReport;
             }
 
-            // 3. Wait for new input, reply, or periodic keepalive in streaming 0x30 mode.
+            // 3. Wait for new input, reply, or periodic keepalive in streaming 0x30 or configured 0x3F mode.
             bool streaming;
-            lock (_stateGate) streaming = _usbStreamingEnabled || _reportMode == 0x30;
+            bool simpleKeepalive;
+            lock (_stateGate)
+            {
+                streaming = IsStandardStreamingLocked();
+                simpleKeepalive = !streaming && _reportMode == 0x3F && _configurationValue != 0;
+            }
 
             try
             {
@@ -263,7 +324,27 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                         {
                             return lateReply;
                         }
-                        return BuildCurrentStandardReport();
+                        byte[]? keepalive = TryBuildStandardKeepaliveReport();
+                        if (keepalive is not null)
+                        {
+                            return keepalive;
+                        }
+                    }
+                }
+                else if (simpleKeepalive)
+                {
+                    bool signaled = await _inSignal.WaitAsync(SimpleReportKeepalivePeriodMs, cancellationToken).ConfigureAwait(false);
+                    if (!signaled)
+                    {
+                        if (_priorityReplies.TryDequeue(out byte[]? lateReply))
+                        {
+                            return lateReply;
+                        }
+                        byte[]? simpleReport = TryBuildSimpleKeepaliveReport();
+                        if (simpleReport is not null)
+                        {
+                            return simpleReport;
+                        }
                     }
                 }
                 else
@@ -376,8 +457,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
             {
                 lock (_stateGate)
                 {
-                    _usbStreamingEnabled = true;
-                    _reportMode = 0x30;
+                    EnterStandardStreamingLocked(0x30);
                 }
                 _log("[PRO1] Host enabled USB streaming (0x80 0x04 -> 0x30 full mode)");
                 SignalInputAvailable();
@@ -386,9 +466,14 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
 
             case 0x05: // Re-enable USB timeout
             {
+                bool shouldSignal;
                 lock (_stateGate)
                 {
-                    _usbStreamingEnabled = false;
+                    shouldSignal = EnterSimpleModeLocked();
+                }
+                if (shouldSignal)
+                {
+                    SignalInputAvailable();
                 }
                 break;
             }
@@ -418,6 +503,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
         reply[14] = subcmd;
 
         byte? newLedMask = null;
+        byte? requestedReportMode = null;
         bool emitNeutralRumble = false;
 
         switch (subcmd)
@@ -441,15 +527,20 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
             case 0x03: // Set Input Report Mode
                 if (args.Length >= 1)
                 {
-                    lock (_stateGate)
+                    byte mode = args[0];
+                    if (IsStandardReportMode(mode) || mode == 0x3F)
                     {
-                        _reportMode = args[0];
-                        if (_reportMode == 0x30 || _reportMode == 0x31)
-                        {
-                            _usbStreamingEnabled = true;
-                        }
+                        requestedReportMode = mode;
                     }
-                    _log($"[PRO1] Host set input report mode 0x{args[0]:X2}");
+                    else
+                    {
+                        reply[13] = 0x00; // NACK unsupported report mode without corrupting state
+                        _log($"[PRO1] Ignored unsupported input report mode 0x{mode:X2}");
+                    }
+                }
+                else
+                {
+                    reply[13] = 0x00;
                 }
                 break;
 
@@ -532,7 +623,28 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                 break;
         }
 
-        EnqueuePriorityReply(reply);
+        // Enqueue the 0x21 ACK and apply any report-mode transition atomically under _stateGate
+        // so ReadEndpointInAsync always delivers the ACK ahead of post-transition 0x3F/0x30 packets.
+        lock (_stateGate)
+        {
+            _priorityReplies.Enqueue(reply);
+            if (requestedReportMode is byte targetMode)
+            {
+                if (IsStandardReportMode(targetMode))
+                {
+                    EnterStandardStreamingLocked(targetMode);
+                }
+                else if (targetMode == 0x3F)
+                {
+                    EnterSimpleModeLocked();
+                }
+            }
+        }
+        if (requestedReportMode is byte appliedMode)
+        {
+            _log($"[PRO1] Host set input report mode 0x{appliedMode:X2}");
+        }
+        SignalInputAvailable();
 
         if (emitNeutralRumble)
         {
@@ -668,13 +780,24 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
     {
         lock (_stateGate)
         {
-            if (_pushedInputSequence == _lastSentInputSequence)
+            if (_priorityReplies.TryDequeue(out byte[]? priorityReply))
             {
-                return null;
+                return priorityReply;
             }
 
-            if (_usbStreamingEnabled || _reportMode == 0x30 || _reportMode == 0x31)
+            if (_pendingSimpleNeutralReset)
             {
+                _pendingSimpleNeutralReset = false;
+                return BuildAndRecordSimpleReportLocked(ControllerState.Neutral());
+            }
+
+            if (IsStandardStreamingLocked())
+            {
+                if (_pushedInputSequence == _lastSentInputSequence)
+                {
+                    return null;
+                }
+
                 _lastSentInputSequence = _pushedInputSequence;
                 return SwitchPro1HidReport.BuildStandardReport(
                     NextTimerLocked(),
@@ -683,12 +806,13 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                     _recentImu);
             }
 
-            if (_reportMode == 0x3F && SimpleStateChangedLocked(_currentState))
+            if (_reportMode == 0x3F &&
+                (_initialSimpleReportPending ||
+                 (_pushedInputSequence != _lastSentInputSequence && SimpleStateChangedLocked(_currentState))))
             {
+                _initialSimpleReportPending = false;
                 _lastSentInputSequence = _pushedInputSequence;
-                _lastSimpleButtons = _currentState.Buttons;
-                _lastSimpleAxes = (_currentState.LeftX, _currentState.LeftY, _currentState.RightX, _currentState.RightY);
-                return SwitchPro1HidReport.BuildSimpleReport(_currentState);
+                return BuildAndRecordSimpleReportLocked(_currentState);
             }
 
             return null;
@@ -699,9 +823,8 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
     {
         lock (_stateGate)
         {
-            _lastSentInputSequence = _pushedInputSequence;
             bool useSimple = requestedReportId == 0x3F ||
-                             (requestedReportId == 0x00 && !_usbStreamingEnabled && _reportMode == 0x3F);
+                             (requestedReportId == 0x00 && !IsStandardStreamingLocked() && _reportMode == 0x3F);
             if (useSimple)
             {
                 return SwitchPro1HidReport.BuildSimpleReport(_currentState);
@@ -715,10 +838,20 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
         }
     }
 
-    private byte[] BuildCurrentStandardReport()
+    private byte[]? TryBuildStandardKeepaliveReport()
     {
         lock (_stateGate)
         {
+            if (_priorityReplies.TryDequeue(out byte[]? priorityReply))
+            {
+                return priorityReply;
+            }
+
+            if (_pendingSimpleNeutralReset || !IsStandardStreamingLocked())
+            {
+                return null;
+            }
+
             _lastSentInputSequence = _pushedInputSequence;
             return SwitchPro1HidReport.BuildStandardReport(
                 NextTimerLocked(),
@@ -728,14 +861,89 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
         }
     }
 
+    private byte[]? TryBuildSimpleKeepaliveReport()
+    {
+        lock (_stateGate)
+        {
+            if (_priorityReplies.TryDequeue(out byte[]? priorityReply))
+            {
+                return priorityReply;
+            }
+
+            if (_pendingSimpleNeutralReset || IsStandardStreamingLocked() || _reportMode != 0x3F || _configurationValue == 0)
+            {
+                return null;
+            }
+
+            _initialSimpleReportPending = false;
+            _lastSentInputSequence = _pushedInputSequence;
+            return BuildAndRecordSimpleReportLocked(_currentState);
+        }
+    }
+
+    private void EnterStandardStreamingLocked(byte mode)
+    {
+        // Flush Windows' cached 0x3F HID state to neutral whenever a non-neutral 0x3F was last emitted,
+        // or when configured in 0x3F mode before the initial centered 0x3F baseline was delivered.
+        // Note: _simpleReportHasNonNeutralState is cleared only when the neutral 0x3F report is actually emitted.
+        if (_simpleReportHasNonNeutralState || (_configurationValue != 0 && !_simpleReportDeliveredSinceConfig))
+        {
+            _pendingSimpleNeutralReset = true;
+        }
+        _initialSimpleReportPending = false;
+        _usbStreamingEnabled = true;
+        _reportMode = mode;
+    }
+
+    private bool EnterSimpleModeLocked()
+    {
+        _usbStreamingEnabled = false;
+        _reportMode = 0x3F;
+        _pendingSimpleNeutralReset = false;
+        if (_configurationValue != 0)
+        {
+            _initialSimpleReportPending = true;
+            return true;
+        }
+
+        _initialSimpleReportPending = false;
+        return false;
+    }
+
+    private byte[] BuildAndRecordSimpleReportLocked(ControllerState state)
+    {
+        _lastSimpleButtons = state.Buttons & SimpleReportButtonMask;
+        _lastSimpleAxes = (state.LeftX, state.LeftY, state.RightX, state.RightY);
+        _simpleReportHasNonNeutralState = IsNonNeutralSimpleState(state);
+        _simpleReportDeliveredSinceConfig = true;
+        return SwitchPro1HidReport.BuildSimpleReport(state);
+    }
+
+    private static bool IsStandardReportMode(byte mode) =>
+        mode is 0x30 or 0x31 or 0x32 or 0x33;
+
+    private bool IsStandardStreamingLocked() =>
+        _usbStreamingEnabled || IsStandardReportMode(_reportMode);
+
     private bool SimpleStateChangedLocked(ControllerState s)
     {
-        return s.Buttons != _lastSimpleButtons ||
-               Math.Abs(s.LeftX - _lastSimpleAxes.Lx) >= 16 ||
-               Math.Abs(s.LeftY - _lastSimpleAxes.Ly) >= 16 ||
-               Math.Abs(s.RightX - _lastSimpleAxes.Rx) >= 16 ||
-               Math.Abs(s.RightY - _lastSimpleAxes.Ry) >= 16;
+        return (s.Buttons & SimpleReportButtonMask) != _lastSimpleButtons ||
+               AxisChangedForSimpleReport(s.LeftX, _lastSimpleAxes.Lx) ||
+               AxisChangedForSimpleReport(s.LeftY, _lastSimpleAxes.Ly) ||
+               AxisChangedForSimpleReport(s.RightX, _lastSimpleAxes.Rx) ||
+               AxisChangedForSimpleReport(s.RightY, _lastSimpleAxes.Ry);
     }
+
+    private static bool AxisChangedForSimpleReport(ushort current, ushort last) =>
+        Math.Abs(current - last) >= 16 ||
+        (current == ControllerState.AxisCenter && last != ControllerState.AxisCenter);
+
+    private static bool IsNonNeutralSimpleState(ControllerState s) =>
+        (s.Buttons & SimpleReportButtonMask) != ControllerButtons.None ||
+        s.LeftX != ControllerState.AxisCenter ||
+        s.LeftY != ControllerState.AxisCenter ||
+        s.RightX != ControllerState.AxisCenter ||
+        s.RightY != ControllerState.AxisCenter;
 
     private byte NextTimerLocked()
     {

@@ -85,6 +85,10 @@ public static class SwitchPro1Descriptors
         0x75, 0x04,       //   Report Size (4)
         0x95, 0x01,       //   Report Count (1) -> padding nibble (total 1 byte for hat)
         0x81, 0x01,       //   Input (Const)
+        // Reset global Physical Min/Max and Unit so hat-switch degrees (0..315 deg) do not bleed into stick axes.
+        0x35, 0x00,       //   Physical Minimum (0)
+        0x45, 0x00,       //   Physical Maximum (0 -> revert to logical bounds per HID 1.11)
+        0x65, 0x00,       //   Unit (None)
         0x05, 0x01,       //   Usage Page (Generic Desktop)
         0x09, 0x30,       //   Usage (X)
         0x09, 0x31,       //   Usage (Y)

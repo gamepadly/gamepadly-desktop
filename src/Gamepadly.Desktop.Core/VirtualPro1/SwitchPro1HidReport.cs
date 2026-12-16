@@ -74,11 +74,11 @@ public static class SwitchPro1HidReport
         BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(1, 2), buttons);
         report[3] = EncodeHat(state.Buttons);
 
-        // Simple HID mode expects 16-bit unsigned axes (Y inverted so up=0, down=65535 per HID GamePad convention).
+        // Simple HID mode expects 16-bit unsigned axes (center=32768 / 0x8000; Y inverted so up=0, down=65535 per HID GamePad convention).
         BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(4, 2), Scale12To16(state.LeftX));
-        BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(6, 2), Scale12To16((ushort)(ControllerState.AxisMax - state.LeftY)));
+        BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(6, 2), Scale12To16Inverted(state.LeftY));
         BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(8, 2), Scale12To16(state.RightX));
-        BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(10, 2), Scale12To16((ushort)(ControllerState.AxisMax - state.RightY)));
+        BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(10, 2), Scale12To16Inverted(state.RightY));
 
         return report;
     }
@@ -173,5 +173,41 @@ public static class SwitchPro1HidReport
         };
     }
 
-    private static ushort Scale12To16(ushort v12) => (ushort)((Math.Min(v12, ControllerState.AxisMax) * 65535u + 2047u) / 4095u);
+    /// <summary>
+    /// Maps a 12-bit stick axis (0..4095, center 2048) to unsigned 16-bit HID range (0..65535)
+    /// while preserving exact center (2048 -> 32768 / 0x8000) for zero-bias DirectInput centering.
+    /// </summary>
+    internal static ushort Scale12To16(ushort v12)
+    {
+        ushort clamped = Math.Min(v12, ControllerState.AxisMax);
+        if (clamped == ControllerState.AxisCenter)
+        {
+            return 32768;
+        }
+        if (clamped < ControllerState.AxisCenter)
+        {
+            return (ushort)(clamped * 16);
+        }
+        int mapped = 32768 + (int)Math.Round((clamped - ControllerState.AxisCenter) * (32767.0 / 2047.0));
+        return (ushort)Math.Clamp(mapped, 32768, ushort.MaxValue);
+    }
+
+    /// <summary>
+    /// Inverted 12-bit to 16-bit HID Y-axis mapping (up=4095 -> 0, center=2048 -> 32768, down=0 -> 65535).
+    /// </summary>
+    internal static ushort Scale12To16Inverted(ushort v12)
+    {
+        ushort clamped = Math.Min(v12, ControllerState.AxisMax);
+        if (clamped == ControllerState.AxisCenter)
+        {
+            return 32768;
+        }
+        if (clamped > ControllerState.AxisCenter)
+        {
+            int mapped = 32768 - (int)Math.Round((clamped - ControllerState.AxisCenter) * (32768.0 / 2047.0));
+            return (ushort)Math.Clamp(mapped, 0, 32768);
+        }
+        int downMapped = 32768 + (int)Math.Round((ControllerState.AxisCenter - clamped) * (32767.0 / 2048.0));
+        return (ushort)Math.Clamp(downMapped, 32768, ushort.MaxValue);
+    }
 }

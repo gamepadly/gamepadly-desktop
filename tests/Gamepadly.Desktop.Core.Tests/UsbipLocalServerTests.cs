@@ -104,6 +104,79 @@ public sealed class UsbipLocalServerTests
         Assert.Equal(0x08, data7[3]); // A button
     }
 
+    [Fact]
+    public async Task LoopbackUsbipSession_SetConfigurationEmitsCentered0x3f_AndModeTransitionsStayClean()
+    {
+        using var virtualDev = new VirtualSwitchPro1Device(busId: "1-1");
+        await using var server = new UsbipLocalServer(virtualDev, port: 0);
+        server.Start();
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var client = new TcpClient { NoDelay = true };
+        await client.ConnectAsync(IPAddress.Loopback, server.Port, cts.Token);
+        NetworkStream stream = client.GetStream();
+
+        byte[] importReq = new byte[40];
+        BuildControlOp(UsbipProtocol.OpReqImport).CopyTo(importReq, 0);
+        Encoding.ASCII.GetBytes("1-1").CopyTo(importReq, 8);
+        await stream.WriteAsync(importReq, cts.Token);
+        _ = await ReadExactAsync(stream, 8 + UsbipProtocol.DeviceHeaderSize, cts.Token);
+
+        // 1. SET_CONFIGURATION(1) queues an initial centered 0x3F report on Interrupt IN
+        await stream.WriteAsync(BuildSubmitUrb(seq: 1, dir: UsbipProtocol.DirectionOut, ep: 0, len: 0,
+            setup: [0x00, 0x09, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00], payload: []), cts.Token);
+        var (_, cfgStatus, _) = await ReadRetSubmitAsync(stream, expectInPayload: false, cts.Token);
+        Assert.Equal(0, cfgStatus);
+
+        await stream.WriteAsync(BuildSubmitUrb(seq: 2, dir: UsbipProtocol.DirectionIn, ep: 1, len: 64,
+            setup: new byte[8], payload: []), cts.Token);
+        var (retSeq2, status2, data2) = await ReadRetSubmitAsync(stream, expectInPayload: true, cts.Token);
+        Assert.Equal(2u, retSeq2);
+        Assert.Equal(0, status2);
+        Assert.Equal(0x3F, data2[0]);
+        Assert.Equal((byte)8, data2[3]);
+        Assert.Equal((ushort)32768, BinaryPrimitives.ReadUInt16LittleEndian(data2.AsSpan(4, 2)));
+        Assert.Equal((ushort)32768, BinaryPrimitives.ReadUInt16LittleEndian(data2.AsSpan(6, 2)));
+
+        // 2. Tilt stick left in 0x3F mode, then switch to 0x30 via 0x80 0x04 -> server flushes neutral 0x3F first
+        virtualDev.UpdateInputState(new ControllerState { LeftX = 200, LeftY = 2048 });
+        await stream.WriteAsync(BuildSubmitUrb(seq: 3, dir: UsbipProtocol.DirectionIn, ep: 1, len: 64,
+            setup: new byte[8], payload: []), cts.Token);
+        var (_, _, left3f) = await ReadRetSubmitAsync(stream, expectInPayload: true, cts.Token);
+        Assert.Equal(0x3F, left3f[0]);
+        Assert.True(BinaryPrimitives.ReadUInt16LittleEndian(left3f.AsSpan(4, 2)) < 5000);
+
+        await stream.WriteAsync(BuildSubmitUrb(seq: 4, dir: UsbipProtocol.DirectionOut, ep: 1, len: 2,
+            setup: new byte[8], payload: [0x80, 0x04]), cts.Token);
+        await ReadRetSubmitAsync(stream, expectInPayload: false, cts.Token);
+
+        await stream.WriteAsync(BuildSubmitUrb(seq: 5, dir: UsbipProtocol.DirectionIn, ep: 1, len: 64,
+            setup: new byte[8], payload: []), cts.Token);
+        var (_, _, flush3f) = await ReadRetSubmitAsync(stream, expectInPayload: true, cts.Token);
+        Assert.Equal(0x3F, flush3f[0]);
+        Assert.Equal((ushort)32768, BinaryPrimitives.ReadUInt16LittleEndian(flush3f.AsSpan(4, 2)));
+
+        // 3. Switch back to 0x3F via subcommand 0x03 [0x3F] -> receives 0x21 ACK then 0x3F report
+        byte[] to3f = new byte[12];
+        to3f[0] = 0x01;
+        to3f[10] = 0x03;
+        to3f[11] = 0x3F;
+        await stream.WriteAsync(BuildSubmitUrb(seq: 6, dir: UsbipProtocol.DirectionOut, ep: 1, len: to3f.Length,
+            setup: new byte[8], payload: to3f), cts.Token);
+        await ReadRetSubmitAsync(stream, expectInPayload: false, cts.Token);
+
+        await stream.WriteAsync(BuildSubmitUrb(seq: 7, dir: UsbipProtocol.DirectionIn, ep: 1, len: 64,
+            setup: new byte[8], payload: []), cts.Token);
+        var (_, _, ack) = await ReadRetSubmitAsync(stream, expectInPayload: true, cts.Token);
+        Assert.Equal(0x21, ack[0]);
+        Assert.Equal(0x03, ack[14]);
+
+        await stream.WriteAsync(BuildSubmitUrb(seq: 8, dir: UsbipProtocol.DirectionIn, ep: 1, len: 64,
+            setup: new byte[8], payload: []), cts.Token);
+        var (_, _, back3f) = await ReadRetSubmitAsync(stream, expectInPayload: true, cts.Token);
+        Assert.Equal(0x3F, back3f[0]);
+    }
+
     private static byte[] BuildControlOp(ushort code)
     {
         byte[] buf = new byte[8];
@@ -135,24 +208,24 @@ public sealed class UsbipLocalServerTests
         return buf;
     }
 
-    private static async Task<(uint Seq, int Status, byte[] Payload)> ReadRetSubmitAsync(NetworkStream s, bool expectInPayload)
+    private static async Task<(uint Seq, int Status, byte[] Payload)> ReadRetSubmitAsync(NetworkStream s, bool expectInPayload, CancellationToken cancellationToken = default)
     {
-        byte[] head = await ReadExactAsync(s, UsbipProtocol.UrbHeaderSize);
+        byte[] head = await ReadExactAsync(s, UsbipProtocol.UrbHeaderSize, cancellationToken);
         Assert.Equal(UsbipProtocol.RetSubmit, BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(0, 4)));
         uint seq = BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(4, 4));
         int status = BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(20, 4));
         int actualLen = BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(24, 4));
-        byte[] payload = expectInPayload && actualLen > 0 ? await ReadExactAsync(s, actualLen) : [];
+        byte[] payload = expectInPayload && actualLen > 0 ? await ReadExactAsync(s, actualLen, cancellationToken) : [];
         return (seq, status, payload);
     }
 
-    private static async Task<byte[]> ReadExactAsync(NetworkStream s, int count)
+    private static async Task<byte[]> ReadExactAsync(NetworkStream s, int count, CancellationToken cancellationToken = default)
     {
         byte[] buf = new byte[count];
         int offset = 0;
         while (offset < count)
         {
-            int n = await s.ReadAsync(buf.AsMemory(offset, count - offset));
+            int n = await s.ReadAsync(buf.AsMemory(offset, count - offset), cancellationToken);
             if (n == 0) throw new EndOfStreamException();
             offset += n;
         }
