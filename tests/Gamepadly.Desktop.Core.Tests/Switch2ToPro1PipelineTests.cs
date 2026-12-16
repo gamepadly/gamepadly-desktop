@@ -134,6 +134,38 @@ public sealed class Switch2ToPro1PipelineTests
         Assert.Equal(0, corrected.GyroZ);
     }
 
+    [Fact]
+    public async Task DefaultIPro2Transport_PreservesStatefulRumbleTranslatorAcrossCompressedFrames()
+    {
+        IControllerTransport transport = new FakePro2Transport();
+        var fake = (FakePro2Transport)transport;
+
+        // 1. Seed oscillator state via Format-1 absolute frame (amp code 80)
+        uint absWord = (1u << 30) | (80u << 23) | (64u << 16) | (80u << 9) | (64u << 2);
+        byte[] seed8 = new byte[8];
+        BitConverter.GetBytes(absWord).CopyTo(seed8, 0);
+        BitConverter.GetBytes(absWord).CopyTo(seed8, 4);
+        await transport.SendRumbleAsync(Gamepadly.Desktop.Core.Rumble.RumbleCommand.FromPro1HdRumble(seed8), CancellationToken.None);
+        Assert.Equal(1, fake.RumbleCount);
+        Assert.True(fake.LastRumbleActive);
+
+        // 2. Send Format-3 relative-delta frame using op=23 (ampStep=0, pitchStep=+1 -> holds active amplitude)
+        //    A stateless per-call translator would start from -256 (silence) and produce inactive rumble!
+        uint deltaHoldWord = (3u << 30) | (23u << 25) | (23u << 20) | (23u << 15) | (23u << 10) | (23u << 5) | 23u;
+        byte[] delta8 = new byte[8];
+        BitConverter.GetBytes(deltaHoldWord).CopyTo(delta8, 0);
+        BitConverter.GetBytes(deltaHoldWord).CopyTo(delta8, 4);
+        await transport.SendRumbleAsync(Gamepadly.Desktop.Core.Rumble.RumbleCommand.FromPro1HdRumble(delta8), CancellationToken.None);
+        Assert.Equal(2, fake.RumbleCount);
+        Assert.True(fake.LastRumbleActive);
+
+        // 3. ResetRumbleState clears translator state so the same delta-hold frame starts from silence
+        transport.ResetRumbleState();
+        await transport.SendRumbleAsync(Gamepadly.Desktop.Core.Rumble.RumbleCommand.FromPro1HdRumble(delta8), CancellationToken.None);
+        Assert.Equal(3, fake.RumbleCount);
+        Assert.False(fake.LastRumbleActive);
+    }
+
     private sealed class FakePro2Transport : IPro2Transport
     {
         public string TransportName => "Fake";

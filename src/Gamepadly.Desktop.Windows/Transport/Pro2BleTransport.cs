@@ -94,6 +94,7 @@ public sealed class Pro2BleTransport : IPro2Transport
     private CancellationTokenSource? _watchdogCts;
     private Task? _watchdogTask;
     private readonly SemaphoreSlim _rumbleSignal = new(0, 1);
+    private readonly SemaphoreSlim _rumbleWriteGate = new(1, 1);
     private readonly SemaphoreSlim _cmdWriteGate = new(1, 1);
 
     private byte[]? _pendingRumblePacket;
@@ -1504,43 +1505,68 @@ public sealed class Pro2BleTransport : IPro2Transport
         GattCharacteristic? ch = _rumbleChar;
         if (ch is null) return;
 
-        byte seq;
         lock (_gate)
         {
-            seq = (byte)(_rumbleSeq++ & 0x0F);
             _pendingRumblePacket = null;
             _pendingRumbleIsStop = false;
         }
 
-        byte[] stop = Pro2RumbleEncoder.BuildNeutralBlePacket(seq);
+        bool entered = false;
         try
         {
+            await _rumbleWriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            entered = true;
+
+            byte seq;
+            lock (_gate)
+            {
+                seq = (byte)(_rumbleSeq++ & 0x0F);
+                _pendingRumblePacket = null;
+                _pendingRumbleIsStop = false;
+            }
+
+            byte[] stop = Pro2RumbleEncoder.BuildNeutralBlePacket(seq);
             await WriteRumbleBufferAsync(ch, stop, cancellationToken).ConfigureAwait(false);
         }
-        catch { /* best effort on shutdown */ }
+        catch { /* best effort on shutdown or hot-swap */ }
+        finally
+        {
+            if (entered)
+            {
+                try { _rumbleWriteGate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
     }
 
     public async ValueTask SetPlayerLedAsync(byte ledMask, CancellationToken cancellationToken)
     {
         GattCharacteristic? ch = _cmdChar;
-        if (!IsConnected || ch is null) return;
+        if (!IsConnected || ch is null || Volatile.Read(ref _disposed)) return;
 
         byte[] cmd = Pro2ProtocolConstants.BuildBlePlayerLedCommand(ledMask);
-        await _cmdWriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool entered = false;
         try
         {
+            await _cmdWriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            entered = true;
+            if (!IsConnected || Volatile.Read(ref _disposed)) return;
             GattWriteOption option = (ch.CharacteristicProperties & GattCharacteristicProperties.WriteWithoutResponse) != 0
                 ? GattWriteOption.WriteWithoutResponse
                 : GattWriteOption.WriteWithResponse;
             await ch.WriteValueAsync(cmd.AsBuffer(), option).AsTask(cancellationToken).ConfigureAwait(false);
         }
+        catch (ObjectDisposedException) { /* disposed during concurrent LED sync */ }
+        catch (OperationCanceledException) { /* cancelled during disconnect */ }
         catch (Exception ex)
         {
             _log($"[BLE] Player LED write warning: {ex.Message}");
         }
         finally
         {
-            _cmdWriteGate.Release();
+            if (entered)
+            {
+                try { _cmdWriteGate.Release(); } catch (ObjectDisposedException) { }
+            }
         }
     }
 
@@ -1556,20 +1582,29 @@ public sealed class Pro2BleTransport : IPro2Transport
             {
                 break;
             }
-
-            byte[]? packet;
-            lock (_gate)
+            catch (ObjectDisposedException)
             {
-                packet = _pendingRumblePacket;
-                _pendingRumblePacket = null;
-                _pendingRumbleIsStop = false;
+                break;
             }
 
-            if (packet is null || _rumbleChar is null) continue;
-
+            bool entered = false;
             try
             {
-                GattCommunicationStatus status = await WriteRumbleBufferAsync(_rumbleChar, packet, ct).ConfigureAwait(false);
+                await _rumbleWriteGate.WaitAsync(ct).ConfigureAwait(false);
+                entered = true;
+
+                byte[]? packet;
+                lock (_gate)
+                {
+                    packet = _pendingRumblePacket;
+                    _pendingRumblePacket = null;
+                    _pendingRumbleIsStop = false;
+                }
+
+                GattCharacteristic? ch = _rumbleChar;
+                if (packet is null || ch is null) continue;
+
+                GattCommunicationStatus status = await WriteRumbleBufferAsync(ch, packet, ct).ConfigureAwait(false);
                 if (status == GattCommunicationStatus.Success)
                 {
                     Interlocked.Increment(ref _rumblePacketsSent);
@@ -1579,7 +1614,18 @@ public sealed class Pro2BleTransport : IPro2Transport
             {
                 break;
             }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
             catch { /* transient BLE write error */ }
+            finally
+            {
+                if (entered)
+                {
+                    try { _rumbleWriteGate.Release(); } catch (ObjectDisposedException) { }
+                }
+            }
         }
     }
 
@@ -1661,6 +1707,7 @@ public sealed class Pro2BleTransport : IPro2Transport
         _services.Clear();
         _device?.Dispose();
         _rumbleSignal.Dispose();
+        _rumbleWriteGate.Dispose();
         _cmdWriteGate.Dispose();
     }
 }

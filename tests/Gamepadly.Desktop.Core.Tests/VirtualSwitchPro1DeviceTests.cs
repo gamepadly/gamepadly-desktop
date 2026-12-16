@@ -153,4 +153,56 @@ public sealed class VirtualSwitchPro1DeviceTests
         Assert.Equal(short.MaxValue, extreme.AccelY);
         Assert.Equal(short.MaxValue, extreme.GyroY);
     }
+
+    [Fact]
+    public async Task Subcommand0x48DisableVibration_EmitsNeutralStopRumble_AndGetReportHonorsSimple0x3fMode()
+    {
+        var dev = new VirtualSwitchPro1Device();
+        dev.OnHostAttached();
+
+        var receivedCommands = new List<Gamepadly.Desktop.Core.Rumble.RumbleCommand>();
+        dev.RumbleCommandReceived += cmd => receivedCommands.Add(cmd);
+
+        // In initial 0x3F simple mode, GET_REPORT with reportId=0x00 or 0x3F returns 12-byte 0x3F report
+        var getDefault = dev.HandleControlTransfer(new UsbSetupPacket(0xA1, 0x01, 0x0100, 0, 64), []);
+        Assert.Equal(0, getDefault.Status);
+        Assert.Equal(SwitchPro1HidReport.SimpleReportLength, getDefault.Data.Length);
+        Assert.Equal(0x3F, getDefault.Data[0]);
+
+        var getExplicit3F = dev.HandleControlTransfer(new UsbSetupPacket(0xA1, 0x01, 0x013F, 0, 64), []);
+        Assert.Equal(0, getExplicit3F.Status);
+        Assert.Equal(SwitchPro1HidReport.SimpleReportLength, getExplicit3F.Data.Length);
+        Assert.Equal(0x3F, getExplicit3F.Data[0]);
+
+        // Explicit reportId=0x30 returns 64-byte standard report
+        var getExplicit30 = dev.HandleControlTransfer(new UsbSetupPacket(0xA1, 0x01, 0x0130, 0, 64), []);
+        Assert.Equal(0, getExplicit30.Status);
+        Assert.Equal(SwitchPro1HidReport.StandardReportLength, getExplicit30.Data.Length);
+        Assert.Equal(0x30, getExplicit30.Data[0]);
+
+        // Switch to streaming 0x30 mode -> default GET_REPORT (0x00) now returns 64-byte 0x30,
+        // while explicit 0x3F still returns 12-byte 0x3F
+        Assert.Equal(0, dev.HandleEndpointOut(1, [0x80, 0x04]));
+        var getStreamingDefault = dev.HandleControlTransfer(new UsbSetupPacket(0xA1, 0x01, 0x0100, 0, 64), []);
+        Assert.Equal(SwitchPro1HidReport.StandardReportLength, getStreamingDefault.Data.Length);
+        Assert.Equal(0x30, getStreamingDefault.Data[0]);
+
+        var getStreaming3F = dev.HandleControlTransfer(new UsbSetupPacket(0xA1, 0x01, 0x013F, 0, 64), []);
+        Assert.Equal(SwitchPro1HidReport.SimpleReportLength, getStreaming3F.Data.Length);
+        Assert.Equal(0x3F, getStreaming3F.Data[0]);
+
+        // Subcommand 0x48 [0x00] disables vibration and must emit RumbleCommand.Neutral to stop active motors
+        byte[] disableVib = new byte[12];
+        disableVib[0] = 0x01;
+        disableVib[10] = 0x48;
+        disableVib[11] = 0x00;
+        Assert.Equal(0, dev.HandleEndpointOut(1, disableVib));
+        Assert.False(dev.RumbleEnabled);
+        Assert.Contains(receivedCommands, c => c.Kind == Gamepadly.Desktop.Core.Rumble.RumbleCommandKind.Neutral);
+
+        byte[]? ack = await dev.ReadEndpointInAsync(1, 64, CancellationToken.None);
+        Assert.NotNull(ack);
+        Assert.Equal(0x21, ack![0]);
+        Assert.Equal(0x48, ack[14]);
+    }
 }

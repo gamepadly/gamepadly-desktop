@@ -9,7 +9,7 @@
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource CardBg}"
-        FontFamily="Segoe UI, Microsoft YaHei UI"
+        FontFamily="Segoe UI, Yu Gothic UI, Microsoft YaHei UI"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True"
@@ -301,40 +301,40 @@
                     <!-- 4-column Live Telemetry Strip (shown when connected below the controller cards) -->
                     <Grid x:Name="TelemetryStripGrid" Margin="0,10,0,0" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="8" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="8" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="8" />
-                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1.12*" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="0.86*" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="1.16*" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="0.86*" />
                         </Grid.ColumnDefinitions>
 
-                        <Border Grid.Column="0" Background="{StaticResource CardBg}" CornerRadius="8" Padding="9,7">
+                        <Border Grid.Column="0" Background="{StaticResource CardBg}" CornerRadius="8" Padding="7,6">
                             <StackPanel>
                                 <TextBlock x:Name="MetricBatteryLabel" Text="Battery" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="MetricBatteryValue" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="MetricBatteryValue" Text="-" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
 
-                        <Border Grid.Column="2" Background="{StaticResource CardBg}" CornerRadius="8" Padding="9,7">
+                        <Border Grid.Column="2" Background="{StaticResource CardBg}" CornerRadius="8" Padding="7,6">
                             <StackPanel>
                                 <TextBlock x:Name="MetricRateLabel" Text="Rate" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="MetricRateValue" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="MetricRateValue" Text="-" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
 
-                        <Border Grid.Column="4" Background="{StaticResource CardBg}" CornerRadius="8" Padding="9,7">
+                        <Border Grid.Column="4" Background="{StaticResource CardBg}" CornerRadius="8" Padding="7,6">
                             <StackPanel>
                                 <TextBlock x:Name="MetricVirtualLabel" Text="Virtual" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="MetricVirtualValue" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="MetricVirtualValue" Text="-" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
 
-                        <Border Grid.Column="6" Background="{StaticResource CardBg}" CornerRadius="8" Padding="9,7">
+                        <Border Grid.Column="6" Background="{StaticResource CardBg}" CornerRadius="8" Padding="7,6">
                             <StackPanel>
                                 <TextBlock x:Name="MetricGyroLabel" Text="Gyro" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="MetricGyroValue" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="MetricGyroValue" Text="-" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
                     </Grid>
@@ -403,10 +403,14 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                        <TextBlock x:Name="DriverLabel" Text="Virtual Driver" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource WarnInk}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="DriverStatusInlineText" Text=" · Not Installed" FontSize="12" Foreground="{StaticResource WarnInk}" VerticalAlignment="Center" />
-                    </StackPanel>
+                    <Grid VerticalAlignment="Center" Margin="0,0,10,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="DriverLabel" Grid.Column="0" Text="Virtual Driver" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource WarnInk}" VerticalAlignment="Center" MaxWidth="135" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="DriverStatusInlineText" Grid.Column="1" Text=" · Not Installed" FontSize="12" Foreground="{StaticResource WarnInk}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Grid>
 
                     <Button x:Name="DriverActionButton"
                             Grid.Column="1"
@@ -759,7 +763,7 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" MinWidth="12" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
@@ -782,6 +786,8 @@
                                            FontSize="11.5"
                                            Foreground="{StaticResource InkSecondary}"
                                            VerticalAlignment="Center"
+                                           MaxWidth="210"
+                                           TextTrimming="CharacterEllipsis"
                                            Margin="0,0,7,0" />
                                 <Path x:Name="TuningChevron"
                                       Data="M1,1 L4.5,4.5 L8,1"

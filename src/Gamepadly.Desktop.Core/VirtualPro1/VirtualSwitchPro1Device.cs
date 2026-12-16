@@ -201,7 +201,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                     return UsbControlResult.Ok();
 
                 case 0x01: // GET_REPORT
-                    return UsbControlResult.Ok(BuildCurrentStandardReport());
+                    return UsbControlResult.Ok(BuildCurrentGetReport(setup.ValueLow));
 
                 default:
                     return UsbControlResult.Stall();
@@ -418,6 +418,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
         reply[14] = subcmd;
 
         byte? newLedMask = null;
+        bool emitNeutralRumble = false;
 
         switch (subcmd)
         {
@@ -514,8 +515,13 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
             case 0x48: // Enable Vibration
                 if (args.Length >= 1)
                 {
-                    lock (_stateGate) _rumbleEnabled = args[0] != 0;
-                    _log($"[PRO1] Host set vibration enabled={args[0] != 0}");
+                    bool enabled = args[0] != 0;
+                    lock (_stateGate) _rumbleEnabled = enabled;
+                    if (!enabled)
+                    {
+                        emitNeutralRumble = true;
+                    }
+                    _log($"[PRO1] Host set vibration enabled={enabled}");
                 }
                 break;
 
@@ -527,6 +533,13 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
         }
 
         EnqueuePriorityReply(reply);
+
+        if (emitNeutralRumble)
+        {
+            byte[] neutral = XboxRumbleToHdRumbleSynthesizer.Pro1NeutralPair.ToArray();
+            RumbleReceived?.Invoke(neutral);
+            RumbleCommandReceived?.Invoke(RumbleCommand.Neutral);
+        }
 
         if (newLedMask.HasValue)
         {
@@ -679,6 +692,26 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
             }
 
             return null;
+        }
+    }
+
+    private byte[] BuildCurrentGetReport(byte requestedReportId)
+    {
+        lock (_stateGate)
+        {
+            _lastSentInputSequence = _pushedInputSequence;
+            bool useSimple = requestedReportId == 0x3F ||
+                             (requestedReportId == 0x00 && !_usbStreamingEnabled && _reportMode == 0x3F);
+            if (useSimple)
+            {
+                return SwitchPro1HidReport.BuildSimpleReport(_currentState);
+            }
+
+            return SwitchPro1HidReport.BuildStandardReport(
+                NextTimerLocked(),
+                _currentState,
+                _imuEnabled,
+                _recentImu);
         }
     }
 

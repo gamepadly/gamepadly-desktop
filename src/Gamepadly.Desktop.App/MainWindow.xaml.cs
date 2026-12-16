@@ -237,40 +237,80 @@ public partial class MainWindow : Window
                 ? PairingControllerModel.Switch1Pro
                 : PairingControllerModel.Switch2Pro;
 
-        if (_selectedGuideModel == PairingControllerModel.JoyCon2 &&
-            _settings.ConnectionMode == ConnectionModePreference.Usb &&
-            !_scanningBle &&
+        if (!_scanningBle &&
             _service.Lifecycle is BridgeLifecycleState.Disconnected or BridgeLifecycleState.Error)
         {
-            _settings = _settings with { ConnectionMode = ConnectionModePreference.Ble };
-            bool prevInit = _initializing;
-            _initializing = true;
-            try
+            if (_selectedGuideModel == PairingControllerModel.JoyCon2)
             {
-                ModeAutoRadio.IsChecked = false;
-                ModeBleRadio.IsChecked = true;
-                ModeUsbRadio.IsChecked = false;
-            }
-            finally
-            {
-                _initializing = prevInit;
-            }
+                bool modeChanged = false;
+                if (_settings.ConnectionMode == ConnectionModePreference.Usb)
+                {
+                    _settings = _settings with { ConnectionMode = ConnectionModePreference.Ble };
+                    bool prevInit = _initializing;
+                    _initializing = true;
+                    try
+                    {
+                        ModeAutoRadio.IsChecked = false;
+                        ModeBleRadio.IsChecked = true;
+                        ModeUsbRadio.IsChecked = false;
+                    }
+                    finally
+                    {
+                        _initializing = prevInit;
+                    }
 
-            ClearLocalError();
-            _detectedUsbDevices = _service.GetConnectedUsbDevices();
-            _detectedPro1Devices = _service.GetConnectedPro1Devices();
-            DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
-            _userOverrodePro1Output = false;
-            RebuildDeviceList(
-                _lastBleCandidates,
-                selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
-                selectedPro1HidPath: currentSel?.Pro1HidPath,
-                selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
-                selectedJoyCon2Key: currentSel?.JoyCon2Key);
-            SaveSettingsSafe();
+                    ClearLocalError();
+                    _detectedUsbDevices = _service.GetConnectedUsbDevices();
+                    _detectedPro1Devices = _service.GetConnectedPro1Devices();
+                    _userOverrodePro1Output = false;
+                    modeChanged = true;
+                }
+
+                DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
+                string? targetJc2Key = currentSel?.IsJoyCon2 == true
+                    ? currentSel.JoyCon2Key
+                    : ResolveAvailableJoyCon2Key(_lastBleCandidates, _settings);
+                if (modeChanged || currentSel?.IsJoyCon2 != true)
+                {
+                    RebuildDeviceList(
+                        _lastBleCandidates,
+                        selectedBleAddress: null,
+                        selectedJoyCon2Key: targetJc2Key);
+                }
+
+                if (modeChanged)
+                {
+                    SaveSettingsSafe();
+                }
+            }
+            else if (_selectedGuideModel == PairingControllerModel.Switch2Pro)
+            {
+                DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
+                if (currentSel?.IsJoyCon2 == true)
+                {
+                    RebuildDeviceList(
+                        _lastBleCandidates,
+                        selectedBleAddress: _settings.LastBleAddress);
+                }
+            }
         }
 
         RefreshFromService();
+    }
+
+    private static string? ResolveAvailableJoyCon2Key(
+        IReadOnlyList<BleScanCandidate>? candidates,
+        BridgeSettings settings)
+    {
+        bool hasLeft = (candidates?.Any(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Left) == true) ||
+                       !string.IsNullOrWhiteSpace(settings.LastJoyCon2LeftAddress);
+        bool hasRight = (candidates?.Any(c => c.DeviceKind == Switch2BleDeviceKind.JoyCon2Right) == true) ||
+                        !string.IsNullOrWhiteSpace(settings.LastJoyCon2RightAddress);
+
+        if (hasLeft && hasRight) return BridgeSettings.PreferredTargetJoyCon2Pair;
+        if (hasLeft) return BridgeSettings.PreferredTargetJoyCon2Left;
+        if (hasRight) return BridgeSettings.PreferredTargetJoyCon2Right;
+        return null;
     }
 
     internal void ConfigureScreenshotPreview(
@@ -598,7 +638,19 @@ public partial class MainWindow : Window
         ModeBleRadio.IsChecked = _settings.ConnectionMode == ConnectionModePreference.Ble;
         ModeUsbRadio.IsChecked = _settings.ConnectionMode == ConnectionModePreference.Usb;
 
-        RebuildDeviceList(_lastBleCandidates, selectedBleAddress: _settings.LastBleAddress);
+        var (initialBleAddr, initialJc2Key) = _settings.ResolveInitialWirelessSelection();
+        if (initialJc2Key is not null && _settings.ConnectionMode != ConnectionModePreference.Usb)
+        {
+            _selectedGuideModel = PairingControllerModel.JoyCon2;
+            GuideModelPro2Radio.IsChecked = false;
+            GuideModelPro1Radio.IsChecked = false;
+            GuideModelJoyCon2Radio.IsChecked = true;
+        }
+
+        RebuildDeviceList(
+            _lastBleCandidates,
+            selectedBleAddress: initialBleAddr,
+            selectedJoyCon2Key: initialJc2Key);
         RebuildOutputAndLayoutLists(_settings.OutputProfile, _settings.FaceButtonLayout);
         RebuildBackButtonLists(_settings.GripLeftTarget, _settings.GripRightTarget);
         RebuildLanguageList(selectedCode: _settings.Language);
@@ -957,13 +1009,7 @@ public partial class MainWindow : Window
                 _detectedUsbDevices = _service.GetConnectedUsbDevices();
                 _detectedPro1Devices = _service.GetConnectedPro1Devices();
                 _conflictingInputApps = [];
-                DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
-                RebuildDeviceList(
-                    _lastBleCandidates,
-                    selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
-                    selectedPro1HidPath: currentSel?.Pro1HidPath,
-                    selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
-                    selectedJoyCon2Key: currentSel?.JoyCon2Key);
+                RebuildDeviceListPreservingSelection();
             }
             if (snap.Lifecycle == BridgeLifecycleState.Connected)
             {
@@ -1094,7 +1140,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                MetricBatteryValue.FontSize = 12.5;
+                MetricBatteryValue.FontSize = 12.0;
                 MetricBatteryValue.ToolTip = null;
                 BatteryInfo bat = snap.LatestState.Battery;
                 if (bat.HasLevel)
@@ -1131,7 +1177,7 @@ public partial class MainWindow : Window
         else
         {
             HeaderSubtitleText.Text = "Switch Pro & Joy-Con 2";
-            MetricBatteryValue.FontSize = 12.5;
+            MetricBatteryValue.FontSize = 12.0;
             MetricBatteryValue.ToolTip = null;
             MetricBatteryValue.Text = "—";
             MetricRateValue.Text = "—";
@@ -1356,6 +1402,19 @@ public partial class MainWindow : Window
             selectedPro1Path = selected?.Pro1HidPath;
             selectedUnpairedPro1 = selected?.UnpairedPro1;
             selectedJoyCon2 = selected?.JoyCon2Target;
+
+            if (selectedJoyCon2 is null &&
+                selectedAddr is null &&
+                selectedPro1Path is null &&
+                selectedUnpairedPro1 is null &&
+                _selectedGuideModel == PairingControllerModel.JoyCon2)
+            {
+                selectedJoyCon2 = new JoyCon2ConnectTarget(
+                    LeftAddress: null,
+                    RightAddress: null,
+                    AllowCompanionHotJoin: true,
+                    IsRememberedFallback: false);
+            }
         }
         bool fromFreshScan = IsSelectionFromFreshScan(selectedAddr, selectedJoyCon2);
         await _service.ConnectAsync(
@@ -1864,18 +1923,26 @@ public partial class MainWindow : Window
                         LastBleName = foundPro2.Name
                     };
                 }
-                _settings = updated;
-                SaveSettingsSafe();
-
                 if (Pro2ProtocolConstants.IsJoyCon2(bleFound[0].DeviceKind))
                 {
                     string jc2Key = foundJc2L is not null && foundJc2R is not null
-                        ? "jc2:pair"
-                        : foundJc2L is not null ? "jc2:left" : "jc2:right";
+                        ? BridgeSettings.PreferredTargetJoyCon2Pair
+                        : foundJc2L is not null
+                            ? BridgeSettings.PreferredTargetJoyCon2Left
+                            : BridgeSettings.PreferredTargetJoyCon2Right;
+                    updated = updated with { LastPreferredWirelessDevice = jc2Key };
+                    _settings = updated;
+                    SaveSettingsSafe();
                     RebuildDeviceList(bleFound, selectedJoyCon2Key: jc2Key);
                 }
                 else
                 {
+                    if (foundPro2 is not null)
+                    {
+                        updated = updated with { LastPreferredWirelessDevice = BridgeSettings.PreferredTargetPro2 };
+                    }
+                    _settings = updated;
+                    SaveSettingsSafe();
                     RebuildDeviceList(bleFound, selectedBleAddress: bleFound[0].FormattedAddress);
                 }
             }
@@ -1889,13 +1956,7 @@ public partial class MainWindow : Window
             }
             else if (bleError is not null)
             {
-                DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
-                RebuildDeviceList(
-                    _lastBleCandidates,
-                    selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
-                    selectedPro1HidPath: currentSel?.Pro1HidPath,
-                    selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
-                    selectedJoyCon2Key: currentSel?.JoyCon2Key);
+                RebuildDeviceListPreservingSelection();
                 if (bleError is BleScanException bleEx)
                 {
                     _localErrorReason = bleEx.Reason;
@@ -1910,13 +1971,7 @@ public partial class MainWindow : Window
             {
                 _lastBleCandidates = null;
                 _lastBleScanCompletedTicks = 0;
-                DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
-                RebuildDeviceList(
-                    _lastBleCandidates,
-                    selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
-                    selectedPro1HidPath: currentSel?.Pro1HidPath,
-                    selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
-                    selectedJoyCon2Key: currentSel?.JoyCon2Key);
+                RebuildDeviceListPreservingSelection();
                 bool hasVisiblePro1 = _settings.ConnectionMode == ConnectionModePreference.Ble
                     ? _detectedPro1Devices.Any(d => d.Bus == Pro1ConnectionBus.Bluetooth)
                     : _detectedPro1Devices.Count > 0;
@@ -1983,15 +2038,9 @@ public partial class MainWindow : Window
         _detectedUsbDevices = _service.GetConnectedUsbDevices();
         _detectedPro1Devices = _service.GetConnectedPro1Devices();
 
-        DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
         _userOverrodePro1Output = false;
         _settings = _settings with { ConnectionMode = mode };
-        RebuildDeviceList(
-            _lastBleCandidates,
-            selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
-            selectedPro1HidPath: currentSel?.Pro1HidPath,
-            selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
-            selectedJoyCon2Key: currentSel?.JoyCon2Key);
+        RebuildDeviceListPreservingSelection();
         SaveSettingsSafe();
         RefreshFromService();
     }
@@ -2029,11 +2078,20 @@ public partial class MainWindow : Window
 
         try
         {
-            await _service.SwitchOutputProfileAsync(
+            bool switched = await _service.SwitchOutputProfileAsync(
                 choice.Profile,
                 allowPro1ToPro1: true,
                 checkAntiCheat: _settings.AntiCheatAutoPause,
                 ct: switchCts.Token);
+            if (!switched)
+            {
+                BridgeStatusSnapshot postSnap = _service.GetSnapshot();
+                if (postSnap.Lifecycle == BridgeLifecycleState.Connected && postSnap.ActiveOutputProfile.HasValue)
+                {
+                    _settings = _settings with { OutputProfile = postSnap.ActiveOutputProfile.Value };
+                    SaveSettingsSafe();
+                }
+            }
         }
         catch (OperationCanceledException)
         {
@@ -2106,15 +2164,29 @@ public partial class MainWindow : Window
         RebuildLanguageList(selectedCode: choice.Code);
         RebuildOutputAndLayoutLists(_settings.OutputProfile, _settings.FaceButtonLayout);
         RebuildBackButtonLists(_settings.GripLeftTarget, _settings.GripRightTarget);
-        DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
-        RebuildDeviceList(
-            _lastBleCandidates,
-            selectedBleAddress: currentSel?.BleAddress ?? _settings.LastBleAddress,
-            selectedPro1HidPath: currentSel?.Pro1HidPath,
-            selectedUnpairedPro1DeviceId: currentSel?.UnpairedPro1?.DeviceId,
-            selectedJoyCon2Key: currentSel?.JoyCon2Key);
+        RebuildDeviceListPreservingSelection();
         RefreshFromService();
         LanguageChanged?.Invoke();
+    }
+
+    private void RebuildDeviceListPreservingSelection()
+    {
+        if (BleDeviceCombo.SelectedItem is DeviceComboItem currentSel)
+        {
+            RebuildDeviceList(
+                _lastBleCandidates,
+                selectedBleAddress: currentSel.BleAddress,
+                selectedPro1HidPath: currentSel.Pro1HidPath,
+                selectedUnpairedPro1DeviceId: currentSel.UnpairedPro1?.DeviceId,
+                selectedJoyCon2Key: currentSel.JoyCon2Key);
+            return;
+        }
+
+        var (fallbackBle, fallbackJc2) = _settings.ResolveInitialWirelessSelection();
+        RebuildDeviceList(
+            _lastBleCandidates,
+            selectedBleAddress: fallbackBle,
+            selectedJoyCon2Key: fallbackJc2);
     }
 
     private void OnBleDeviceSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -2122,21 +2194,53 @@ public partial class MainWindow : Window
         if (_initializing) return;
         if (BleDeviceCombo.SelectedItem is DeviceComboItem item)
         {
-            if (item.IsPro1 || item.IsJoyCon2)
+            if (item.IsPro1)
             {
                 // Visually default Switch 1 Pro selections to Xbox 360 via RefreshFromService()
                 // without overwriting the user's saved Switch 2 Pro preference on disk.
                 _userOverrodePro1Output = false;
             }
-            else
+            else if (item.IsJoyCon2)
+            {
+                _userOverrodePro1Output = false;
+                BridgeSettings updated = _settings;
+                if (!string.IsNullOrWhiteSpace(item.JoyCon2Target?.LeftAddress))
+                {
+                    updated = updated with { LastJoyCon2LeftAddress = item.JoyCon2Target.LeftAddress };
+                }
+                if (!string.IsNullOrWhiteSpace(item.JoyCon2Target?.RightAddress))
+                {
+                    updated = updated with { LastJoyCon2RightAddress = item.JoyCon2Target.RightAddress };
+                }
+
+                string? prefKey = BridgeSettings.NormalizePreferredWirelessDevice(item.JoyCon2Key) ??
+                                  (!string.IsNullOrWhiteSpace(item.JoyCon2Target?.LeftAddress) && !string.IsNullOrWhiteSpace(item.JoyCon2Target?.RightAddress)
+                                      ? BridgeSettings.PreferredTargetJoyCon2Pair
+                                      : !string.IsNullOrWhiteSpace(item.JoyCon2Target?.LeftAddress)
+                                          ? BridgeSettings.PreferredTargetJoyCon2Left
+                                          : BridgeSettings.PreferredTargetJoyCon2Right);
+                _settings = updated with { LastPreferredWirelessDevice = prefKey };
+                SaveSettingsSafe();
+            }
+            else if (!string.IsNullOrWhiteSpace(item.BleAddress))
             {
                 _userOverrodePro1Output = false;
                 _settings = _settings with
                 {
                     LastBleAddress = item.BleAddress,
-                    LastBleName = item.BleAddress is null ? null : item.DeviceName
+                    LastBleName = item.DeviceName,
+                    LastPreferredWirelessDevice = BridgeSettings.PreferredTargetPro2
                 };
                 SaveSettingsSafe();
+            }
+            else
+            {
+                // User explicitly chose "Auto-discover nearby": clear all remembered wireless MACs
+                // (both Switch 2 Pro and Joy-Con 2) so old addresses can be forgotten cleanly.
+                _userOverrodePro1Output = false;
+                _settings = _settings.ClearRememberedWirelessDevices();
+                SaveSettingsSafe();
+                RebuildDeviceList(_lastBleCandidates);
             }
 
             RefreshFromService();
@@ -2437,7 +2541,12 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (_allowClose) return;
-            _settings = _settings with { LastBleAddress = address, LastBleName = name };
+            _settings = _settings with
+            {
+                LastBleAddress = address,
+                LastBleName = name,
+                LastPreferredWirelessDevice = BridgeSettings.PreferredTargetPro2
+            };
             SaveSettingsSafe();
             RebuildDeviceList(_lastBleCandidates, selectedBleAddress: address);
         });
@@ -2448,6 +2557,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (_allowClose) return;
+            DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
             BridgeSettings updated = _settings;
             if (!string.IsNullOrWhiteSpace(leftAddress))
             {
@@ -2457,19 +2567,25 @@ public partial class MainWindow : Window
             {
                 updated = updated with { LastJoyCon2RightAddress = rightAddress };
             }
+
+            string? jc2Key = BridgeSettings.ResolveJoyCon2SelectionAfterMembershipUpdate(
+                currentSel?.JoyCon2Key ?? updated.LastPreferredWirelessDevice,
+                leftAddress,
+                rightAddress,
+                updated.LastJoyCon2LeftAddress,
+                updated.LastJoyCon2RightAddress);
+
+            if (!string.IsNullOrWhiteSpace(jc2Key))
+            {
+                updated = updated with { LastPreferredWirelessDevice = jc2Key };
+            }
+
             if (!Equals(updated, _settings))
             {
                 _settings = updated;
                 SaveSettingsSafe();
             }
 
-            string? jc2Key = !string.IsNullOrWhiteSpace(leftAddress) && !string.IsNullOrWhiteSpace(rightAddress)
-                ? "jc2:pair"
-                : !string.IsNullOrWhiteSpace(leftAddress)
-                    ? "jc2:left"
-                    : !string.IsNullOrWhiteSpace(rightAddress)
-                        ? "jc2:right"
-                        : null;
             RebuildDeviceList(_lastBleCandidates, selectedJoyCon2Key: jc2Key);
         });
     }

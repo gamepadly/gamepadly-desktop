@@ -462,4 +462,88 @@ public sealed class Pro1ReportParserTests
         Assert.Equal((ushort)1470, normalizer.Profile.RangeRightMinusY);
         Assert.Equal((ushort)1490, normalizer.Profile.RangeRightPlusY);
     }
+
+    [Fact]
+    public void Simple0x3fFallback_NormalizesFull16BitRangeWithoutOuterClipping_AndResetSessionRestoresDefaultRanges()
+    {
+        var normalizer = new StickNormalizer { Deadzones = StickDeadzoneConfig.Zero };
+        var parser = new Pro1ReportParser(normalizer);
+
+        // 78% right deflection on LeftX (58368) must NOT clip to 4095 (was clipped at 78% by 1600-range raw SPI normalizer)
+        // Center 32768 on RightX and RightY must normalize to exact 2048
+        byte[] simple = new byte[12];
+        simple[0] = 0x3F;
+        simple[3] = 8; // Neutral hat
+        BinaryPrimitives.WriteUInt16LittleEndian(simple.AsSpan(4, 2), 58368); // +78.1% X
+        BinaryPrimitives.WriteUInt16LittleEndian(simple.AsSpan(6, 2), 16384); // +50% Y (inverted: 0=up)
+        BinaryPrimitives.WriteUInt16LittleEndian(simple.AsSpan(8, 2), 32768); // exact center
+        BinaryPrimitives.WriteUInt16LittleEndian(simple.AsSpan(10, 2), 32768);
+
+        Assert.True(parser.TryParseInputReport(simple, out ControllerState s));
+        Assert.InRange(s.LeftX, (ushort)3600, (ushort)3700);
+        Assert.InRange(s.LeftY, (ushort)3050, (ushort)3095);
+        Assert.Equal(ControllerState.AxisCenter, s.RightX);
+        Assert.Equal(ControllerState.AxisCenter, s.RightY);
+
+        // USB 0x80 0x05 enable-timeout command builder check
+        byte[] usbTimeout = Pro1ProtocolConstants.BuildUsbCommandReport(Pro1ProtocolConstants.UsbCmdEnableTimeout);
+        Assert.Equal(0x80, usbTimeout[0]);
+        Assert.Equal(0x05, usbTimeout[1]);
+
+        // ResetSession must restore default directional ranges (not leak previous controller's SPI ranges)
+        normalizer.SetProfile(normalizer.Profile.WithLeftStick(
+            new SingleStickCalibration(1950, 2050, 1250, 1300, 1280, 1320), isExplicit: true));
+        Assert.Equal((ushort)1250, normalizer.Profile.RangeLeftMinusX);
+        parser.ResetSession();
+        Assert.Equal(StickNormalizer.Pro2DefaultDirectionalRange, normalizer.Profile.RangeLeftMinusX);
+        Assert.Equal(StickNormalizer.Pro2DefaultDirectionalRange, normalizer.Profile.RangeLeftPlusX);
+        Assert.False(normalizer.Profile.IsExplicit);
+    }
+
+    [Fact]
+    public void PartialFactorySpiCalibration_AllowsAutoCenterLearningOnUncalibratedRightStick()
+    {
+        var normalizer = new StickNormalizer { Deadzones = StickDeadzoneConfig.Zero };
+        var parser = new Pro1ReportParser(normalizer);
+
+        // SPI 0x603D with ONLY Left stick valid, Right stick all 0xFF
+        byte[] partialSpi = new byte[49];
+        partialSpi[0] = 0x21;
+        partialSpi[13] = 0x90;
+        partialSpi[14] = 0x10;
+        BinaryPrimitives.WriteUInt32LittleEndian(partialSpi.AsSpan(15, 4), Pro1ProtocolConstants.SpiFactoryStickCalAddress);
+        partialSpi[19] = 18;
+        SwitchPro1HidReport.Pack12BitPair(partialSpi.AsSpan(20, 3), 1500, 1500);
+        SwitchPro1HidReport.Pack12BitPair(partialSpi.AsSpan(23, 3), 1960, 2090);
+        SwitchPro1HidReport.Pack12BitPair(partialSpi.AsSpan(26, 3), 1450, 1480);
+        partialSpi.AsSpan(29, 9).Fill(0xFF);
+
+        Assert.True(parser.TryParseInputReport(partialSpi, out _));
+        Assert.True(normalizer.Profile.IsExplicit);
+        Assert.True(normalizer.Profile.IsLeftExplicit);
+        Assert.False(normalizer.Profile.IsRightExplicit);
+
+        // Feed 20 neutral frames with Right stick resting off-center at (2130, 1990)
+        byte[] rep30 = new byte[49];
+        rep30[0] = 0x30;
+        SwitchPro1HidReport.Pack12BitPair(rep30.AsSpan(6, 3), 1960, 2090);
+        SwitchPro1HidReport.Pack12BitPair(rep30.AsSpan(9, 3), 2130, 1990);
+
+        ControllerState last = ControllerState.Neutral();
+        for (int i = 0; i < 20; i++)
+        {
+            Assert.True(parser.TryParseInputReport(rep30, out last));
+        }
+
+        // Left preserves its explicit SPI center; Right auto-learns its resting center
+        Assert.Equal((ushort)1960, normalizer.Profile.CenterLeftX);
+        Assert.Equal((ushort)2090, normalizer.Profile.CenterLeftY);
+        Assert.Equal((ushort)2130, normalizer.Profile.CenterRightX);
+        Assert.Equal((ushort)1990, normalizer.Profile.CenterRightY);
+        Assert.True(normalizer.AutoCenterLearned);
+        Assert.Equal(ControllerState.AxisCenter, last.LeftX);
+        Assert.Equal(ControllerState.AxisCenter, last.LeftY);
+        Assert.Equal(ControllerState.AxisCenter, last.RightX);
+        Assert.Equal(ControllerState.AxisCenter, last.RightY);
+    }
 }

@@ -249,7 +249,7 @@ public sealed class JoyCon2PairCombiner
             RightY = ControllerState.AxisCenter,
             RawSticks = new RawStickAxes(f.RawStickX, f.RawStickY, ControllerState.AxisCenter, ControllerState.AxisCenter),
             ImuValid = f.ImuValid,
-            Imu = f.Imu,
+            Imu = f.ImuValid ? RotateSidewaysImu(JoyCon2Side.Left, f.Imu) : f.Imu,
             MotionTimestampUs = f.MotionTimestampUs,
             Battery = f.Battery,
             ReceivedTicks = f.ReceivedTicks,
@@ -292,13 +292,40 @@ public sealed class JoyCon2PairCombiner
             RightY = ControllerState.AxisCenter,
             RawSticks = new RawStickAxes(ControllerState.AxisCenter, ControllerState.AxisCenter, f.RawStickX, f.RawStickY),
             ImuValid = f.ImuValid,
-            Imu = f.Imu,
+            Imu = f.ImuValid ? RotateSidewaysImu(JoyCon2Side.Right, f.Imu) : f.Imu,
             MotionTimestampUs = f.MotionTimestampUs,
             Battery = f.Battery,
             ReceivedTicks = f.ReceivedTicks,
             Sequence = seq
         };
     }
+
+    /// <summary>
+    /// Rotates a single-side Joy-Con 2 body-frame 6-axis IMU sample (+X right, +Y top, +Z out of face)
+    /// into the horizontal (sideways) gamepad frame with the magnetic rail on top (+Y forward):
+    /// - Left (90 deg CCW around +Z):  X_side = -Y_phys, Y_side = +X_phys, Z_side = +Z_phys
+    /// - Right (90 deg CW around +Z):  X_side = +Y_phys, Y_side = -X_phys, Z_side = +Z_phys
+    /// Both transforms are proper right-handed rotations (det = +1) so Accel and Gyro share the same mapping.
+    /// </summary>
+    public static ImuSample RotateSidewaysImu(JoyCon2Side side, ImuSample imu) =>
+        side == JoyCon2Side.Left
+            ? new ImuSample(
+                AccelX: SafeNegate(imu.AccelY),
+                AccelY: imu.AccelX,
+                AccelZ: imu.AccelZ,
+                GyroX: SafeNegate(imu.GyroY),
+                GyroY: imu.GyroX,
+                GyroZ: imu.GyroZ)
+            : new ImuSample(
+                AccelX: imu.AccelY,
+                AccelY: SafeNegate(imu.AccelX),
+                AccelZ: imu.AccelZ,
+                GyroX: imu.GyroY,
+                GyroY: SafeNegate(imu.GyroX),
+                GyroZ: imu.GyroZ);
+
+    private static short SafeNegate(short value) =>
+        value == short.MinValue ? short.MaxValue : (short)(-value);
 
     private static ushort InvertAxis(ushort value)
     {

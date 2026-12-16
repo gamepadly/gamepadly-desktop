@@ -43,7 +43,8 @@ public readonly record struct OpticalMouseOutput(
     int WheelDelta,
     OpticalMouseButtons PressedButtons,
     OpticalMouseButtons ReleasedButtons,
-    bool IsSideActiveOnSurface)
+    bool IsSideActiveOnSurface,
+    bool HasRawMotion = false)
 {
     public bool HasAnyAction =>
         DeltaX != 0 ||
@@ -52,5 +53,5 @@ public readonly record struct OpticalMouseOutput(
         PressedButtons != OpticalMouseButtons.None ||
         ReleasedButtons != OpticalMouseButtons.None;
 
-    public static OpticalMouseOutput Inactive => new(0, 0, 0, OpticalMouseButtons.None, OpticalMouseButtons.None, false);
+    public static OpticalMouseOutput Inactive => new(0, 0, 0, OpticalMouseButtons.None, OpticalMouseButtons.None, false, false);
 }

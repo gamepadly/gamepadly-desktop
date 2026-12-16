@@ -123,4 +123,73 @@ public sealed class XboxRumbleToHdRumbleTests
         Assert.Equal(0x55, ble33[1]);
         Assert.Equal(0x55, ble33[17]);
     }
+
+    [Fact]
+    public void ClampAndScalePro1HdRumble_PreservesHoldWordsWithoutMuting()
+    {
+        // Left: active Format-1 absolute frame; Right: packetKind == 0 hold word [0x00, 0x00, 0x00, 0x00]
+        byte[] leftActiveRightHold = [0x00, 0xC8, 0x40, 0x72, 0x00, 0x00, 0x00, 0x00];
+        byte[] clamped = XboxRumbleToHdRumbleSynthesizer.ClampAndScalePro1HdRumble(leftActiveRightHold, gain: 1.0);
+
+        var (lHi, lLo) = XboxRumbleToHdRumbleSynthesizer.DecodePro1SideAmplitudes(clamped.AsSpan(0, 4));
+        Assert.InRange(lHi, 0.70, XboxRumbleToHdRumbleSynthesizer.Pro1MaxSafeAmplitude);
+        Assert.InRange(lLo, 0.70, XboxRumbleToHdRumbleSynthesizer.Pro1MaxSafeAmplitude);
+        Assert.True(clamped.AsSpan(4, 4).SequenceEqual(new byte[] { 0x00, 0x00, 0x00, 0x00 }));
+
+        // Zero gain must still force neutral stop on both sides
+        byte[] zeroGain = XboxRumbleToHdRumbleSynthesizer.ClampAndScalePro1HdRumble(leftActiveRightHold, gain: 0.0);
+        Assert.True(zeroGain.AsSpan().SequenceEqual(XboxRumbleToHdRumbleSynthesizer.Pro1NeutralPair));
+    }
+
+    [Fact]
+    public void Pro1HdRumblePassThroughScaler_DecodesCompressedFramesSafelyWithin085AndPreservesHoldWords()
+    {
+        var scaler = new Pro1HdRumblePassThroughScaler();
+
+        // 1. Both sides hold words when gain > 0 -> pure no-op (returns false)
+        byte[] allHold = new byte[8];
+        Assert.False(scaler.TryScale(allHold, gain: 1.0, out _, out _));
+
+        // 2. Seed both motors via Format-1 absolute frame (amp code 80)
+        uint absWord = (1u << 30) | (80u << 23) | (64u << 16) | (80u << 9) | (64u << 2);
+        byte[] seedPacket = new byte[8];
+        BitConverter.GetBytes(absWord).CopyTo(seedPacket, 0);
+        BitConverter.GetBytes(absWord).CopyTo(seedPacket, 4);
+        Assert.True(scaler.TryScale(seedPacket, gain: 1.0, out byte[] scaledSeed, out bool seedActive));
+        Assert.True(seedActive);
+
+        // 3. Send Format-3 (3 relative delta subframes) with op=1 (max fixed preset) on Left,
+        //    and hold word [0x00, 0x00, 0x00, 0x00] on Right.
+        //    Left must decode to active rumble strictly <= 0.85; Right must stay hold [0x00, 0x00, 0x00, 0x00].
+        uint fmt3MaxWord = (3u << 30) | (1u << 25) | (1u << 20) | (1u << 15) | (1u << 10) | (1u << 5) | 1u;
+        byte[] fmt3AndHold = new byte[8];
+        BitConverter.GetBytes(fmt3MaxWord).CopyTo(fmt3AndHold, 0);
+        Assert.True(scaler.TryScale(fmt3AndHold, gain: 1.5, out byte[] scaledFmt3, out bool fmt3Active));
+        Assert.True(fmt3Active);
+        var (f3Hi, f3Lo) = XboxRumbleToHdRumbleSynthesizer.DecodePro1SideAmplitudes(scaledFmt3.AsSpan(0, 4));
+        Assert.InRange(f3Hi, 0.70, XboxRumbleToHdRumbleSynthesizer.Pro1MaxSafeAmplitude);
+        Assert.InRange(f3Lo, 0.70, XboxRumbleToHdRumbleSynthesizer.Pro1MaxSafeAmplitude);
+        Assert.True(scaledFmt3.AsSpan(4, 4).SequenceEqual(new byte[] { 0x00, 0x00, 0x00, 0x00 }));
+
+        // 4. Send Format-2 (high absolute + low relative) on Left and Format-3 stop (op=0) on Right
+        uint fmt2Word = (2u << 30) | (90u << 23) | (4u << 18) | (64u << 1) | 1u | (4u << 13) | (4u << 8);
+        uint fmt3StopWord = 3u << 30; // all opcodes = 0 (silence)
+        byte[] fmt2AndStop = new byte[8];
+        BitConverter.GetBytes(fmt2Word).CopyTo(fmt2AndStop, 0);
+        BitConverter.GetBytes(fmt3StopWord).CopyTo(fmt2AndStop, 4);
+        Assert.True(scaler.TryScale(fmt2AndStop, gain: 1.0, out byte[] scaledFmt2, out bool fmt2Active));
+        Assert.True(fmt2Active);
+        var (f2Hi, f2Lo) = XboxRumbleToHdRumbleSynthesizer.DecodePro1SideAmplitudes(scaledFmt2.AsSpan(0, 4));
+        Assert.InRange(f2Hi, 0.40, XboxRumbleToHdRumbleSynthesizer.Pro1MaxSafeAmplitude);
+        Assert.InRange(f2Lo, 0.40, XboxRumbleToHdRumbleSynthesizer.Pro1MaxSafeAmplitude);
+        Assert.True(scaledFmt2.AsSpan(4, 4).SequenceEqual(XboxRumbleToHdRumbleSynthesizer.Pro1NeutralSide));
+
+        // 5. Both sides stop via Format-3 op=0 -> returns Pro1NeutralPair with isActive == false
+        byte[] bothStop = new byte[8];
+        BitConverter.GetBytes(fmt3StopWord).CopyTo(bothStop, 0);
+        BitConverter.GetBytes(fmt3StopWord).CopyTo(bothStop, 4);
+        Assert.True(scaler.TryScale(bothStop, gain: 1.0, out byte[] scaledStop, out bool stopActive));
+        Assert.False(stopActive);
+        Assert.True(scaledStop.AsSpan().SequenceEqual(XboxRumbleToHdRumbleSynthesizer.Pro1NeutralPair));
+    }
 }

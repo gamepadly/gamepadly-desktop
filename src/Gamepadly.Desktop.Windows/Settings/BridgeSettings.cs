@@ -16,6 +16,11 @@ public enum ConnectionModePreference
 
 public sealed record BridgeSettings
 {
+    public const string PreferredTargetPro2 = "pro2";
+    public const string PreferredTargetJoyCon2Pair = "jc2:pair";
+    public const string PreferredTargetJoyCon2Left = "jc2:left";
+    public const string PreferredTargetJoyCon2Right = "jc2:right";
+
     public ConnectionModePreference ConnectionMode { get; init; } = ConnectionModePreference.Auto;
     public VirtualOutputProfile OutputProfile { get; init; } = VirtualOutputProfile.SwitchPro1;
     public FaceButtonLayout FaceButtonLayout { get; init; } = FaceButtonLayout.PositionalXbox;
@@ -25,6 +30,7 @@ public sealed record BridgeSettings
     public string? LastBleName { get; init; }
     public string? LastJoyCon2LeftAddress { get; init; }
     public string? LastJoyCon2RightAddress { get; init; }
+    public string? LastPreferredWirelessDevice { get; init; }
     public bool JoyCon2OpticalMouseEnabled { get; init; } = true;
     public double JoyCon2MouseSensitivity { get; init; } = JoyCon2OpticalMouseEngine.DefaultSensitivity;
     public bool JoyCon2SingleSideHorizontal { get; init; } = true;
@@ -54,9 +60,115 @@ public sealed record BridgeSettings
         LastBleName = string.IsNullOrWhiteSpace(LastBleName) ? null : LastBleName.Trim(),
         LastJoyCon2LeftAddress = string.IsNullOrWhiteSpace(LastJoyCon2LeftAddress) ? null : LastJoyCon2LeftAddress.Trim().ToUpperInvariant(),
         LastJoyCon2RightAddress = string.IsNullOrWhiteSpace(LastJoyCon2RightAddress) ? null : LastJoyCon2RightAddress.Trim().ToUpperInvariant(),
+        LastPreferredWirelessDevice = NormalizePreferredWirelessDevice(LastPreferredWirelessDevice),
         JoyCon2MouseSensitivity = JoyCon2OpticalMouseEngine.SanitizeSensitivity(JoyCon2MouseSensitivity),
         LastNotifiedUpdateVersion = NormalizeNotifiedVersion(LastNotifiedUpdateVersion)
     };
+
+    public BridgeSettings ClearRememberedWirelessDevices() => this with
+    {
+        LastBleAddress = null,
+        LastBleName = null,
+        LastJoyCon2LeftAddress = null,
+        LastJoyCon2RightAddress = null,
+        LastPreferredWirelessDevice = null
+    };
+
+    /// <summary>
+    /// Resolves which remembered wireless controller should be pre-selected on app launch.
+    /// Honors <see cref="LastPreferredWirelessDevice"/> first, then falls back cleanly to remembered
+    /// Joy-Con 2 or Switch 2 Pro addresses for legacy settings files.
+    /// </summary>
+    public (string? BleAddress, string? JoyCon2Key) ResolveInitialWirelessSelection()
+    {
+        bool hasBle = !string.IsNullOrWhiteSpace(LastBleAddress);
+        bool hasJc2L = !string.IsNullOrWhiteSpace(LastJoyCon2LeftAddress);
+        bool hasJc2R = !string.IsNullOrWhiteSpace(LastJoyCon2RightAddress);
+
+        string? pref = NormalizePreferredWirelessDevice(LastPreferredWirelessDevice);
+        if (pref == PreferredTargetJoyCon2Pair)
+        {
+            if (hasJc2L && hasJc2R) return (null, PreferredTargetJoyCon2Pair);
+            if (hasJc2L) return (null, PreferredTargetJoyCon2Left);
+            if (hasJc2R) return (null, PreferredTargetJoyCon2Right);
+        }
+        else if (pref == PreferredTargetJoyCon2Left && hasJc2L)
+        {
+            return (null, PreferredTargetJoyCon2Left);
+        }
+        else if (pref == PreferredTargetJoyCon2Right && hasJc2R)
+        {
+            return (null, PreferredTargetJoyCon2Right);
+        }
+        else if (pref == PreferredTargetPro2 && hasBle)
+        {
+            return (LastBleAddress, null);
+        }
+
+        if (hasBle)
+        {
+            return (LastBleAddress, null);
+        }
+        if (hasJc2L && hasJc2R)
+        {
+            return (null, PreferredTargetJoyCon2Pair);
+        }
+        if (hasJc2L)
+        {
+            return (null, PreferredTargetJoyCon2Left);
+        }
+        if (hasJc2R)
+        {
+            return (null, PreferredTargetJoyCon2Right);
+        }
+        return (null, null);
+    }
+
+    /// <summary>
+    /// Resolves the intended Joy-Con 2 selection key after a live pair membership update so that
+    /// one side disconnecting first during dual power-off never permanently demotes jc2:pair to single-side.
+    /// </summary>
+    public static string? ResolveJoyCon2SelectionAfterMembershipUpdate(
+        string? currentSelectedKey,
+        string? connectedLeftAddress,
+        string? connectedRightAddress,
+        string? savedLeftAddress,
+        string? savedRightAddress)
+    {
+        bool connL = !string.IsNullOrWhiteSpace(connectedLeftAddress);
+        bool connR = !string.IsNullOrWhiteSpace(connectedRightAddress);
+        bool savedL = !string.IsNullOrWhiteSpace(savedLeftAddress) || connL;
+        bool savedR = !string.IsNullOrWhiteSpace(savedRightAddress) || connR;
+
+        if (connL && connR)
+        {
+            return PreferredTargetJoyCon2Pair;
+        }
+
+        if (string.Equals(currentSelectedKey, PreferredTargetJoyCon2Pair, StringComparison.OrdinalIgnoreCase) &&
+            savedL && savedR)
+        {
+            return PreferredTargetJoyCon2Pair;
+        }
+
+        if (connL) return PreferredTargetJoyCon2Left;
+        if (connR) return PreferredTargetJoyCon2Right;
+        return NormalizePreferredWirelessDevice(currentSelectedKey);
+    }
+
+    public static string? NormalizePreferredWirelessDevice(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        string norm = raw.Trim().ToLowerInvariant();
+        return norm switch
+        {
+            PreferredTargetPro2 => PreferredTargetPro2,
+            PreferredTargetJoyCon2Pair => PreferredTargetJoyCon2Pair,
+            PreferredTargetJoyCon2Left => PreferredTargetJoyCon2Left,
+            PreferredTargetJoyCon2Right => PreferredTargetJoyCon2Right,
+            _ => null
+        };
+    }
 
     public static string? NormalizeNotifiedVersion(string? raw)
     {

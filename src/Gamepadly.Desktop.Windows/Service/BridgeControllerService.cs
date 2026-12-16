@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Runtime.ExceptionServices;
 using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
@@ -477,6 +478,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 return false;
             }
 
+            VirtualOutputProfile? previousOutput = _virtualDevice?.OutputProfile;
             string targetVirtualName = effectiveOutput == VirtualOutputProfile.Xbox360
                 ? "Xbox 360"
                 : "Switch Pro";
@@ -506,6 +508,25 @@ public sealed class BridgeControllerService : IAsyncDisposable
             catch (Exception ex)
             {
                 Log($"[ERROR] Output switch failed: {ex.Message}");
+                await TeardownVirtualSideLockedAsync().ConfigureAwait(false);
+
+                if (!_disposed && _transport is not null && _transport.IsConnected && previousOutput.HasValue)
+                {
+                    try
+                    {
+                        using var restoreCts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                        await AttachVirtualOutputLockedAsync(_transport, previousOutput.Value, restoreCts.Token).ConfigureAwait(false);
+                        string prevName = previousOutput.Value == VirtualOutputProfile.Xbox360 ? "Xbox 360" : "Switch Pro";
+                        Log($"[BRIDGE] Restored previous {prevName} virtual output while keeping physical controller connected.");
+                        SetLifecycle(BridgeLifecycleState.Connected, _transport.DeviceDescription, null, pausedForProcess: null);
+                        return false;
+                    }
+                    catch (Exception restoreEx)
+                    {
+                        Log($"[ERROR] Failed to restore previous virtual output: {restoreEx.Message}");
+                    }
+                }
+
                 await TeardownLockedAsync().ConfigureAwait(false);
                 SetLifecycle(BridgeLifecycleState.Error, "Output switch failed", ex.Message);
                 return false;
@@ -685,12 +706,10 @@ public sealed class BridgeControllerService : IAsyncDisposable
             catch (Exception ex) when (allowFallbackScan && ex is not BleScanException && !ct.IsCancellationRequested)
             {
                 Log($"[JC2] Saved Joy-Con 2 address reconnect failed ({ex.Message}); checking paired controllers & scanning...");
-                IReadOnlyList<PhysicalPro1Device> pro1BtFallback = Pro1HidTransport.EnumerateDevices()
-                    .Where(d => d.Bus == Pro1ConnectionBus.Bluetooth)
-                    .ToArray();
-                if (pro1BtFallback.Count > 0)
+                IControllerTransport? pro1BtFallback = await TryConnectAvailableBluetoothPro1Async(ct).ConfigureAwait(false);
+                if (pro1BtFallback is not null)
                 {
-                    return await ConnectPro1Async(pro1BtFallback[0], ct).ConfigureAwait(false);
+                    return pro1BtFallback;
                 }
 
                 return await DiscoverAndConnectWirelessAsync(ct).ConfigureAwait(false);
@@ -748,7 +767,55 @@ public sealed class BridgeControllerService : IAsyncDisposable
             }
         }
 
-        // 3. Wireless discovery: explicit or remembered Switch 2 Pro BLE first, then paired Switch 1 Pro BT, then BLE scan
+        // 3. Wireless discovery: explicit or remembered preferred Switch 2 device first, then paired Switch 1 Pro BT, then wireless scan
+        if (explicitBleAddress is null)
+        {
+            var (_, preferredJc2Key) = settings.ResolveInitialWirelessSelection();
+            if (preferredJc2Key is not null)
+            {
+                ulong? prefLeftMac = null;
+                ulong? prefRightMac = null;
+                if (preferredJc2Key is BridgeSettings.PreferredTargetJoyCon2Pair or BridgeSettings.PreferredTargetJoyCon2Left &&
+                    !string.IsNullOrWhiteSpace(settings.LastJoyCon2LeftAddress) &&
+                    Pro2BleTransport.TryParseBluetoothAddress(settings.LastJoyCon2LeftAddress, out ulong lm))
+                {
+                    prefLeftMac = lm;
+                }
+                if (preferredJc2Key is BridgeSettings.PreferredTargetJoyCon2Pair or BridgeSettings.PreferredTargetJoyCon2Right &&
+                    !string.IsNullOrWhiteSpace(settings.LastJoyCon2RightAddress) &&
+                    Pro2BleTransport.TryParseBluetoothAddress(settings.LastJoyCon2RightAddress, out ulong rm))
+                {
+                    prefRightMac = rm;
+                }
+
+                if (prefLeftMac.HasValue || prefRightMac.HasValue)
+                {
+                    try
+                    {
+                        return await ConnectJoyCon2Async(
+                            prefLeftMac,
+                            prefRightMac,
+                            TimeSpan.FromSeconds(6),
+                            allowCompanionHotJoin: true,
+                            addressesFromFreshScan: false,
+                            ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not BleScanException && !ct.IsCancellationRequested)
+                    {
+                        Log($"[JC2] Saved Joy-Con 2 address reconnect failed ({ex.Message}); checking paired controllers & scanning...");
+                    }
+
+                    IControllerTransport? fallbackPro1Bt = await TryConnectAvailableBluetoothPro1Async(ct).ConfigureAwait(false);
+                    if (fallbackPro1Bt is not null)
+                    {
+                        return fallbackPro1Bt;
+                    }
+
+                    return await DiscoverAndConnectWirelessAsync(ct).ConfigureAwait(false);
+                }
+            }
+        }
+
         string? addrStr = explicitBleAddress ?? settings.LastBleAddress;
         bool isRememberedFallback = explicitBleAddress is null ||
                                     string.Equals(explicitBleAddress, settings.LastBleAddress, StringComparison.OrdinalIgnoreCase);
@@ -785,16 +852,37 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
         if (isRememberedFallback)
         {
-            IReadOnlyList<PhysicalPro1Device> pro1BtList = Pro1HidTransport.EnumerateDevices()
-                .Where(d => d.Bus == Pro1ConnectionBus.Bluetooth)
-                .ToArray();
-            if (pro1BtList.Count > 0)
+            IControllerTransport? pro1Bt = await TryConnectAvailableBluetoothPro1Async(ct).ConfigureAwait(false);
+            if (pro1Bt is not null)
             {
-                return await ConnectPro1Async(pro1BtList[0], ct).ConfigureAwait(false);
+                return pro1Bt;
             }
         }
 
         return await DiscoverAndConnectWirelessAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<IControllerTransport?> TryConnectAvailableBluetoothPro1Async(CancellationToken ct)
+    {
+        IReadOnlyList<PhysicalPro1Device> pro1BtList = Pro1HidTransport.EnumerateDevices()
+            .Where(d => d.Bus == Pro1ConnectionBus.Bluetooth)
+            .ToArray();
+        foreach (PhysicalPro1Device candidate in pro1BtList)
+        {
+            try
+            {
+                return await ConnectPro1Async(candidate, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Log($"[PRO1] Skipping unreachable Bluetooth HID candidate {candidate.DisplayLabel}: {ex.Message}");
+            }
+        }
+        return null;
     }
 
     private async Task<IControllerTransport> DiscoverAndConnectWirelessAsync(CancellationToken ct)
@@ -1085,13 +1173,14 @@ public sealed class BridgeControllerService : IAsyncDisposable
             Log,
             activeBackButtons,
             activeFaceLayout);
-        var server = new UsbipLocalServer(virtualDev, _activeTcpPort, Log);
 
         _virtualDevice = virtualDev;
         _pipeline = pipeline;
-        _server = server;
 
-        server.Start();
+        var (server, boundPort) = await StartLocalServerWithFallbackAsync(virtualDev, _activeTcpPort, Log)
+            .ConfigureAwait(false);
+        _server = server;
+        _activeTcpPort = boundPort;
 
         var (ok, vhciPort, output) = await usbip.AttachLocalAsync(_activeTcpPort, VirtualBusId, ct)
             .ConfigureAwait(false);
@@ -1101,6 +1190,45 @@ public sealed class BridgeControllerService : IAsyncDisposable
         }
 
         _attachedVhciPort = vhciPort;
+    }
+
+    /// <summary>
+    /// Starts the loopback USB/IP server on <paramref name="preferredTcpPort"/> and automatically falls back
+    /// to an OS-assigned ephemeral loopback port (0) if the preferred port (e.g. 3240) is already occupied.
+    /// </summary>
+    public static async Task<(UsbipLocalServer Server, int BoundPort)> StartLocalServerWithFallbackAsync(
+        IVirtualControllerDevice virtualDev,
+        int preferredTcpPort,
+        Action<string>? log = null)
+    {
+        var server = new UsbipLocalServer(virtualDev, preferredTcpPort, log);
+        try
+        {
+            server.Start();
+            return (server, server.Port);
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse && preferredTcpPort != 0)
+        {
+            try { await server.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
+            log?.Invoke($"[USBIP] TCP port {preferredTcpPort} is already in use; retrying on an ephemeral loopback port...");
+
+            var fallback = new UsbipLocalServer(virtualDev, 0, log);
+            try
+            {
+                fallback.Start();
+                return (fallback, fallback.Port);
+            }
+            catch
+            {
+                try { await fallback.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
+                throw;
+            }
+        }
+        catch
+        {
+            try { await server.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
+            throw;
+        }
     }
 
     private async Task TeardownVirtualSideLockedAsync()

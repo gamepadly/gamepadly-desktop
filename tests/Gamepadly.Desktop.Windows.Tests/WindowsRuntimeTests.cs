@@ -819,4 +819,46 @@ public sealed class WindowsRuntimeTests
         Assert.False(Pro1BluetoothDiscovery.MatchesHidDeviceMac(btDevice, "AA:BB:CC:DD:EE:FF"));
         Assert.False(Pro1BluetoothDiscovery.MatchesHidDeviceMac(btDevice, ""));
     }
+
+    [Theory]
+    [InlineData("0", "0", 0)]
+    [InlineData("1", "1", 1)]
+    [InlineData("  0  ", "  0  ", 0)]
+    [InlineData("", "succesfully attached to port 0", 0)]
+    [InlineData("", "attached to port 3", 3)]
+    [InlineData("-1", "-1", null)]
+    [InlineData("", "", null)]
+    public void UsbipWin2Client_ParseAttachedVhciPort_AcceptsPortZeroAndPositivePorts(
+        string stdOut,
+        string combined,
+        int? expected)
+    {
+        Assert.Equal(expected, UsbipWin2Client.ParseAttachedVhciPort(stdOut, combined));
+    }
+
+    [Fact]
+    public async Task BridgeControllerService_StartLocalServerWithFallbackAsync_UsesEphemeralPortWhenPreferredIsOccupied()
+    {
+        using var blocker = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        blocker.Start();
+        int occupiedPort = ((System.Net.IPEndPoint)blocker.LocalEndpoint).Port;
+
+        using var virtualDev = new Gamepadly.Desktop.Core.VirtualPro1.VirtualSwitchPro1Device(busId: "1-1");
+        var logs = new List<string>();
+        var (server, boundPort) = await BridgeControllerService.StartLocalServerWithFallbackAsync(
+            virtualDev,
+            occupiedPort,
+            logs.Add);
+        try
+        {
+            Assert.True(boundPort > 0);
+            Assert.NotEqual(occupiedPort, boundPort);
+            Assert.Equal(boundPort, server.Port);
+            Assert.Contains(logs, l => l.Contains("already in use", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            await server.DisposeAsync();
+        }
+    }
 }

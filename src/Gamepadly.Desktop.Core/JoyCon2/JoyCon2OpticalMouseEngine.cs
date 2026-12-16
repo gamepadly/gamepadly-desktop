@@ -93,6 +93,7 @@ public sealed class JoyCon2OpticalMouseEngine
 
             int emitDx = 0;
             int emitDy = 0;
+            bool hasRawMotion = false;
 
             if (!tracker.OnSurface)
             {
@@ -119,6 +120,7 @@ public sealed class JoyCon2OpticalMouseEngine
                     Math.Abs(rawDy) <= MaxPlausibleSingleFrameDelta &&
                     (rawDx != 0 || rawDy != 0))
                 {
+                    hasRawMotion = true;
                     double scale = _sensitivity / BaseRawCountsPerPixel;
                     tracker.AccumX += rawDx * scale;
                     tracker.AccumY += rawDy * scale;
@@ -160,7 +162,8 @@ public sealed class JoyCon2OpticalMouseEngine
                 WheelDelta: wheelDelta,
                 PressedButtons: pressed,
                 ReleasedButtons: released,
-                IsSideActiveOnSurface: true);
+                IsSideActiveOnSurface: true,
+                HasRawMotion: hasRawMotion);
         }
     }
 

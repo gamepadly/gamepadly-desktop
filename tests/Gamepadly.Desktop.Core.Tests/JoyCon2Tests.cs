@@ -553,6 +553,129 @@ public class JoyCon2Tests
         Assert.Equal(-36, totalFlickY);
     }
 
+    [Fact]
+    public void OpticalMouseInterpolator_PreservesPendingPixelsOnSubPixelAndOnePixelFrames_AndStopsOnStationary()
+    {
+        var engine = new JoyCon2OpticalMouseEngine { Enabled = true, Sensitivity = 1.0 };
+        var interp = new OpticalMouseInterpolator(tickMs: 5.0);
+
+        // Touch down on desk at (0, 0)
+        OpticalMouseOutput seed = engine.ProcessFrame(MakeOpticalFrame(JoyCon2Side.Right, 0, 0, dist: 140, accelX: 4100, accelZ: 10));
+        Assert.True(seed.IsSideActiveOnSurface);
+        Assert.False(seed.HasRawMotion);
+
+        // Simulate a 133Hz (7.5ms) burst: +78 raw (+6px), then active sub-pixel +6 raw (0px, HasRawMotion=true),
+        // then +10 raw (+1px, absMotion==1), then +6 raw (0px, HasRawMotion=true), then +10 raw (+1px).
+        // Expected engine deltas: 6 + 0 + 1 + 0 + 1 = 8px total (110 raw / 13 = 8.46 -> 8px).
+        short[] rawXSequence = [78, 84, 94, 100, 110];
+        int engineTotalX = 0;
+        int injectedTotalX = 0;
+
+        foreach (short rawX in rawXSequence)
+        {
+            OpticalMouseOutput outFrame = engine.ProcessFrame(MakeOpticalFrame(
+                JoyCon2Side.Right, rawX, 0, dist: 140, accelX: 4100, accelZ: 10));
+            Assert.True(outFrame.HasRawMotion);
+            engineTotalX += outFrame.DeltaX;
+
+            interp.ProcessMouseOutput(outFrame, reportIntervalMs: 7.5, out int immX, out _);
+            injectedTotalX += immX;
+
+            // Simulate only 1 sub-tick running before the next 133Hz report arrives
+            if (interp.TryStep(out int stepX, out _))
+            {
+                injectedTotalX += stepX;
+            }
+        }
+
+        // Drain any remaining pending ticks after motion completes
+        while (interp.TryStep(out int drainX, out _))
+        {
+            injectedTotalX += drainX;
+        }
+
+        Assert.Equal(8, engineTotalX);
+        Assert.Equal(engineTotalX, injectedTotalX);
+
+        // Fresh 1px nudge from rest emits immediately without waking pump
+        var nudgeOut = new OpticalMouseOutput(1, 0, 0, OpticalMouseButtons.None, OpticalMouseButtons.None, true, HasRawMotion: true);
+        bool wakePump = interp.ProcessMouseOutput(nudgeOut, reportIntervalMs: 7.5, out int nudgeImmX, out int nudgeImmY);
+        Assert.False(wakePump);
+        Assert.Equal(1, nudgeImmX);
+        Assert.Equal(0, nudgeImmY);
+        Assert.False(interp.HasPendingMotion);
+
+        // Genuinely stationary sensor (HasRawMotion == false) still cancels pending ticks immediately (zero inertia)
+        var fastOut = new OpticalMouseOutput(12, 0, 0, OpticalMouseButtons.None, OpticalMouseButtons.None, true, HasRawMotion: true);
+        Assert.True(interp.ProcessMouseOutput(fastOut, reportIntervalMs: 15.0, out _, out _));
+        Assert.True(interp.TryStep(out int firstStepX, out _));
+        Assert.True(firstStepX > 0);
+        Assert.True(interp.HasPendingMotion);
+
+        OpticalMouseOutput stationary = engine.ProcessFrame(MakeOpticalFrame(
+            JoyCon2Side.Right, 110, 0, dist: 140, accelX: 4100, accelZ: 10));
+        Assert.Equal(0, stationary.DeltaX);
+        Assert.False(stationary.HasRawMotion);
+        Assert.False(interp.ProcessMouseOutput(stationary, reportIntervalMs: 7.5, out _, out _));
+        Assert.False(interp.HasPendingMotion);
+    }
+
+    [Fact]
+    public void PairCombiner_RotatesSingleSideHorizontalImuAndClampsInt16Min()
+    {
+        var combiner = new JoyCon2PairCombiner { SingleSideHorizontalMode = true };
+
+        // Left Joy-Con 2 held sideways (rail on top, 90 deg CCW around +Z):
+        // Standing on rail produces AccelX = -4100 -> nose straight down in sideways frame (AccelY = -4100).
+        var leftImu = new ImuSample(AccelX: -4100, AccelY: 300, AccelZ: 100, GyroX: 500, GyroY: -700, GyroZ: 900);
+        var leftFrame = new JoyCon2SideFrame(
+            JoyCon2Side.Left, ControllerButtons.None,
+            ControllerState.AxisCenter, ControllerState.AxisCenter,
+            ControllerState.AxisCenter, ControllerState.AxisCenter,
+            ImuValid: true, Imu: leftImu, MotionTimestampUs: 10,
+            Battery: BatteryInfo.Empty, Optical: OpticalMouseSample.Empty, ReceivedTicks: 100);
+
+        ControllerState ls = combiner.UpdateSideFrame(leftFrame);
+        Assert.Equal(-300, ls.Imu.AccelX);
+        Assert.Equal(-4100, ls.Imu.AccelY);
+        Assert.Equal(100, ls.Imu.AccelZ);
+        Assert.Equal(700, ls.Imu.GyroX);
+        Assert.Equal(500, ls.Imu.GyroY);
+        Assert.Equal(900, ls.Imu.GyroZ);
+
+        // Right Joy-Con 2 held sideways (rail on top, 90 deg CW around +Z):
+        // Standing on rail produces AccelX = +4100 -> nose straight down in sideways frame (AccelY = -4100).
+        combiner.SetSideConnected(JoyCon2Side.Left, false);
+        var rightImu = new ImuSample(AccelX: 4100, AccelY: 300, AccelZ: 100, GyroX: 500, GyroY: -700, GyroZ: 900);
+        var rightFrame = new JoyCon2SideFrame(
+            JoyCon2Side.Right, ControllerButtons.None,
+            ControllerState.AxisCenter, ControllerState.AxisCenter,
+            ControllerState.AxisCenter, ControllerState.AxisCenter,
+            ImuValid: true, Imu: rightImu, MotionTimestampUs: 20,
+            Battery: BatteryInfo.Empty, Optical: OpticalMouseSample.Empty, ReceivedTicks: 200);
+
+        ControllerState rs = combiner.UpdateSideFrame(rightFrame);
+        Assert.Equal(300, rs.Imu.AccelX);
+        Assert.Equal(-4100, rs.Imu.AccelY);
+        Assert.Equal(100, rs.Imu.AccelZ);
+        Assert.Equal(-700, rs.Imu.GyroX);
+        Assert.Equal(-500, rs.Imu.GyroY);
+        Assert.Equal(900, rs.Imu.GyroZ);
+
+        // short.MinValue (-32768) negation must saturate cleanly to short.MaxValue (32767) without overflow
+        ImuSample leftExtreme = JoyCon2PairCombiner.RotateSidewaysImu(
+            JoyCon2Side.Left,
+            new ImuSample(0, short.MinValue, 0, 0, short.MinValue, 0));
+        Assert.Equal(short.MaxValue, leftExtreme.AccelX);
+        Assert.Equal(short.MaxValue, leftExtreme.GyroX);
+
+        ImuSample rightExtreme = JoyCon2PairCombiner.RotateSidewaysImu(
+            JoyCon2Side.Right,
+            new ImuSample(short.MinValue, 0, 0, short.MinValue, 0, 0));
+        Assert.Equal(short.MaxValue, rightExtreme.AccelY);
+        Assert.Equal(short.MaxValue, rightExtreme.GyroY);
+    }
+
     private static JoyCon2SideFrame MakeOpticalFrame(
         JoyCon2Side side,
         short rawX,

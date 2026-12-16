@@ -82,14 +82,29 @@ public sealed class UsbipWin2Client
             return (false, null, combined);
         }
 
-        if (int.TryParse(res.StdOut.Trim(), out int parsedPort) && parsedPort > 0)
+        int? port = ParseAttachedVhciPort(res.StdOut, combined);
+        return (true, port, combined);
+    }
+
+    public static int? ParseAttachedVhciPort(string? stdOut, string? combinedOutput)
+    {
+        if (!string.IsNullOrWhiteSpace(stdOut) &&
+            int.TryParse(stdOut.Trim(), out int parsedPort) &&
+            parsedPort >= 0)
         {
-            return (true, parsedPort, combined);
+            return parsedPort;
         }
 
-        Match m = Regex.Match(combined, @"\bport\s+(\d+)\b", RegexOptions.IgnoreCase);
-        int? regexPort = m.Success && int.TryParse(m.Groups[1].Value, out int p) ? p : null;
-        return (true, regexPort, combined);
+        if (!string.IsNullOrWhiteSpace(combinedOutput))
+        {
+            Match m = Regex.Match(combinedOutput, @"\bport\s+(\d+)\b", RegexOptions.IgnoreCase);
+            if (m.Success && int.TryParse(m.Groups[1].Value, out int p) && p >= 0)
+            {
+                return p;
+            }
+        }
+
+        return null;
     }
 
     public Task<UsbipCommandResult> DetachPortAsync(int vhciPort, CancellationToken ct = default) =>

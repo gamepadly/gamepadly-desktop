@@ -265,4 +265,121 @@ public class JoyCon2WindowsTests
             isWindowsPaired: false,
             isJoyCon2: true));
     }
+
+    [Fact]
+    public void BridgeSettings_ResolvesRememberedJoyCon2OnLaunch_PreservesPairOnPowerOff_AndClearsOnReset()
+    {
+        // 1. Saved Joy-Con 2 pair with no LastBleAddress resolves to jc2:pair on launch
+        var jc2Only = new BridgeSettings
+        {
+            LastJoyCon2LeftAddress = "AA:BB:CC:DD:EE:01",
+            LastJoyCon2RightAddress = "AA:BB:CC:DD:EE:02"
+        }.Sanitize();
+        var (ble1, jc2Key1) = jc2Only.ResolveInitialWirelessSelection();
+        Assert.Null(ble1);
+        Assert.Equal(BridgeSettings.PreferredTargetJoyCon2Pair, jc2Key1);
+
+        // 2. When both Pro 2 and Joy-Con 2 MACs are saved, LastPreferredWirelessDevice controls launch selection
+        var bothPreferJc2 = jc2Only with
+        {
+            LastBleAddress = "11:22:33:44:55:66",
+            LastPreferredWirelessDevice = BridgeSettings.PreferredTargetJoyCon2Pair
+        };
+        var (ble2, jc2Key2) = bothPreferJc2.ResolveInitialWirelessSelection();
+        Assert.Null(ble2);
+        Assert.Equal(BridgeSettings.PreferredTargetJoyCon2Pair, jc2Key2);
+
+        var bothPreferPro2 = bothPreferJc2 with { LastPreferredWirelessDevice = BridgeSettings.PreferredTargetPro2 };
+        var (ble3, jc2Key3) = bothPreferPro2.ResolveInitialWirelessSelection();
+        Assert.Equal("11:22:33:44:55:66", ble3);
+        Assert.Null(jc2Key3);
+
+        // 3. During dual Joy-Con 2 power-off (Left disconnects first while Right is briefly still alive),
+        //    jc2:pair must NOT be demoted to jc2:right.
+        string? afterLeftDrop = BridgeSettings.ResolveJoyCon2SelectionAfterMembershipUpdate(
+            currentSelectedKey: BridgeSettings.PreferredTargetJoyCon2Pair,
+            connectedLeftAddress: null,
+            connectedRightAddress: "AA:BB:CC:DD:EE:02",
+            savedLeftAddress: "AA:BB:CC:DD:EE:01",
+            savedRightAddress: "AA:BB:CC:DD:EE:02");
+        Assert.Equal(BridgeSettings.PreferredTargetJoyCon2Pair, afterLeftDrop);
+
+        // Explicit single-side intent stays single-side until companion hot-joins
+        string? singleSideStay = BridgeSettings.ResolveJoyCon2SelectionAfterMembershipUpdate(
+            currentSelectedKey: BridgeSettings.PreferredTargetJoyCon2Right,
+            connectedLeftAddress: null,
+            connectedRightAddress: "AA:BB:CC:DD:EE:02",
+            savedLeftAddress: "AA:BB:CC:DD:EE:01",
+            savedRightAddress: "AA:BB:CC:DD:EE:02");
+        Assert.Equal(BridgeSettings.PreferredTargetJoyCon2Right, singleSideStay);
+
+        string? upgradedOnHotJoin = BridgeSettings.ResolveJoyCon2SelectionAfterMembershipUpdate(
+            currentSelectedKey: BridgeSettings.PreferredTargetJoyCon2Right,
+            connectedLeftAddress: "AA:BB:CC:DD:EE:01",
+            connectedRightAddress: "AA:BB:CC:DD:EE:02",
+            savedLeftAddress: "AA:BB:CC:DD:EE:01",
+            savedRightAddress: "AA:BB:CC:DD:EE:02");
+        Assert.Equal(BridgeSettings.PreferredTargetJoyCon2Pair, upgradedOnHotJoin);
+
+        // 4. Clearing remembered devices forgets both Switch 2 Pro and Joy-Con 2 addresses and persists across save/load
+        BridgeSettings cleared = bothPreferJc2.ClearRememberedWirelessDevices();
+        Assert.Null(cleared.LastBleAddress);
+        Assert.Null(cleared.LastBleName);
+        Assert.Null(cleared.LastJoyCon2LeftAddress);
+        Assert.Null(cleared.LastJoyCon2RightAddress);
+        Assert.Null(cleared.LastPreferredWirelessDevice);
+        Assert.Equal((null, null), cleared.ResolveInitialWirelessSelection());
+
+        string tempPath = Path.Combine(Path.GetTempPath(), $"gamepadly-jc2-pref-{Guid.NewGuid():N}.json");
+        try
+        {
+            BridgeSettingsStore.Save(bothPreferJc2, tempPath);
+            BridgeSettings reloaded = BridgeSettingsStore.Load(tempPath);
+            Assert.Equal(BridgeSettings.PreferredTargetJoyCon2Pair, reloaded.LastPreferredWirelessDevice);
+            Assert.Equal((null, BridgeSettings.PreferredTargetJoyCon2Pair), reloaded.ResolveInitialWirelessSelection());
+
+            BridgeSettingsStore.Save(cleared, tempPath);
+            BridgeSettings reloadedCleared = BridgeSettingsStore.Load(tempPath);
+            Assert.Null(reloadedCleared.LastJoyCon2LeftAddress);
+            Assert.Null(reloadedCleared.LastJoyCon2RightAddress);
+            Assert.Null(reloadedCleared.LastPreferredWirelessDevice);
+        }
+        finally
+        {
+            try { File.Delete(tempPath); } catch { /* ignored */ }
+        }
+    }
+
+    [Fact]
+    public void JoyCon2PairBleTransport_HotJoinFilter_PrefersSavedCompanionAndRejectsUnrelatedWakeAds()
+    {
+        const ulong savedCompanion = 0xAABBCCDDEE02UL;
+        const ulong strangerDevice = 0x112233445566UL;
+
+        // Saved companion MAC is always accepted regardless of ad kind (including Wake/Reconnect/Pairing)
+        Assert.True(JoyCon2PairBleTransport.ShouldAcceptHotJoinAdvertisement(
+            savedCompanion, Gamepadly.Desktop.Core.Pro2.Switch2BleAdvertisementKind.Wake, savedCompanion));
+        Assert.True(JoyCon2PairBleTransport.ShouldAcceptHotJoinAdvertisement(
+            savedCompanion, Gamepadly.Desktop.Core.Pro2.Switch2BleAdvertisementKind.Reconnect, savedCompanion));
+        Assert.True(JoyCon2PairBleTransport.ShouldAcceptHotJoinAdvertisement(
+            savedCompanion, Gamepadly.Desktop.Core.Pro2.Switch2BleAdvertisementKind.Pairing, savedCompanion));
+
+        // Unrelated nearby 0x81 Wake advertisement is ALWAYS rejected (never hijack another console's Joy-Con 2)
+        Assert.False(JoyCon2PairBleTransport.ShouldAcceptHotJoinAdvertisement(
+            strangerDevice, Gamepadly.Desktop.Core.Pro2.Switch2BleAdvertisementKind.Wake, savedCompanion));
+        Assert.False(JoyCon2PairBleTransport.ShouldAcceptHotJoinAdvertisement(
+            strangerDevice, Gamepadly.Desktop.Core.Pro2.Switch2BleAdvertisementKind.Wake, expectedCompanionAddress: null));
+
+        // When a saved companion MAC is already known, reject non-saved Reconnect ads, but allow explicit Pairing ads
+        Assert.False(JoyCon2PairBleTransport.ShouldAcceptHotJoinAdvertisement(
+            strangerDevice, Gamepadly.Desktop.Core.Pro2.Switch2BleAdvertisementKind.Reconnect, savedCompanion));
+        Assert.True(JoyCon2PairBleTransport.ShouldAcceptHotJoinAdvertisement(
+            strangerDevice, Gamepadly.Desktop.Core.Pro2.Switch2BleAdvertisementKind.Pairing, savedCompanion));
+
+        // When no saved companion MAC exists yet, allow Reconnect and Pairing ads from a new companion
+        Assert.True(JoyCon2PairBleTransport.ShouldAcceptHotJoinAdvertisement(
+            strangerDevice, Gamepadly.Desktop.Core.Pro2.Switch2BleAdvertisementKind.Reconnect, expectedCompanionAddress: null));
+        Assert.True(JoyCon2PairBleTransport.ShouldAcceptHotJoinAdvertisement(
+            strangerDevice, Gamepadly.Desktop.Core.Pro2.Switch2BleAdvertisementKind.Pairing, expectedCompanionAddress: null));
+    }
 }

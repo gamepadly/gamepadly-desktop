@@ -27,6 +27,7 @@ public static class Pro1ProtocolConstants
     public const byte UsbCmdRequestMac = 0x01;
     public const byte UsbCmdHandshake = 0x02;
     public const byte UsbCmdDisableTimeout = 0x04;
+    public const byte UsbCmdEnableTimeout = 0x05;
 
     // Read-only / session-only Subcommands (0x01)
     public const byte SubcmdRequestDeviceInfo = 0x02;

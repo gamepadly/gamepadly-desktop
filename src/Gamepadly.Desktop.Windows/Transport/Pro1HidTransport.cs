@@ -25,7 +25,8 @@ public sealed record PhysicalPro1Device(
     int InputReportLength,
     int OutputReportLength,
     string ProductName,
-    bool IsDevVirtualUsbip = false)
+    bool IsDevVirtualUsbip = false,
+    bool IsBleHid = false)
 {
     public string DisplayLabel => IsDevVirtualUsbip
         ? $"{ProductName} (Dev USBIP)"
@@ -46,6 +47,7 @@ public sealed record PhysicalPro1Device(
 public sealed class Pro1HidTransport : IControllerTransport
 {
     private readonly Pro1ReportParser _parser;
+    private readonly Pro1HdRumblePassThroughScaler _pro1RumbleScaler = new();
     private readonly Action<string> _log;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly SemaphoreSlim _rumbleSignal = new(0, 1);
@@ -58,6 +60,10 @@ public sealed class Pro1HidTransport : IControllerTransport
     private CancellationTokenSource? _rumbleLoopCts;
     private Task? _rumbleLoopTask;
     private (byte Subcmd, uint? SpiAddress, TaskCompletionSource<bool> Waiter)? _pendingSubcmdAck;
+    private (byte UsbCmd, TaskCompletionSource<bool> Waiter)? _pendingUsbAck;
+    private TaskCompletionSource<bool>? _firstReportTcs;
+    private int _receivedAnyReport;
+    private int _receivedAnySubcmdAck;
     private readonly object _ackGate = new();
 
     private Pro1ConnectionBus _bus = Pro1ConnectionBus.Usb;
@@ -161,9 +167,13 @@ public sealed class Pro1HidTransport : IControllerTransport
                     continue;
                 }
 
+                bool isBleHid = bus == Pro1ConnectionBus.Bluetooth &&
+                                ancestors.Any(a => a.StartsWith("BTHLEDEVICE\\", StringComparison.OrdinalIgnoreCase));
                 string parent = bus == Pro1ConnectionBus.Usb
                     ? ancestors.LastOrDefault(a => a.StartsWith("USB\\VID_057E", StringComparison.OrdinalIgnoreCase)) ?? entry.InstanceId
-                    : ancestors.FirstOrDefault(a => a.StartsWith("BTHENUM\\", StringComparison.OrdinalIgnoreCase)) ?? entry.InstanceId;
+                    : ancestors.FirstOrDefault(a =>
+                        a.StartsWith("BTHENUM\\", StringComparison.OrdinalIgnoreCase) ||
+                        a.StartsWith("BTHLEDEVICE\\", StringComparison.OrdinalIgnoreCase)) ?? entry.InstanceId;
 
                 byte[] nameBuf = new byte[256];
                 string rawProduct = Win32Native.HidD_GetProductString(h, nameBuf, nameBuf.Length)
@@ -179,7 +189,8 @@ public sealed class Pro1HidTransport : IControllerTransport
                     caps.InputReportByteLength,
                     caps.OutputReportByteLength,
                     product,
-                    isDevVirtualUsbip));
+                    isDevVirtualUsbip,
+                    isBleHid));
             }
             finally
             {
@@ -187,9 +198,9 @@ public sealed class Pro1HidTransport : IControllerTransport
             }
         }
 
-        // Prefer USB-C entries before Bluetooth entries when deduplicating
+        // Prefer USB-C entries first, then Classic Bluetooth, then BLE HOGP HID nodes, then Dev USBIP.
         return found
-            .OrderBy(d => d.IsDevVirtualUsbip ? 2 : (d.Bus == Pro1ConnectionBus.Usb ? 0 : 1))
+            .OrderBy(d => d.IsDevVirtualUsbip ? 3 : (d.Bus == Pro1ConnectionBus.Usb ? 0 : (d.IsBleHid ? 2 : 1)))
             .DistinctBy(d => d.PhysicalParentId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
@@ -291,6 +302,10 @@ public sealed class Pro1HidTransport : IControllerTransport
         _outputReportLen = device.OutputReportLength;
 
         _parser.ResetSession();
+        _pro1RumbleScaler.Reset();
+        Volatile.Write(ref _receivedAnyReport, 0);
+        Volatile.Write(ref _receivedAnySubcmdAck, 0);
+        _firstReportTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         SafeFileHandle readHandle = Win32Native.OpenDevice(device.HidPath, Win32Native.GenericRead, async: true);
         if (readHandle.IsInvalid)
@@ -322,6 +337,38 @@ public sealed class Pro1HidTransport : IControllerTransport
 
         await InitializeReadOnlySessionAsync(ct).ConfigureAwait(false);
 
+        // Windows keeps paired BTHLEDEVICE\ HOGP nodes present even while a BLE controller is powered off.
+        // Verify that a BLE HID node actually emitted at least one input packet or ACK before reporting connected
+        // so sleeping BLE clones never hijack Wireless Connect.
+        if (device.IsBleHid &&
+            Volatile.Read(ref _receivedAnyReport) == 0 &&
+            Volatile.Read(ref _receivedAnySubcmdAck) == 0)
+        {
+            TaskCompletionSource<bool>? firstWaiter = _firstReportTcs;
+            if (firstWaiter is not null)
+            {
+                using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                Task delay = Task.Delay(400, probeCts.Token);
+                Task done = await Task.WhenAny(firstWaiter.Task, delay).ConfigureAwait(false);
+                if (done == firstWaiter.Task)
+                {
+                    probeCts.Cancel();
+                }
+                else
+                {
+                    ct.ThrowIfCancellationRequested();
+                }
+            }
+
+            if (Volatile.Read(ref _receivedAnyReport) == 0 &&
+                Volatile.Read(ref _receivedAnySubcmdAck) == 0)
+            {
+                Volatile.Write(ref _isConnected, false);
+                throw new IOException(
+                    $"Bluetooth LE HID device {DeviceDescription} did not respond (controller may be powered off or asleep).");
+            }
+        }
+
         _rumbleLoopCts = new CancellationTokenSource();
         _rumbleLoopTask = Task.Run(() => RunRumbleWriterLoopAsync(_rumbleLoopCts.Token));
 
@@ -334,9 +381,16 @@ public sealed class Pro1HidTransport : IControllerTransport
         {
             if (_bus == Pro1ConnectionBus.Usb)
             {
-                await TryWriteReportSafeAsync(Pro1ProtocolConstants.BuildUsbCommandReport(Pro1ProtocolConstants.UsbCmdHandshake, _outputReportLen), ct).ConfigureAwait(false);
-                await Task.Delay(25, ct).ConfigureAwait(false);
-                await TryWriteReportSafeAsync(Pro1ProtocolConstants.BuildUsbCommandReport(Pro1ProtocolConstants.UsbCmdDisableTimeout, _outputReportLen), ct).ConfigureAwait(false);
+                bool handshakeAcked = await TryWriteUsbCommandWithAckAsync(
+                    Pro1ProtocolConstants.UsbCmdHandshake,
+                    ct).ConfigureAwait(false);
+                if (!handshakeAcked)
+                {
+                    _log("[PRO1] USB 0x80 0x02 handshake ACK timed out; continuing with streaming enable.");
+                }
+                await TryWriteReportSafeAsync(
+                    Pro1ProtocolConstants.BuildUsbCommandReport(Pro1ProtocolConstants.UsbCmdDisableTimeout, _outputReportLen),
+                    ct).ConfigureAwait(false);
                 await Task.Delay(25, ct).ConfigureAwait(false);
             }
 
@@ -395,10 +449,25 @@ public sealed class Pro1HidTransport : IControllerTransport
                 int read = await _hidReader.ReadAsync(buf.AsMemory(0, _inputReportLen), ct).ConfigureAwait(false);
                 if (read <= 0) break;
 
+                if (Interlocked.Exchange(ref _receivedAnyReport, 1) == 0)
+                {
+                    _firstReportTcs?.TrySetResult(true);
+                }
+
                 long now = Stopwatch.GetTimestamp();
+                if (read >= 2 && buf[0] == Pro1ProtocolConstants.InputReportUsbReply)
+                {
+                    NotifyUsbReply(buf[1]);
+                    continue;
+                }
+
                 bool parsed = _parser.TryParseInputReport(buf.AsSpan(0, read), out ControllerState state, now);
                 if (read >= 15 && buf[0] == Pro1ProtocolConstants.InputReportSubcommandReply)
                 {
+                    if ((buf[13] & 0x80) != 0)
+                    {
+                        Interlocked.Exchange(ref _receivedAnySubcmdAck, 1);
+                    }
                     uint? spiAddr = buf[14] == Pro1ProtocolConstants.SubcmdSpiFlashRead && read >= 19
                         ? BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(15, 4))
                         : null;
@@ -407,7 +476,7 @@ public sealed class Pro1HidTransport : IControllerTransport
 
                 if (parsed)
                 {
-                    if (buf[0] == Pro1ProtocolConstants.InputReportStandardFull)
+                    if (buf[0] is Pro1ProtocolConstants.InputReportStandardFull or Pro1ProtocolConstants.InputReportSimpleHid)
                     {
                         UpdateRateCounter(now);
                     }
@@ -431,6 +500,8 @@ public sealed class Pro1HidTransport : IControllerTransport
         }
     }
 
+    public void ResetRumbleState() => _pro1RumbleScaler.Reset();
+
     public ValueTask SendRumbleAsync(RumbleCommand command, CancellationToken cancellationToken)
     {
         if (!IsConnected || _hidWriter is null) return ValueTask.CompletedTask;
@@ -441,11 +512,13 @@ public sealed class Pro1HidTransport : IControllerTransport
         switch (command.Kind)
         {
             case RumbleCommandKind.Neutral:
+                _pro1RumbleScaler.Reset();
                 rumble8 = XboxRumbleToHdRumbleSynthesizer.Pro1NeutralPair.ToArray();
                 isActive = false;
                 break;
 
             case RumbleCommandKind.DualMotor:
+                _pro1RumbleScaler.Reset();
                 rumble8 = new byte[8];
                 isActive = XboxRumbleToHdRumbleSynthesizer.WritePro1HdRumble(
                     command.LargeMotor,
@@ -455,10 +528,10 @@ public sealed class Pro1HidTransport : IControllerTransport
                 break;
 
             case RumbleCommandKind.Pro1RawHdRumble:
-                rumble8 = XboxRumbleToHdRumbleSynthesizer.ClampAndScalePro1HdRumble(
-                    command.Pro1HdRumble8.Span,
-                    RumbleGain);
-                isActive = !rumble8.AsSpan().SequenceEqual(XboxRumbleToHdRumbleSynthesizer.Pro1NeutralPair);
+                if (!_pro1RumbleScaler.TryScale(command.Pro1HdRumble8.Span, RumbleGain, out rumble8, out isActive))
+                {
+                    return ValueTask.CompletedTask;
+                }
                 break;
 
             default:
@@ -550,6 +623,58 @@ public sealed class Pro1HidTransport : IControllerTransport
             }
             catch { /* transient HID write error */ }
         }
+    }
+
+    private void NotifyUsbReply(byte usbCmd)
+    {
+        TaskCompletionSource<bool>? toComplete = null;
+        lock (_ackGate)
+        {
+            if (_pendingUsbAck is { } pending && pending.UsbCmd == usbCmd)
+            {
+                toComplete = pending.Waiter;
+                _pendingUsbAck = null;
+            }
+        }
+        toComplete?.TrySetResult(true);
+    }
+
+    private async Task<bool> TryWriteUsbCommandWithAckAsync(byte usbCmd, CancellationToken ct)
+    {
+        byte[] report = Pro1ProtocolConstants.BuildUsbCommandReport(usbCmd, _outputReportLen);
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_ackGate)
+            {
+                _pendingUsbAck = (usbCmd, waiter);
+            }
+
+            try
+            {
+                await TryWriteReportSafeAsync(report, ct).ConfigureAwait(false);
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                Task delayTask = Task.Delay(250, timeoutCts.Token);
+                Task done = await Task.WhenAny(waiter.Task, delayTask).ConfigureAwait(false);
+                if (done == waiter.Task)
+                {
+                    timeoutCts.Cancel();
+                    return true;
+                }
+                ct.ThrowIfCancellationRequested();
+            }
+            finally
+            {
+                lock (_ackGate)
+                {
+                    if (_pendingUsbAck is { } pending && ReferenceEquals(pending.Waiter, waiter))
+                    {
+                        _pendingUsbAck = null;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private void NotifySubcommandReply(byte subcmd, uint? spiAddress)
@@ -737,6 +862,19 @@ public sealed class Pro1HidTransport : IControllerTransport
                     await stopWriter.WriteAsync(stopReport, stopCts.Token).ConfigureAwait(false);
                 }
                 catch { /* best effort on disconnect/shutdown */ }
+
+                if (_bus == Pro1ConnectionBus.Usb)
+                {
+                    try
+                    {
+                        byte[] enableTimeoutReport = Pro1ProtocolConstants.BuildUsbCommandReport(
+                            Pro1ProtocolConstants.UsbCmdEnableTimeout,
+                            _outputReportLen);
+                        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+                        await stopWriter.WriteAsync(enableTimeoutReport, timeoutCts.Token).ConfigureAwait(false);
+                    }
+                    catch { /* best effort on USB disconnect */ }
+                }
 
                 _hidWriter = null;
                 try { await stopWriter.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }

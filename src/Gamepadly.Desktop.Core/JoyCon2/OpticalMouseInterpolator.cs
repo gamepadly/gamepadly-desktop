@@ -51,35 +51,115 @@ public sealed class OpticalMouseInterpolator
                 return;
             }
 
-            // If previous ticks did not finish draining (e.g. coarse 15.6ms OS timer during a fast flick),
-            // emit the excess remainder immediately while carrying at most +/-4px smoothly into the new segment.
-            int carryX = Math.Clamp(_remainX, -4, 4);
-            int carryY = Math.Clamp(_remainY, -4, 4);
-            flushDx = _remainX - carryX;
-            flushDy = _remainY - carryY;
-
-            int totalX = dx + carryX;
-            int totalY = dy + carryY;
-
-            double safeInterval = double.IsFinite(reportIntervalMs) ? Math.Clamp(reportIntervalMs, _tickMs, 30.0) : 15.0;
-            int desiredTicks = Math.Clamp((int)Math.Round(safeInterval / _tickMs), 1, MaxSubTicksPerReport);
-
-            // Never use more ticks than total pixel travel so micro-moves stay crisp and responsive.
-            int maxTravel = Math.Max(Math.Abs(totalX), Math.Abs(totalY));
-            int ticks = Math.Clamp(desiredTicks, 1, Math.Max(1, maxTravel));
-
-            _remainX = totalX;
-            _remainY = totalY;
-            _ticksLeft = ticks;
-            _stepX = totalX / (double)ticks;
-            _stepY = totalY / (double)ticks;
-            _accumX = 0.0;
-            _accumY = 0.0;
+            EnqueueLocked(dx, dy, reportIntervalMs, out flushDx, out flushDy);
         }
     }
 
     public void EnqueueReport(int dx, int dy, double reportIntervalMs = 15.0) =>
         EnqueueReport(dx, dy, reportIntervalMs, out _, out _);
+
+    /// <summary>
+    /// Flushes and clears any unemitted interpolated remainder immediately so callers never discard
+    /// pending pixels from the prior report.
+    /// </summary>
+    public void FlushPending(out int flushDx, out int flushDy)
+    {
+        lock (_gate)
+        {
+            flushDx = _remainX;
+            flushDy = _remainY;
+            ClearLocked();
+        }
+    }
+
+    /// <summary>
+    /// Routes a decoded <see cref="OpticalMouseOutput"/> frame into immediate deltas and/or background
+    /// interpolation ticks while conserving 100% of pixels across active sub-pixel and 1-pixel frames,
+    /// and cancelling immediately on genuine stationary stops or surface lift-off.
+    /// Returns true if background interpolation ticks remain pending and the pump should be signaled.
+    /// </summary>
+    public bool ProcessMouseOutput(
+        OpticalMouseOutput output,
+        double reportIntervalMs,
+        out int immediateDx,
+        out int immediateDy)
+    {
+        lock (_gate)
+        {
+            immediateDx = 0;
+            immediateDy = 0;
+
+            if (!output.IsSideActiveOnSurface)
+            {
+                ClearLocked();
+                return false;
+            }
+
+            int absMotion = Math.Abs(output.DeltaX) + Math.Abs(output.DeltaY);
+            if (absMotion >= 2)
+            {
+                EnqueueLocked(output.DeltaX, output.DeltaY, reportIntervalMs, out immediateDx, out immediateDy);
+                return _ticksLeft > 0 || _remainX != 0 || _remainY != 0;
+            }
+
+            if (absMotion == 1)
+            {
+                if (_ticksLeft > 0 || _remainX != 0 || _remainY != 0)
+                {
+                    // Preserve any pending interpolated pixels from prior frame smoothly alongside the 1px move.
+                    EnqueueLocked(output.DeltaX, output.DeltaY, reportIntervalMs, out immediateDx, out immediateDy);
+                    return _ticksLeft > 0 || _remainX != 0 || _remainY != 0;
+                }
+
+                // Fresh single-pixel nudge from rest: emit immediately with zero pump wakeup latency.
+                immediateDx = output.DeltaX;
+                immediateDy = output.DeltaY;
+                return false;
+            }
+
+            // absMotion == 0:
+            // If the physical sensor is actively accumulating sub-pixel motion, let pending ticks drain cleanly.
+            if (output.HasRawMotion)
+            {
+                return _ticksLeft > 0 || _remainX != 0 || _remainY != 0;
+            }
+
+            // Genuinely stationary sensor: cancel pending ticks immediately for zero stop inertia.
+            ClearLocked();
+            return false;
+        }
+    }
+
+    private void EnqueueLocked(int dx, int dy, double reportIntervalMs, out int flushDx, out int flushDy)
+    {
+        int carryX = Math.Clamp(_remainX, -4, 4);
+        int carryY = Math.Clamp(_remainY, -4, 4);
+        flushDx = _remainX - carryX;
+        flushDy = _remainY - carryY;
+
+        int totalX = dx + carryX;
+        int totalY = dy + carryY;
+
+        if (totalX == 0 && totalY == 0)
+        {
+            ClearLocked();
+            return;
+        }
+
+        double safeInterval = double.IsFinite(reportIntervalMs) ? Math.Clamp(reportIntervalMs, _tickMs, 30.0) : 15.0;
+        int desiredTicks = Math.Clamp((int)Math.Round(safeInterval / _tickMs), 1, MaxSubTicksPerReport);
+
+        int maxTravel = Math.Max(Math.Abs(totalX), Math.Abs(totalY));
+        int ticks = Math.Clamp(desiredTicks, 1, Math.Max(1, maxTravel));
+
+        _remainX = totalX;
+        _remainY = totalY;
+        _ticksLeft = ticks;
+        _stepX = totalX / (double)ticks;
+        _stepY = totalY / (double)ticks;
+        _accumX = 0.0;
+        _accumY = 0.0;
+    }
 
     /// <summary>
     /// Advances one interpolation tick and outputs the integer relative delta to inject.

@@ -32,8 +32,12 @@ public sealed record StickCalibrationProfile(
     ushort RangeRightPlusX = 1600,
     ushort RangeRightMinusY = 1600,
     ushort RangeRightPlusY = 1600,
-    bool IsExplicit = false)
+    bool IsExplicit = false,
+    bool? LeftExplicit = null,
+    bool? RightExplicit = null)
 {
+    public bool IsLeftExplicit => LeftExplicit ?? IsExplicit;
+    public bool IsRightExplicit => RightExplicit ?? IsExplicit;
     /// <summary>
     /// Decodes a 9-byte packed 12-bit Switch 2 SPI flash analog stick calibration block
     /// (format: centerX, centerY, maxDeltaX, maxDeltaY, minDeltaX, minDeltaY).
@@ -90,7 +94,9 @@ public sealed record StickCalibrationProfile(
         RangeLeftPlusX = left.RangePlusX,
         RangeLeftMinusY = left.RangeMinusY,
         RangeLeftPlusY = left.RangePlusY,
-        IsExplicit = isExplicit
+        LeftExplicit = isExplicit,
+        RightExplicit = IsRightExplicit,
+        IsExplicit = isExplicit || IsRightExplicit
     };
 
     public StickCalibrationProfile WithRightStick(SingleStickCalibration right, bool isExplicit = true) => this with
@@ -101,7 +107,9 @@ public sealed record StickCalibrationProfile(
         RangeRightPlusX = right.RangePlusX,
         RangeRightMinusY = right.RangeMinusY,
         RangeRightPlusY = right.RangePlusY,
-        IsExplicit = isExplicit
+        LeftExplicit = IsLeftExplicit,
+        RightExplicit = isExplicit,
+        IsExplicit = IsLeftExplicit || isExplicit
     };
 }
 
@@ -122,9 +130,11 @@ public sealed class StickNormalizer
     private StickDeadzoneConfig _deadzones = StickDeadzoneConfig.Default;
     private StickCalibrationProfile _profile;
 
-    private int _autoSamples;
+    private int _leftAutoSamples;
+    private int _rightAutoSamples;
     private int _sumLx, _sumLy, _sumRx, _sumRy;
-    private bool _autoCenterLearned;
+    private bool _leftCenterLearned;
+    private bool _rightCenterLearned;
 
     public StickNormalizer(ushort defaultDirectionalRange = Pro2DefaultDirectionalRange)
     {
@@ -155,7 +165,17 @@ public sealed class StickNormalizer
 
     public bool AutoCenterLearned
     {
-        get { lock (_gate) return _autoCenterLearned; }
+        get { lock (_gate) return _leftCenterLearned && _rightCenterLearned; }
+    }
+
+    public bool LeftCenterLearned
+    {
+        get { lock (_gate) return _leftCenterLearned; }
+    }
+
+    public bool RightCenterLearned
+    {
+        get { lock (_gate) return _rightCenterLearned; }
     }
 
     public void SetProfile(StickCalibrationProfile profile)
@@ -163,8 +183,10 @@ public sealed class StickNormalizer
         lock (_gate)
         {
             _profile = profile;
-            _autoCenterLearned = profile.IsExplicit;
-            _autoSamples = 0;
+            _leftCenterLearned = profile.IsLeftExplicit;
+            _rightCenterLearned = profile.IsRightExplicit;
+            _leftAutoSamples = 0;
+            _rightAutoSamples = 0;
             _sumLx = _sumLy = _sumRx = _sumRy = 0;
         }
     }
@@ -177,9 +199,11 @@ public sealed class StickNormalizer
     {
         lock (_gate)
         {
-            _autoSamples = 0;
+            _leftAutoSamples = 0;
+            _rightAutoSamples = 0;
             _sumLx = _sumLy = _sumRx = _sumRy = 0;
-            _autoCenterLearned = false;
+            _leftCenterLearned = false;
+            _rightCenterLearned = false;
             // Preserve calibrated directional ranges (e.g. factory SPI calibration) while re-learning resting center.
             _profile = _profile with
             {
@@ -187,7 +211,9 @@ public sealed class StickNormalizer
                 CenterLeftY = ControllerState.AxisCenter,
                 CenterRightX = ControllerState.AxisCenter,
                 CenterRightY = ControllerState.AxisCenter,
-                IsExplicit = false
+                IsExplicit = false,
+                LeftExplicit = false,
+                RightExplicit = false
             };
         }
     }
@@ -199,9 +225,11 @@ public sealed class StickNormalizer
     {
         lock (_gate)
         {
-            _autoSamples = 0;
+            _leftAutoSamples = 0;
+            _rightAutoSamples = 0;
             _sumLx = _sumLy = _sumRx = _sumRy = 0;
-            _autoCenterLearned = false;
+            _leftCenterLearned = false;
+            _rightCenterLearned = false;
             _profile = CreateDefaultProfile(_defaultDirectionalRange);
         }
     }
@@ -227,7 +255,9 @@ public sealed class StickNormalizer
 
     private void TryLearnCenter(ControllerButtons buttons, ushort lx, ushort ly, ushort rx, ushort ry)
     {
-        if (_profile.IsExplicit || _autoCenterLearned)
+        bool needLeft = !_profile.IsLeftExplicit && !_leftCenterLearned;
+        bool needRight = !_profile.IsRightExplicit && !_rightCenterLearned;
+        if (!needLeft && !needRight)
         {
             return;
         }
@@ -237,31 +267,64 @@ public sealed class StickNormalizer
             return;
         }
 
-        if (Math.Abs(lx - ControllerState.AxisCenter) > CenterLearnMaxDelta ||
-            Math.Abs(ly - ControllerState.AxisCenter) > CenterLearnMaxDelta ||
-            Math.Abs(rx - ControllerState.AxisCenter) > CenterLearnMaxDelta ||
-            Math.Abs(ry - ControllerState.AxisCenter) > CenterLearnMaxDelta)
+        if (needLeft &&
+            Math.Abs(lx - ControllerState.AxisCenter) <= CenterLearnMaxDelta &&
+            Math.Abs(ly - ControllerState.AxisCenter) <= CenterLearnMaxDelta)
         {
-            return;
-        }
+            _sumLx += lx;
+            _sumLy += ly;
+            _leftAutoSamples++;
 
-        _sumLx += lx;
-        _sumLy += ly;
-        _sumRx += rx;
-        _sumRy += ry;
-        _autoSamples++;
-
-        if (_autoSamples >= AutoCenterSamplesRequired)
-        {
-            _profile = _profile with
+            if (_leftAutoSamples >= AutoCenterSamplesRequired)
             {
-                CenterLeftX = (ushort)Math.Round(_sumLx / (double)_autoSamples),
-                CenterLeftY = (ushort)Math.Round(_sumLy / (double)_autoSamples),
-                CenterRightX = (ushort)Math.Round(_sumRx / (double)_autoSamples),
-                CenterRightY = (ushort)Math.Round(_sumRy / (double)_autoSamples)
-            };
-            _autoCenterLearned = true;
+                _profile = _profile with
+                {
+                    CenterLeftX = (ushort)Math.Round(_sumLx / (double)_leftAutoSamples),
+                    CenterLeftY = (ushort)Math.Round(_sumLy / (double)_leftAutoSamples)
+                };
+                _leftCenterLearned = true;
+            }
         }
+
+        if (needRight &&
+            Math.Abs(rx - ControllerState.AxisCenter) <= CenterLearnMaxDelta &&
+            Math.Abs(ry - ControllerState.AxisCenter) <= CenterLearnMaxDelta)
+        {
+            _sumRx += rx;
+            _sumRy += ry;
+            _rightAutoSamples++;
+
+            if (_rightAutoSamples >= AutoCenterSamplesRequired)
+            {
+                _profile = _profile with
+                {
+                    CenterRightX = (ushort)Math.Round(_sumRx / (double)_rightAutoSamples),
+                    CenterRightY = (ushort)Math.Round(_sumRy / (double)_rightAutoSamples)
+                };
+                _rightCenterLearned = true;
+            }
+        }
+    }
+
+    public static ushort ApplyDeadzoneAndQuantize(double normalized, double deadzonePercent)
+    {
+        double clamped = Math.Clamp(normalized, -1.0, 1.0);
+        double dz = StickDeadzoneConfig.ClampPercent(deadzonePercent) / 100.0;
+        if (dz > 0.0)
+        {
+            double abs = Math.Abs(clamped);
+            if (abs <= dz)
+            {
+                clamped = 0.0;
+            }
+            else
+            {
+                clamped = Math.CopySign(Math.Min(1.0, (abs - dz) / (1.0 - dz)), clamped);
+            }
+        }
+
+        int mapped = (int)Math.Round(ControllerState.AxisCenter + clamped * (clamped < 0 ? 2048.0 : 2047.0));
+        return (ushort)Math.Clamp(mapped, 0, ControllerState.AxisMax);
     }
 
     private static ushort NormalizeAxis(ushort raw, ushort center, ushort minusRange, ushort plusRange, double deadzonePercent)
@@ -269,22 +332,6 @@ public sealed class StickNormalizer
         int delta = raw - center;
         double range = delta < 0 ? Math.Max(256, (int)minusRange) : Math.Max(256, (int)plusRange);
         double normalized = Math.Clamp(delta / range, -1.0, 1.0);
-
-        double dz = deadzonePercent / 100.0;
-        if (dz > 0.0)
-        {
-            double abs = Math.Abs(normalized);
-            if (abs <= dz)
-            {
-                normalized = 0.0;
-            }
-            else
-            {
-                normalized = Math.CopySign(Math.Min(1.0, (abs - dz) / (1.0 - dz)), normalized);
-            }
-        }
-
-        int mapped = (int)Math.Round(ControllerState.AxisCenter + normalized * (normalized < 0 ? 2048.0 : 2047.0));
-        return (ushort)Math.Clamp(mapped, 0, ControllerState.AxisMax);
+        return ApplyDeadzoneAndQuantize(normalized, deadzonePercent);
     }
 }

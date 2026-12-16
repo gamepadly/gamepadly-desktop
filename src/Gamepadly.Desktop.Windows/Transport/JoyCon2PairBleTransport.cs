@@ -38,6 +38,8 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
 
     private JoyCon2SideBleLink? _leftLink;
     private JoyCon2SideBleLink? _rightLink;
+    private ulong? _expectedLeftAddress;
+    private ulong? _expectedRightAddress;
     private bool _preferExtendedAdvertising;
     private bool _allowCompanionHotJoin = true;
     private byte _lastPlayerLedMask = 0x01;
@@ -250,6 +252,11 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
 
         ulong? resolvedLeft = leftAddress;
         ulong? resolvedRight = rightAddress;
+        lock (_gate)
+        {
+            if (leftAddress.HasValue) _expectedLeftAddress = leftAddress.Value;
+            if (rightAddress.HasValue) _expectedRightAddress = rightAddress.Value;
+        }
         bool freshLeft = addressesFromFreshScan && resolvedLeft.HasValue;
         bool freshRight = addressesFromFreshScan && resolvedRight.HasValue;
 
@@ -456,6 +463,7 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
                     return false;
                 }
                 _leftLink = link;
+                _expectedLeftAddress = link.BluetoothAddress;
                 LeftAddress = link.FormattedAddress;
             }
             else
@@ -467,6 +475,7 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
                     return false;
                 }
                 _rightLink = link;
+                _expectedRightAddress = link.BluetoothAddress;
                 RightAddress = link.FormattedAddress;
             }
         }
@@ -511,26 +520,13 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
                     ? Stopwatch.GetElapsedTime(prevTicks, frame.ReceivedTicks).TotalMilliseconds
                     : 15.0;
 
-                int absMotion = Math.Abs(mouseOut.DeltaX) + Math.Abs(mouseOut.DeltaY);
-                if (absMotion >= 2)
-                {
-                    sideInterp.EnqueueReport(mouseOut.DeltaX, mouseOut.DeltaY, intervalMs, out int flushDx, out int flushDy);
-                    immediateDx += flushDx;
-                    immediateDy += flushDy;
-                    shouldSignalMousePump = true;
-                }
-                else if (absMotion == 1)
-                {
-                    sideInterp.Reset();
-                    immediateDx += mouseOut.DeltaX;
-                    immediateDy += mouseOut.DeltaY;
-                }
-                else
-                {
-                    // This side stopped moving on surface: cancel its pending ticks immediately (zero inertia)
-                    // without disturbing the opposite side if both are on the desk.
-                    sideInterp.Reset();
-                }
+                shouldSignalMousePump = sideInterp.ProcessMouseOutput(
+                    mouseOut,
+                    intervalMs,
+                    out int stepImmediateDx,
+                    out int stepImmediateDy);
+                immediateDx += stepImmediateDx;
+                immediateDy += stepImmediateDy;
             }
             else
             {
@@ -820,11 +816,40 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
         }
     }
 
+    /// <summary>
+    /// Decides whether a Joy-Con 2 BLE advertisement heard by the background companion hot-join watcher
+    /// should trigger a connection attempt. Prefers the saved companion MAC, ignores unrelated nearby
+    /// 0x81 console-wake advertisements, and requires explicit Pairing mode when replacing a known companion.
+    /// </summary>
+    public static bool ShouldAcceptHotJoinAdvertisement(
+        ulong advertiserAddress,
+        Switch2BleAdvertisementKind adKind,
+        ulong? expectedCompanionAddress)
+    {
+        if (expectedCompanionAddress.HasValue && advertiserAddress == expectedCompanionAddress.Value)
+        {
+            return true;
+        }
+
+        if (adKind == Switch2BleAdvertisementKind.Wake)
+        {
+            return false;
+        }
+
+        if (expectedCompanionAddress.HasValue)
+        {
+            return adKind == Switch2BleAdvertisementKind.Pairing;
+        }
+
+        return true;
+    }
+
     private void HandleMissingSideAdvertisement(BluetoothLEAdvertisementReceivedEventArgs args)
     {
         if (Volatile.Read(ref _disposed) || !Volatile.Read(ref _isConnected)) return;
 
         Switch2BleDeviceKind mfgKind = Switch2BleDeviceKind.Unknown;
+        Switch2BleAdvertisementKind advKind = Switch2BleAdvertisementKind.Unknown;
         foreach (BluetoothLEManufacturerData m in args.Advertisement.ManufacturerData)
         {
             if (m.CompanyId != Pro2ProtocolConstants.NintendoBleCompanyId) continue;
@@ -835,6 +860,7 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
                 if (Pro2ProtocolConstants.IsJoyCon2(parsed))
                 {
                     mfgKind = parsed;
+                    advKind = Pro2ProtocolConstants.IdentifyAdvertisementKind(payload);
                     break;
                 }
             }
@@ -851,6 +877,11 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
         lock (_gate)
         {
             if (_disposed || !_isConnected || _sessionCts is null) return;
+            ulong? expectedAddr = side == JoyCon2Side.Left ? _expectedLeftAddress : _expectedRightAddress;
+            if (!ShouldAcceptHotJoinAdvertisement(addr, advKind, expectedAddr))
+            {
+                return;
+            }
             if (side == JoyCon2Side.Left)
             {
                 if (_leftLink is not null || now < _leftJoinCooldownUntilTicks || _leftJoinBusy != 0) return;

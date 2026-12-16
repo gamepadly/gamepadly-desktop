@@ -270,3 +270,249 @@ public sealed class Switch1ToPro2RumbleTranslator
             (int)((word >> shift) & ((1u << width) - 1u));
     }
 }
+
+/// <summary>
+/// Stateful Switch Pro 1 -> Switch Pro 1 HD Rumble passthrough scaler that preserves packetKind == 0
+/// hold words, preserves exact frequency fields for Format-1 submode-0 absolute frames, and decodes
+/// Format-1 submodes and Format-2/3 delta-compressed packets into safe Format-1 absolute frames
+/// strictly clamped at &lt;= 0.85 LRA amplitude.
+/// </summary>
+public sealed class Pro1HdRumblePassThroughScaler
+{
+    private const double Pro1LowCenterHz = 160.0;
+    private const double Pro1HighCenterHz = 320.0;
+
+    private readonly MotorState _left = new();
+    private readonly MotorState _right = new();
+    private readonly object _gate = new();
+
+    public void Reset()
+    {
+        lock (_gate)
+        {
+            _left.Reset();
+            _right.Reset();
+        }
+    }
+
+    /// <summary>
+    /// Processes an 8-byte host Switch Pro 1 HD Rumble block into an 8-byte hardware-safe block.
+    /// Returns false when gain &gt; 0 and both sides are packetKind == 0 hold/no-op words.
+    /// </summary>
+    public bool TryScale(ReadOnlySpan<byte> raw8, double gain, out byte[] output8, out bool isActive)
+    {
+        output8 = [];
+        isActive = false;
+        if (raw8.Length < 8)
+        {
+            return false;
+        }
+
+        double clampedGain = double.IsFinite(gain) ? Math.Clamp(gain, 0.0, 2.0) : 1.0;
+        lock (_gate)
+        {
+            if (clampedGain <= 0.0)
+            {
+                _left.Reset();
+                _right.Reset();
+                output8 = XboxRumbleToHdRumbleSynthesizer.Pro1NeutralPair.ToArray();
+                isActive = false;
+                return true;
+            }
+
+            byte[] result = new byte[8];
+            bool leftUpdated = ProcessSide(_left, raw8.Slice(0, 4), clampedGain, result.AsSpan(0, 4), out bool leftNeutralStop);
+            bool rightUpdated = ProcessSide(_right, raw8.Slice(4, 4), clampedGain, result.AsSpan(4, 4), out bool rightNeutralStop);
+
+            if (!leftUpdated && !rightUpdated)
+            {
+                return false;
+            }
+
+            output8 = result;
+            isActive = !(leftNeutralStop && rightNeutralStop);
+            return true;
+        }
+    }
+
+    private static bool ProcessSide(
+        MotorState motor,
+        ReadOnlySpan<byte> side4,
+        double gain,
+        Span<byte> dest4,
+        out bool isNeutralStop)
+    {
+        uint word = BinaryPrimitives.ReadUInt32LittleEndian(side4);
+        int packetKind = (int)(word >> 30);
+
+        if (packetKind == 0)
+        {
+            // Hold / no-op: keep motor state untouched and preserve hold word verbatim.
+            side4.CopyTo(dest4);
+            isNeutralStop = false;
+            return false;
+        }
+
+        bool isFormat1Absolute = packetKind == 1 && (word & 0x03u) == 0 && (word & 0xFFFFFu) != 0;
+        motor.AdvanceWord(word);
+
+        if (isFormat1Absolute)
+        {
+            XboxRumbleToHdRumbleSynthesizer.ClampAndScaleSide(side4, gain, dest4);
+        }
+        else
+        {
+            // Re-encode decoded Format-1 submode / Format-2 / Format-3 state into a safe Format-1 absolute frame (<= 0.85).
+            double lowHz = Pro1LowCenterHz * Math.Pow(2.0, motor.LowPitchOffset / 32.0);
+            double highHz = Pro1HighCenterHz * Math.Pow(2.0, motor.HighPitchOffset / 32.0);
+            double lowAmp = motor.LowLevel < -254 ? 0.0 : Math.Pow(2.0, (motor.LowLevel + 27) / 32.0);
+            double highAmp = motor.HighLevel < -254 ? 0.0 : Math.Pow(2.0, (motor.HighLevel + 27) / 32.0);
+
+            XboxRumbleToHdRumbleSynthesizer.EncodePro1Side(highHz, highAmp * gain, lowHz, lowAmp * gain, dest4);
+        }
+
+        isNeutralStop = dest4.SequenceEqual(XboxRumbleToHdRumbleSynthesizer.Pro1NeutralSide);
+        return true;
+    }
+
+    private sealed class MotorState
+    {
+        public int LowPitchOffset;
+        public int LowLevel = -256;
+        public int HighPitchOffset;
+        public int HighLevel = -256;
+
+        public void Reset()
+        {
+            LowPitchOffset = 0;
+            LowLevel = -256;
+            HighPitchOffset = 0;
+            HighLevel = -256;
+        }
+
+        public void AdvanceWord(uint packedWord)
+        {
+            int packetKind = (int)(packedWord >> 30);
+            if (packetKind == 0) return;
+
+            int emitted = 0;
+            int totalSamples = packetKind;
+            int deltaShift = 20;
+
+            if (packetKind == 1 && (packedWord & 0xFFFFFu) != 0)
+            {
+                uint subMode = packedWord & 0x03u;
+                if (subMode == 0)
+                {
+                    HighPitchOffset = ExtractBits(packedWord, 2, 7) - 64;
+                    HighLevel = DecodeAbsoluteAmplitudeCode(ExtractBits(packedWord, 9, 7));
+                    LowPitchOffset = ExtractBits(packedWord, 16, 7) - 64;
+                    LowLevel = DecodeAbsoluteAmplitudeCode(ExtractBits(packedWord, 23, 7));
+                }
+                else
+                {
+                    bool targetHigh = (packedWord & 0x01u) != 0;
+                    bool isPitch = (packedWord & 0x04u) != 0;
+                    int rawVal = ExtractBits(packedWord, 23, 7);
+                    ApplySingleAbsolute(targetHigh, isPitch, rawVal);
+                    totalSamples = 3;
+                    deltaShift = 13;
+                }
+                emitted = 1;
+            }
+            else if (packetKind == 2 && (packedWord & 0x3FFu) != 0)
+            {
+                bool highIsAbsolute = (packedWord & 0x01u) != 0;
+                int absPitch = ExtractBits(packedWord, 1, 7) - 64;
+                int absLevel = DecodeAbsoluteAmplitudeCode(ExtractBits(packedWord, 23, 7));
+                int relOp = ExtractBits(packedWord, 18, 5);
+
+                if (highIsAbsolute)
+                {
+                    HighPitchOffset = absPitch;
+                    HighLevel = absLevel;
+                    ApplyDeltaOpcode(ref LowPitchOffset, ref LowLevel, relOp);
+                }
+                else
+                {
+                    LowPitchOffset = absPitch;
+                    LowLevel = absLevel;
+                    ApplyDeltaOpcode(ref HighPitchOffset, ref HighLevel, relOp);
+                }
+                emitted = 1;
+                deltaShift = 8;
+            }
+
+            while (emitted < totalSamples)
+            {
+                int highOp = ExtractBits(packedWord, deltaShift, 5);
+                int lowOp = ExtractBits(packedWord, deltaShift + 5, 5);
+                ApplyDeltaOpcode(ref HighPitchOffset, ref HighLevel, highOp);
+                ApplyDeltaOpcode(ref LowPitchOffset, ref LowLevel, lowOp);
+                emitted++;
+                deltaShift -= 10;
+            }
+        }
+
+        private void ApplySingleAbsolute(bool targetHigh, bool isPitch, int rawValue)
+        {
+            if (targetHigh)
+            {
+                if (isPitch) HighPitchOffset = rawValue - 64;
+                else HighLevel = DecodeAbsoluteAmplitudeCode(rawValue);
+            }
+            else
+            {
+                if (isPitch) LowPitchOffset = rawValue - 64;
+                else LowLevel = DecodeAbsoluteAmplitudeCode(rawValue);
+            }
+        }
+
+        private static int DecodeAbsoluteAmplitudeCode(int code)
+        {
+            if (code <= 0) return -256;
+            if (code < 16) return 8 * code - 248;
+            if (code < 32) return 2 * code - 158;
+            return code - 127;
+        }
+
+        private static void ApplyDeltaOpcode(ref int pitchOffset, ref int level, int op)
+        {
+            if (op == 0)
+            {
+                pitchOffset = 0;
+                level = -256;
+                return;
+            }
+
+            if (op < 12)
+            {
+                level = -(op - 1) * 16;
+                return;
+            }
+
+            if (op < 17)
+            {
+                pitchOffset = (op - 14) * 6;
+                return;
+            }
+
+            int cell = op - 17;
+            int ampStep = (cell / 3) switch
+            {
+                0 => 4,
+                1 => 1,
+                2 => 0,
+                3 => -1,
+                _ => -4
+            };
+            int pitchStep = 1 - (cell % 3);
+
+            level = Math.Clamp(level + ampStep, -256, 0);
+            pitchOffset = Math.Clamp(pitchOffset + pitchStep, -64, 64);
+        }
+
+        private static int ExtractBits(uint word, int shift, int width) =>
+            (int)((word >> shift) & ((1u << width) - 1u));
+    }
+}

@@ -97,7 +97,7 @@ public sealed class Pro1ReportParser
             _imuCalibration = Pro1ImuCalibration.Empty;
             _sequence = 0;
         }
-        _stickNormalizer.ResetAutoCenter();
+        _stickNormalizer.ResetToDefaults();
         _gyroCalibration.Reset();
     }
 
@@ -291,6 +291,8 @@ public sealed class Pro1ReportParser
                 RangeLeftPlusX = l.RangePlusX,
                 RangeLeftMinusY = l.RangeMinusY,
                 RangeLeftPlusY = l.RangePlusY,
+                LeftExplicit = true,
+                RightExplicit = result.IsRightExplicit,
                 IsExplicit = true
             };
         }
@@ -304,6 +306,8 @@ public sealed class Pro1ReportParser
                 RangeRightPlusX = r.RangePlusX,
                 RangeRightMinusY = r.RangeMinusY,
                 RangeRightPlusY = r.RangePlusY,
+                LeftExplicit = result.IsLeftExplicit,
+                RightExplicit = true,
                 IsExplicit = true
             };
         }
@@ -348,7 +352,9 @@ public sealed class Pro1ReportParser
             RangeRightPlusX: rightValid ? rxMax : (ushort)1600,
             RangeRightMinusY: rightValid ? ryMin : (ushort)1600,
             RangeRightPlusY: rightValid ? ryMax : (ushort)1600,
-            IsExplicit: true);
+            IsExplicit: leftValid || rightValid,
+            LeftExplicit: leftValid,
+            RightExplicit: rightValid);
 
         return true;
     }
@@ -576,13 +582,28 @@ public sealed class Pro1ReportParser
             _ => ControllerButtons.None
         };
 
-        // Simple 0x3F mode uses 16-bit unsigned axes with Y inverted (0=up, 65535=down)
-        ushort rawLx = (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(report.Slice(4, 2)) >> 4);
-        ushort rawLy = (ushort)(ControllerState.AxisMax - (BinaryPrimitives.ReadUInt16LittleEndian(report.Slice(6, 2)) >> 4));
-        ushort rawRx = (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(report.Slice(8, 2)) >> 4);
-        ushort rawRy = (ushort)(ControllerState.AxisMax - (BinaryPrimitives.ReadUInt16LittleEndian(report.Slice(10, 2)) >> 4));
+        // Simple 0x3F mode delivers firmware-calibrated 16-bit unsigned axes (center 32768, Y inverted: 0=up, 65535=down).
+        // Normalize directly over 0..65535 instead of feeding through the 1600-range raw SPI normalizer so the outer 22% is not clipped.
+        ushort u16Lx = BinaryPrimitives.ReadUInt16LittleEndian(report.Slice(4, 2));
+        ushort u16Ly = BinaryPrimitives.ReadUInt16LittleEndian(report.Slice(6, 2));
+        ushort u16Rx = BinaryPrimitives.ReadUInt16LittleEndian(report.Slice(8, 2));
+        ushort u16Ry = BinaryPrimitives.ReadUInt16LittleEndian(report.Slice(10, 2));
 
-        var (lx, ly, rx, ry) = _stickNormalizer.Process(b, rawLx, rawLy, rawRx, rawRy);
+        double normLx = NormalizeSimple16Axis(u16Lx, invert: false);
+        double normLy = NormalizeSimple16Axis(u16Ly, invert: true);
+        double normRx = NormalizeSimple16Axis(u16Rx, invert: false);
+        double normRy = NormalizeSimple16Axis(u16Ry, invert: true);
+
+        ushort rawLx = StickNormalizer.ApplyDeadzoneAndQuantize(normLx, 0.0);
+        ushort rawLy = StickNormalizer.ApplyDeadzoneAndQuantize(normLy, 0.0);
+        ushort rawRx = StickNormalizer.ApplyDeadzoneAndQuantize(normRx, 0.0);
+        ushort rawRy = StickNormalizer.ApplyDeadzoneAndQuantize(normRy, 0.0);
+
+        StickDeadzoneConfig dz = _stickNormalizer.Deadzones;
+        ushort lx = StickNormalizer.ApplyDeadzoneAndQuantize(normLx, dz.LeftPercent);
+        ushort ly = StickNormalizer.ApplyDeadzoneAndQuantize(normLy, dz.LeftPercent);
+        ushort rx = StickNormalizer.ApplyDeadzoneAndQuantize(normRx, dz.RightPercent);
+        ushort ry = StickNormalizer.ApplyDeadzoneAndQuantize(normRy, dz.RightPercent);
 
         ulong seq;
         lock (_gate) seq = ++_sequence;
@@ -599,6 +620,14 @@ public sealed class Pro1ReportParser
             Sequence = seq
         };
         return true;
+    }
+
+    private static double NormalizeSimple16Axis(ushort raw16, bool invert)
+    {
+        double signed = raw16 < 32768
+            ? (raw16 - 32768.0) / 32768.0
+            : (raw16 - 32768.0) / 32767.0;
+        return Math.Clamp(invert ? -signed : signed, -1.0, 1.0);
     }
 
     public static (ushort X, ushort Y) Unpack12Pair(ReadOnlySpan<byte> bytes3)

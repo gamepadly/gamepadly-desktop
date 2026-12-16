@@ -355,17 +355,32 @@ public sealed class Pro2UsbTransport : IPro2Transport
 
     private async Task WriteHidOutputAsync(ReadOnlyMemory<byte> report, CancellationToken ct)
     {
-        if (_hidWriter is null) return;
-        await _writeGate.WaitAsync(ct).ConfigureAwait(false);
+        if (Volatile.Read(ref _disposed)) return;
         try
         {
+            await _writeGate.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            FileStream? writer = _hidWriter;
+            if (writer is null || Volatile.Read(ref _disposed)) return;
+
             using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
             bounded.CancelAfter(TimeSpan.FromSeconds(1));
-            await _hidWriter.WriteAsync(report, bounded.Token).ConfigureAwait(false);
+            await writer.WriteAsync(report, bounded.Token).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Transport closed while write was pending
         }
         finally
         {
-            _writeGate.Release();
+            try { _writeGate.Release(); } catch (ObjectDisposedException) { }
         }
     }
 
@@ -378,13 +393,36 @@ public sealed class Pro2UsbTransport : IPro2Transport
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Volatile.Read(ref _disposed)) return;
+        Volatile.Write(ref _disposed, true);
         Volatile.Write(ref _isConnected, false);
 
-        using (var stopCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400)))
+        // Serialize final neutral stop-rumble and writer teardown under _writeGate so no concurrent
+        // SendRumbleAsync write can race against _hidWriter or _writeGate disposal.
+        await _writeGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            await SendNeutralRumbleAsync(stopCts.Token).ConfigureAwait(false);
+            FileStream? stopWriter = _hidWriter;
+            if (stopWriter is not null)
+            {
+                try
+                {
+                    byte seq = (byte)(Interlocked.Increment(ref _rumbleSeq) & 0x0F);
+                    byte[] neutral = Pro2RumbleEncoder.BuildNeutralUsbReport(seq);
+                    byte[] padded = new byte[_outputReportLen];
+                    neutral.AsSpan(0, Math.Min(neutral.Length, padded.Length)).CopyTo(padded);
+                    using var stopCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
+                    await stopWriter.WriteAsync(padded, stopCts.Token).ConfigureAwait(false);
+                }
+                catch { /* best effort on disconnect/shutdown */ }
+
+                _hidWriter = null;
+                try { await stopWriter.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
+            }
+        }
+        finally
+        {
+            _writeGate.Release();
         }
 
         if (_readLoopCts is not null)
@@ -402,11 +440,7 @@ public sealed class Pro2UsbTransport : IPro2Transport
             try { await _hidReader.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
             _hidReader = null;
         }
-        if (_hidWriter is not null)
-        {
-            try { await _hidWriter.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
-            _hidWriter = null;
-        }
+
         try { _vendorChannel?.Dispose(); } catch { /* ignored */ }
         _vendorChannel = null;
         _writeGate.Dispose();

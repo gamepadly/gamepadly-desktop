@@ -205,7 +205,7 @@ public static class XboxRumbleToHdRumbleSynthesizer
         return (step / 16.0) * 0.12;
     }
 
-    private static void ClampAndScaleSide(ReadOnlySpan<byte> side4, double gain, Span<byte> dest4)
+    internal static void ClampAndScaleSide(ReadOnlySpan<byte> side4, double gain, Span<byte> dest4)
     {
         // Fast-path neutral silence
         if (side4[0] == 0x00 && side4[1] == 0x01 && side4[2] == 0x40 && side4[3] == 0x40)
@@ -214,10 +214,19 @@ public static class XboxRumbleToHdRumbleSynthesizer
             return;
         }
 
-        // Only format-1 submode-0 absolute 2-band frames ((byte3 & 0xC0) == 0x40 && (byte0 & 0x03) == 0)
+        // Preserve packetKind == 0 hold/no-op words (e.g. [0x00, 0x00, 0x00, 0x00]) verbatim so
+        // single-side updates do not actively mute the opposite LRA motor.
+        if ((side4[3] & 0xC0) == 0x00)
+        {
+            side4.CopyTo(dest4);
+            return;
+        }
+
+        // Only format-1 submode-0 absolute 2-band frames ((byte3 & 0xC0) == 0x40 && (byte0 & 0x03) == 0 && low20 != 0)
         // have direct absolute frequency/amplitude fields. Non-format-1/compressed packets are never
-        // misinterpreted as format-1 bytes (which could overdrive LRAs); fall back safely to neutral.
-        bool isFormat1Absolute = (side4[3] & 0xC0) == 0x40 && (side4[0] & 0x03) == 0;
+        // misinterpreted as format-1 bytes (which could overdrive LRAs); fall back safely to neutral in stateless mode.
+        uint word = BinaryPrimitives.ReadUInt32LittleEndian(side4);
+        bool isFormat1Absolute = (side4[3] & 0xC0) == 0x40 && (side4[0] & 0x03) == 0 && (word & 0xFFFFFu) != 0;
         if (!isFormat1Absolute)
         {
             Pro1NeutralSide.CopyTo(dest4);
