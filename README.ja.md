@@ -135,4 +135,4 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --gl l3 --gr r3
 
 Gamepadly Desktop は完全無料・広告なし・MIT オープンソースで提供しています。ハードウェアアダプター代の節約に役立った場合、**[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** からの任意のご支援は新しいコントローラー実機の検証費用に充てられます。
 
-**[Gamepadly](https://gamepadly.com/ja)** エコシステム · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · [Gamepadly Link](https://github.com/gamepadly/gamepadly-link) · [MIT ライセンス](./LICENSE)（[`NOTICE.md`](./NOTICE.md)）
+**[Gamepadly](https://gamepadly.com/ja)** エコシステム · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · [MIT ライセンス](./LICENSE)（[`NOTICE.md`](./NOTICE.md)）

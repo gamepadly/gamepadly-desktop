@@ -135,4 +135,4 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --gl l3 --gr r3
 
 Gamepadly Desktop is free, ad-free, and MIT open source. If it saved you from buying a hardware adapter, optional donations on **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** help fund new controllers for hardware testing.
 
-Part of the **[Gamepadly](https://gamepadly.com)** ecosystem · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · [Gamepadly Link](https://github.com/gamepadly/gamepadly-link) · Licensed under [MIT](./LICENSE) ([`NOTICE.md`](./NOTICE.md))
+Part of the **[Gamepadly](https://gamepadly.com)** ecosystem · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · Licensed under [MIT](./LICENSE) ([`NOTICE.md`](./NOTICE.md))

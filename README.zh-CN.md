@@ -135,4 +135,4 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --gl l3 --gr r3
 
 Gamepadly Desktop 完全免费、无广告且按 MIT 开源。如果它帮你省下了购买硬件接收器的费用，欢迎在 **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** 自愿支持，用于添置更多新手柄进行真机适配测试。
 
-**[Gamepadly](https://gamepadly.com/zh)** 生态成员 · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · [Gamepadly Link](https://github.com/gamepadly/gamepadly-link) · 基于 [MIT](./LICENSE) 许可开源（[`NOTICE.md`](./NOTICE.md)）
+**[Gamepadly](https://gamepadly.com/zh)** 生态成员 · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · 基于 [MIT](./LICENSE) 许可开源（[`NOTICE.md`](./NOTICE.md)）
