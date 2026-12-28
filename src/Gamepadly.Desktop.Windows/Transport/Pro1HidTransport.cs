@@ -37,6 +37,11 @@ public sealed record PhysicalPro1Device(
             : $"{ProductName} (Bluetooth)";
 }
 
+internal interface IBluetoothDisconnectPolicy
+{
+    bool DisconnectBluetoothOnDispose { get; set; }
+}
+
 /// <summary>
 /// Pure user-mode Windows HID transport for Nintendo Switch Pro Controller 1 (057E:2009) over USB-C and Classic Bluetooth.
 /// Guarantees:
@@ -47,7 +52,7 @@ public sealed record PhysicalPro1Device(
 /// - Read-only SPI calibration (0x603D / 0x8010 / 0x6020) with graceful fallback for third-party Switch-mode controllers.
 /// - Hardware-safe LRA HD Rumble clamped to <= 0.85 with neutral stop-rumble on detach/shutdown.
 /// </summary>
-public sealed class Pro1HidTransport : IControllerTransport
+public sealed class Pro1HidTransport : IControllerTransport, IBluetoothDisconnectPolicy
 {
     private readonly Pro1ReportParser _parser;
     private readonly Pro1HdRumblePassThroughScaler _pro1RumbleScaler = new();
@@ -95,6 +100,7 @@ public sealed class Pro1HidTransport : IControllerTransport
     public Pro1ConnectionBus Bus => _bus;
     public bool IsDevVirtualUsbip { get; private set; }
     public string? BluetoothAddress => _bluetoothAddressFormatted;
+    public string? HidPath { get; private set; }
     public bool DisconnectBluetoothOnDispose { get; set; } = true;
     public string TransportName => IsDevVirtualUsbip
         ? "USB-C (Dev USBIP)"
@@ -496,8 +502,32 @@ public sealed class Pro1HidTransport : IControllerTransport
                address != 0;
     }
 
+    public static async Task<IControllerTransport> OpenAsync(
+        PhysicalPro1Device device, Pro1ReportParser parser, double rumbleGain, Action<string> log, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var transport = new Pro1HidTransport(parser, rumbleGain, log);
+        try
+        {
+            await transport.ConnectAsync(device, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (!transport.IsConnected)
+            {
+                throw new IOException("Switch Pro disconnected during HID initialization.");
+            }
+            return transport;
+        }
+        catch
+        {
+            transport.DisconnectBluetoothOnDispose = false;
+            await transport.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
     public async Task ConnectAsync(PhysicalPro1Device device, CancellationToken ct)
     {
+        HidPath = device.HidPath;
         _bus = device.Bus;
         IsDevVirtualUsbip = device.IsDevVirtualUsbip;
         DeviceDescription = device.DisplayLabel;
@@ -555,7 +585,15 @@ public sealed class Pro1HidTransport : IControllerTransport
         _readLoopCts = new CancellationTokenSource();
         _readLoopTask = Task.Run(() => ReadLoopAsync(_readLoopCts.Token));
 
-        await InitializeReadOnlySessionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await InitializeReadOnlySessionAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            // WriteHidOutputAsync has its own deadline. Only the caller can cancel discovery.
+            throw new TimeoutException("Switch Pro HID initialization timed out.", ex);
+        }
 
         // Windows keeps paired BTHLEDEVICE\ HOGP nodes present even while a BLE controller is powered off.
         // Verify that a BLE HID node actually emitted at least one input packet or ACK before reporting connected

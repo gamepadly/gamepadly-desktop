@@ -575,37 +575,24 @@ internal static class Program
         }
         if (controllerPref == "pro1")
         {
-            IReadOnlyList<PhysicalPro1Device> allPro1 = Pro1HidTransport.EnumerateDevices();
-            PhysicalPro1Device? chosen = mode switch
+            PhysicalPro1Device? wired = mode == "ble" ? null : Pro1HidTransport.EnumerateDevices()
+                .FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Usb);
+            if (wired is not null)
             {
-                "usb" => allPro1.FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Usb),
-                "ble" => allPro1.FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Bluetooth),
-                _ => allPro1.FirstOrDefault()
-            };
-
-            if (chosen is null)
-            {
-                throw new IOException(mode == "ble"
-                    ? "No paired Switch Pro 1 Bluetooth controller found. Pair in Windows Bluetooth settings first, or connect via USB-C."
-                    : "No physical Switch Pro 1 (057E:2009) controller found.");
+                return await Pro1HidTransport.OpenAsync(wired, pro1Parser, rumbleGain, Console.WriteLine, ct).ConfigureAwait(false);
             }
-
-            Console.WriteLine($"[MAIN] Detected Switch Pro 1: {chosen.DisplayLabel}");
-            var pro1 = new Pro1HidTransport(pro1Parser, rumbleGain, Console.WriteLine);
-            try
+            if (mode != "usb")
             {
-                await pro1.ConnectAsync(chosen, ct).ConfigureAwait(false);
-                return pro1;
+                var paired = await Pro1BluetoothConnector.TryConnectAsync(
+                    pro1Parser, rumbleGain, Console.WriteLine, ct, TimeSpan.FromSeconds(scanSeconds)).ConfigureAwait(false);
+                if (paired is not null) return paired;
             }
-            catch
-            {
-                pro1.DisconnectBluetoothOnDispose = false;
-                await pro1.DisposeAsync().ConfigureAwait(false);
-                throw;
-            }
+            throw new IOException(mode == "ble"
+                ? "No responsive Switch Pro 1 Bluetooth controller found. Wake it or pair in Windows Bluetooth settings."
+                : "No physical Switch Pro 1 (057E:2009) controller found.");
         }
 
-        if (mode is "usb" or "auto")
+        if (mode == "usb" || (mode == "auto" && bleAddress is null))
         {
             IReadOnlyList<PhysicalPro2UsbDevice> pro2Usb = Pro2UsbTransport.EnumerateDevices();
             if (pro2Usb.Count > 0)
@@ -631,18 +618,7 @@ internal static class Program
                 if (pro1Usb is not null)
                 {
                     Console.WriteLine($"[MAIN] Detected wired Switch Pro 1: {pro1Usb.DisplayLabel}");
-                    var pro1 = new Pro1HidTransport(pro1Parser, rumbleGain, Console.WriteLine);
-                    try
-                    {
-                        await pro1.ConnectAsync(pro1Usb, ct).ConfigureAwait(false);
-                        return pro1;
-                    }
-                    catch
-                    {
-                        pro1.DisconnectBluetoothOnDispose = false;
-                        await pro1.DisposeAsync().ConfigureAwait(false);
-                        throw;
-                    }
+                    return await Pro1HidTransport.OpenAsync(pro1Usb, pro1Parser, rumbleGain, Console.WriteLine, ct).ConfigureAwait(false);
                 }
             }
 
@@ -652,31 +628,15 @@ internal static class Program
             }
         }
 
-        if (controllerPref == "auto" && bleAddress is null)
-        {
-            PhysicalPro1Device? pro1Bt = Pro1HidTransport.EnumerateDevices()
-                .FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Bluetooth);
-            if (pro1Bt is not null)
-            {
-                Console.WriteLine($"[MAIN] Detected Bluetooth Switch Pro 1: {pro1Bt.DisplayLabel}");
-                var pro1 = new Pro1HidTransport(pro1Parser, rumbleGain, Console.WriteLine);
-                try
-                {
-                    await pro1.ConnectAsync(pro1Bt, ct).ConfigureAwait(false);
-                    return pro1;
-                }
-                catch
-                {
-                    pro1.DisconnectBluetoothOnDispose = false;
-                    await pro1.DisposeAsync().ConfigureAwait(false);
-                    throw;
-                }
-            }
-        }
-
         bool scannedPro2Fresh = false;
         if (controllerPref == "auto" && bleAddress is null)
         {
+            var paired = await Pro1BluetoothConnector.TryConnectAsync(
+                pro1Parser, rumbleGain, Console.WriteLine, ct).ConfigureAwait(false);
+            if (paired is not null) return paired;
+
+            // Failed HID probes may have updated the normalizer shared with the BLE parser.
+            pro1Parser.ResetSession();
             IReadOnlyList<BleScanCandidate> found = await Pro2BleTransport.ScanAsync(
                 TimeSpan.FromSeconds(scanSeconds),
                 Console.WriteLine,

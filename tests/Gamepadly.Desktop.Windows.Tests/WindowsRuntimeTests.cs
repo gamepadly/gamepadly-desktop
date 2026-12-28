@@ -1405,9 +1405,6 @@ public sealed class WindowsRuntimeTests
                 bleSoftCts,
                 btCts,
                 preferredControllerKind: ControllerKind.Switch1Pro,
-                hasBleCandidateBeenHeard: () => true,
-                pro1PriorityGrace: TimeSpan.FromSeconds(1),
-                blePriorityGrace: TimeSpan.FromMilliseconds(200),
                 log: _ => { },
                 ct: CancellationToken.None);
 
@@ -1444,9 +1441,6 @@ public sealed class WindowsRuntimeTests
                 bleSoftCts,
                 btCts,
                 preferredControllerKind: ControllerKind.Switch1Pro,
-                hasBleCandidateBeenHeard: () => true,
-                pro1PriorityGrace: TimeSpan.FromSeconds(1),
-                blePriorityGrace: TimeSpan.FromMilliseconds(200),
                 log: _ => { },
                 ct: CancellationToken.None);
 
@@ -1487,9 +1481,6 @@ public sealed class WindowsRuntimeTests
                 bleSoftCts,
                 btCts,
                 preferredControllerKind: ControllerKind.Switch1Pro,
-                hasBleCandidateBeenHeard: () => false,
-                pro1PriorityGrace: TimeSpan.FromSeconds(1),
-                blePriorityGrace: TimeSpan.FromMilliseconds(200),
                 log: _ => { },
                 ct: CancellationToken.None);
 
@@ -1522,9 +1513,6 @@ public sealed class WindowsRuntimeTests
                 bleSoftStopCts: bleSoftCts,
                 btScanCts: btCts,
                 preferredControllerKind: ControllerKind.Switch1Pro,
-                hasBleCandidateBeenHeard: () => true,
-                pro1PriorityGrace: TimeSpan.FromSeconds(1),
-                blePriorityGrace: TimeSpan.FromMilliseconds(200),
                 log: _ => { },
                 ct: CancellationToken.None);
 
@@ -1539,7 +1527,7 @@ public sealed class WindowsRuntimeTests
         }
     }
 
-    private sealed class FakeControllerTransport : Gamepadly.Desktop.Core.Transport.IControllerTransport
+    internal sealed class FakeControllerTransport : Gamepadly.Desktop.Core.Transport.IControllerTransport, IBluetoothDisconnectPolicy
     {
         public FakeControllerTransport(ControllerKind kind) => ControllerKind = kind;
 
@@ -1552,6 +1540,7 @@ public sealed class WindowsRuntimeTests
         public long RumblePacketsSent => 0;
         public double RumbleGain { get; set; } = 1.0;
         public bool Disposed { get; private set; }
+        public bool DisconnectBluetoothOnDispose { get; set; } = true;
 
 #pragma warning disable CS0067
         public event Action<ControllerState>? StateReceived;

@@ -84,6 +84,7 @@ internal static class UiText
         public required string AntiCheatAutoPauseLabel { get; init; }
         public required string AntiCheatAutoPauseTooltipFmt { get; init; }
         public required string Pro1BluetoothHint { get; init; }
+        public required string Pro1RePairSelectionRequired { get; init; }
         public required string Pro1ConflictHintFmt { get; init; }
         public required string Pro1BluetoothConflictHintFmt { get; init; }
         public required string AntiCheatPausedHintFmt { get; init; }
@@ -147,6 +148,8 @@ internal static class UiText
         public required string QuitAppLabel { get; init; }
         public required string ReadyHint { get; init; }
         public required string ScanningHint { get; init; }
+        public required string ScanningModelFmt { get; init; }
+        public required string ScanModelNotFoundFmt { get; init; }
         public required string ScanningFoundCompanionFmt { get; init; }
         public required string ScanNotFound { get; init; }
         public required string BleNoAdapter { get; init; }
@@ -320,6 +323,7 @@ internal static class UiText
     public static string FormatAntiCheatAutoPauseTooltip(string games) =>
         string.Format(CultureInfo.InvariantCulture, S.AntiCheatAutoPauseTooltipFmt, games);
     public static string Pro1BluetoothHint => S.Pro1BluetoothHint;
+    public static string Pro1RePairSelectionRequired => S.Pro1RePairSelectionRequired;
     public static string FormatPro1ConflictHint(string appList) =>
         string.Format(CultureInfo.InvariantCulture, S.Pro1ConflictHintFmt, appList);
     public static string FormatPro1BluetoothConflictHint(string appList) =>
@@ -435,10 +439,14 @@ internal static class UiText
     public static string TrayQuit => S.TrayQuit;
     public static string QuitAppLabel => S.QuitAppLabel;
     public static string ReadyHint => S.ReadyHint;
-    public static string ScanningHint => S.ScanningHint;
+    public static string FormatScanningHint(WirelessScanTarget target) => target.ModelName is { } name
+        ? string.Format(CultureInfo.InvariantCulture, S.ScanningModelFmt, name)
+        : S.ScanningHint;
     public static string FormatScanningFoundCompanion(string foundName) =>
         string.Format(CultureInfo.InvariantCulture, S.ScanningFoundCompanionFmt, foundName);
-    public static string ScanNotFound => S.ScanNotFound;
+    public static string FormatScanNotFound(WirelessScanTarget target) => target.ModelName is { } name
+        ? string.Format(CultureInfo.InvariantCulture, S.ScanModelNotFoundFmt, name)
+        : S.ScanNotFound;
 
     public static string FormatBleScanError(BleScanFailureReason reason, string? fallback) => reason switch
     {
@@ -522,7 +530,8 @@ internal static class UiText
             FaceLayoutNintendo = "Nintendo (A→A)",
             AntiCheatAutoPauseLabel = "Auto-release for anti-cheat",
             AntiCheatAutoPauseTooltipFmt = "Automatically disconnects the virtual controller when {0} launches.",
-            Pro1BluetoothHint = "Switch Pro wireless requires Windows Bluetooth pairing first. USB-C keeps console pairing.",
+            Pro1BluetoothHint = "Pairing Switch Pro with your PC replaces its console pairing. Use USB-C to keep it.",
+            Pro1RePairSelectionRequired = "To pair again, select the Switch Pro marked SYNC in the scan results.",
             Pro1ConflictHintFmt = "{0} detected. Disconnect for native Switch Pro input to avoid double input.",
             Pro1BluetoothConflictHintFmt = "{0} detected. Disconnect, then press any button to wake Switch Pro natively and avoid double input.",
             AntiCheatPausedHintFmt = "Paused for {0}: virtual controller safely released.",
@@ -582,6 +591,8 @@ internal static class UiText
             QuitAppLabel = "Quit Gamepadly",
             ReadyHint = "Ready for Switch Pro / Joy-Con 2",
             ScanningHint = "Scanning Bluetooth... Hold the sync button until LEDs flash",
+            ScanningModelFmt = "Looking for {0}…",
+            ScanModelNotFoundFmt = "{0} not found. Hold the sync button until the LEDs flash and try again.",
             ScanningFoundCompanionFmt = "Found {0}, waiting for the other side...",
             ScanNotFound = "No Switch Pro or Joy-Con 2 found. Hold the sync button until the LEDs flash and retry (remove Switch 2 controllers from Windows Bluetooth if previously paired).",
             BleNoAdapter = "No Bluetooth adapter detected. Turn on Bluetooth, connect a BLE adapter, or use USB-C.",
@@ -649,7 +660,8 @@ internal static class UiText
             FaceLayoutNintendo = "任天堂 (A→A)",
             AntiCheatAutoPauseLabel = "反作弊游戏自动释放",
             AntiCheatAutoPauseTooltipFmt = "检测到 {0} 启动时自动断开虚拟手柄。",
-            Pro1BluetoothHint = "一代 Pro 无线需先在 Windows 蓝牙配对；插 USB-C 不影响主机配对。",
+            Pro1BluetoothHint = "Switch Pro 与电脑蓝牙配对会替换主机配对。要保留主机配对，请用 USB-C 连接。",
+            Pro1RePairSelectionRequired = "如需重新配对，请在扫描结果中选择标有 SYNC 的 Switch Pro。",
             Pro1ConflictHintFmt = "检测到 {0} 运行中：建议点「断开」直通原生输入，避免双输入冲突。",
             Pro1BluetoothConflictHintFmt = "检测到 {0} 运行中：建议点「断开」后按手柄任意键唤醒直连原生输入，避免双输入冲突。",
             AntiCheatPausedHintFmt = "检测到 {0}，已自动释放虚拟手柄。",
@@ -709,6 +721,8 @@ internal static class UiText
             QuitAppLabel = "退出 Gamepadly",
             ReadyHint = "等待连接 Switch Pro / Joy-Con 2",
             ScanningHint = "正在扫描蓝牙，请长按配对键直到指示灯闪烁",
+            ScanningModelFmt = "正在搜索 {0}…",
+            ScanModelNotFoundFmt = "未找到 {0}。请长按配对键至指示灯闪烁后重试。",
             ScanningFoundCompanionFmt = "已发现 {0}，继续等待另一只…",
             ScanNotFound = "未发现 Switch Pro 或 Joy-Con 2。请长按配对键至指示灯闪烁后重试（Switch 2 手柄若已在系统蓝牙配对请先删除）。",
             BleNoAdapter = "未检测到蓝牙适配器，请开启蓝牙、插入支持 BLE 的蓝牙接收器，或改用 USB-C 有线连接。",
@@ -776,7 +790,8 @@ internal static class UiText
             FaceLayoutNintendo = "任天堂 (A→A)",
             AntiCheatAutoPauseLabel = "防作弊遊戲自動釋放",
             AntiCheatAutoPauseTooltipFmt = "偵測到 {0} 啟動時自動斷開虛擬控制器。",
-            Pro1BluetoothHint = "一代 Pro 無線須先在 Windows 藍牙配對；插 USB-C 不影響主機配對。",
+            Pro1BluetoothHint = "Switch Pro 與電腦藍牙配對會取代主機配對。若要保留主機配對，請用 USB-C 連線。",
+            Pro1RePairSelectionRequired = "若要重新配對，請在掃描結果中選取標有 SYNC 的 Switch Pro。",
             Pro1ConflictHintFmt = "偵測到 {0} 執行中：建議按「中斷」直通原生輸入，避免雙重輸入。",
             Pro1BluetoothConflictHintFmt = "偵測到 {0} 執行中：建議按「中斷」後按手把任意鍵喚醒直連原生輸入，避免雙重輸入。",
             AntiCheatPausedHintFmt = "偵測到 {0}，已自動釋放虛擬控制器。",
@@ -836,6 +851,8 @@ internal static class UiText
             QuitAppLabel = "結束 Gamepadly",
             ReadyHint = "等待連線 Switch Pro / Joy-Con 2",
             ScanningHint = "正在掃描藍牙，請長按配對鍵直到指示燈閃爍",
+            ScanningModelFmt = "正在搜尋 {0}…",
+            ScanModelNotFoundFmt = "找不到 {0}。請長按配對鍵，等指示燈閃爍後再試一次。",
             ScanningFoundCompanionFmt = "已發現 {0}，繼續等待另一隻…",
             ScanNotFound = "未偵測到 Switch Pro 或 Joy-Con 2。請長按配對鍵至指示燈閃爍後重試（Switch 2 控制器若已在系統藍牙配對請先移除）。",
             BleNoAdapter = "未偵測到藍牙介面卡，請開啟藍牙、插入支援 BLE 的藍牙接收器，或改用 USB-C 有線連線。",
@@ -903,9 +920,10 @@ internal static class UiText
             FaceLayoutNintendo = "任天堂 (A→A)",
             AntiCheatAutoPauseLabel = "アンチチート起動時に自動解放",
             AntiCheatAutoPauseTooltipFmt = "{0} の起動を検出すると仮想コントローラーを自動切断します。",
-            Pro1BluetoothHint = "初代 Pro の無線は Windows の Bluetooth ペアリングが必要です。USB-C なら本体登録を維持できます。",
+            Pro1BluetoothHint = "Switch Pro を PC とペアリングすると、Switch 本体への登録が解除されます。登録を残すには USB-C で接続してください。",
+            Pro1RePairSelectionRequired = "再ペアリングするには、検索結果で SYNC と表示された Switch Pro を選択してください。",
             Pro1ConflictHintFmt = "{0} が起動中です。二重入力を防ぐため、ネイティブ対応時は「切断」をおすすめします。",
-            Pro1BluetoothConflictHintFmt = "{0} が起動中です。二重入力を防ぐため、「切断」後に任意のボタンで再起動してネイティブ接続してください。",
+            Pro1BluetoothConflictHintFmt = "{0} が起動中です。二重入力を防ぐため、「切断」後にいずれかのボタンを押してスリープ解除し、ネイティブ接続してください。",
             AntiCheatPausedHintFmt = "{0} を検出したため仮想コントローラーを安全に解放しました。",
             SectionBackButtons = "背面ボタン",
             BackButtonsUnmapped = "オフ",
@@ -963,6 +981,8 @@ internal static class UiText
             QuitAppLabel = "Gamepadly を終了",
             ReadyHint = "Switch Pro / Joy-Con 2 の接続待機中",
             ScanningHint = "Bluetooth をスキャン中…ランプが点滅するまでシンクロボタンを長押し",
+            ScanningModelFmt = "{0} を検索中…",
+            ScanModelNotFoundFmt = "{0} が見つかりません。ランプが点滅するまでシンクロボタンを長押ししてから、もう一度お試しください。",
             ScanningFoundCompanionFmt = "{0} を検出しました。もう一方を待機中…",
             ScanNotFound = "Switch Pro または Joy-Con 2 が見つかりませんでした。シンクロボタンをランプが点滅するまで長押しして再試行してください（Switch 2 コントローラーが Windows の Bluetooth に登録済みの場合は削除してください）。",
             BleNoAdapter = "Bluetooth アダプターが見つかりません。Bluetooth を有効にするか、BLE 対応アダプターまたは USB-C で接続してください。",
@@ -1030,7 +1050,8 @@ internal static class UiText
             FaceLayoutNintendo = "닌텐도 (A→A)",
             AntiCheatAutoPauseLabel = "안티치트 실행 시 자동 해제",
             AntiCheatAutoPauseTooltipFmt = "{0} 실행이 감지되면 가상 컨트롤러를 자동으로 해제합니다.",
-            Pro1BluetoothHint = "Switch Pro 무선은 먼저 Windows 블루투스에 페어링해야 합니다. USB-C는 콘솔 페어링을 유지합니다.",
+            Pro1BluetoothHint = "Switch Pro를 PC와 페어링하면 본체와의 페어링이 해제됩니다. 본체와의 페어링을 유지하려면 USB-C로 연결하세요.",
+            Pro1RePairSelectionRequired = "다시 페어링하려면 검색 결과에서 SYNC 표시가 있는 Switch Pro를 선택하세요.",
             Pro1ConflictHintFmt = "{0} 실행 중: 이중 입력을 피하려면 네이티브 지원 시 연결 해제를 권장합니다.",
             Pro1BluetoothConflictHintFmt = "{0} 실행 중: 이중 입력을 피하려면 연결 해제 후 아무 버튼이나 눌러 네이티브로 다시 연결하세요.",
             AntiCheatPausedHintFmt = "{0} 감지됨: 가상 컨트롤러를 안전하게 해제했습니다.",
@@ -1090,6 +1111,8 @@ internal static class UiText
             QuitAppLabel = "Gamepadly 종료",
             ReadyHint = "Switch Pro / Joy-Con 2 연결 대기 중",
             ScanningHint = "Bluetooth 스캔 중... LED가 깜박일 때까지 싱크 버튼을 길게 누르세요",
+            ScanningModelFmt = "{0} 검색 중…",
+            ScanModelNotFoundFmt = "{0} 컨트롤러를 찾을 수 없습니다. 표시등이 깜박일 때까지 싱크 버튼을 길게 누른 후 다시 시도하세요.",
             ScanningFoundCompanionFmt = "{0} 발견, 다른 한쪽 대기 중...",
             ScanNotFound = "Switch Pro 또는 Joy-Con 2가 감지되지 않았습니다. 싱크 버튼을 LED가 깜박일 때까지 길게 누른 뒤 다시 시도하세요 (Switch 2 컨트롤러가 Windows 블루투스에 페어링되어 있다면 먼저 제거하세요).",
             BleNoAdapter = "블루투스 어댑터가 감지되지 않았습니다. 블루투스를 켜거나 BLE 어댑터 또는 USB-C를 사용하세요.",
@@ -1157,7 +1180,8 @@ internal static class UiText
             FaceLayoutNintendo = "Nintendo (A→A)",
             AntiCheatAutoPauseLabel = "Liberar al abrir antitrampas",
             AntiCheatAutoPauseTooltipFmt = "Desconecta automáticamente el mando virtual al iniciar {0}.",
-            Pro1BluetoothHint = "Switch Pro inalámbrico requiere emparejar primero en Bluetooth de Windows. USB-C conserva la consola.",
+            Pro1BluetoothHint = "Al emparejar el Switch Pro con el PC, se pierde el emparejamiento con la consola. Usa USB-C para conservarlo.",
+            Pro1RePairSelectionRequired = "Para volver a emparejarlo, selecciona el Switch Pro marcado con SYNC en los resultados de la búsqueda.",
             Pro1ConflictHintFmt = "{0} activo: desconecta para usar entrada nativa Switch Pro y evitar entrada doble.",
             Pro1BluetoothConflictHintFmt = "{0} activo: desconecta y pulsa cualquier botón para despertar Switch Pro en modo nativo sin entrada doble.",
             AntiCheatPausedHintFmt = "Pausado por {0}: mando virtual liberado con seguridad.",
@@ -1217,6 +1241,8 @@ internal static class UiText
             QuitAppLabel = "Salir de Gamepadly",
             ReadyHint = "Listo para Switch Pro / Joy-Con 2",
             ScanningHint = "Buscando Bluetooth... Mantén pulsado Sync hasta que parpadeen los LED",
+            ScanningModelFmt = "Buscando {0}…",
+            ScanModelNotFoundFmt = "No se encontró {0}. Mantén pulsado el botón Sync hasta que parpadeen los LED y vuelve a intentarlo.",
             ScanningFoundCompanionFmt = "{0} detectado, esperando el otro lado...",
             ScanNotFound = "No se encontró Switch Pro ni Joy-Con 2. Mantén pulsado el botón Sync hasta que parpadeen los LED e inténtalo de nuevo (elimina los mandos Switch 2 del Bluetooth de Windows si ya estaban emparejados).",
             BleNoAdapter = "No se detectó ningún adaptador Bluetooth. Activa el Bluetooth, conecta un adaptador BLE o usa USB-C.",
@@ -1284,7 +1310,8 @@ internal static class UiText
             FaceLayoutNintendo = "Nintendo (A→A)",
             AntiCheatAutoPauseLabel = "Liberar ao abrir anti-cheat",
             AntiCheatAutoPauseTooltipFmt = "Desconecta automaticamente o controle virtual ao abrir {0}.",
-            Pro1BluetoothHint = "Switch Pro sem fio exige pareamento prévio no Bluetooth do Windows. USB-C mantém o console.",
+            Pro1BluetoothHint = "Parear o Switch Pro com o PC desfaz o pareamento com o console. Use USB-C para mantê-lo.",
+            Pro1RePairSelectionRequired = "Para parear novamente, selecione o Switch Pro marcado com SYNC nos resultados da busca.",
             Pro1ConflictHintFmt = "{0} em execução: desconecte para entrada nativa Switch Pro e evitar entrada dupla.",
             Pro1BluetoothConflictHintFmt = "{0} em execução: desconecte e aperte qualquer botão para acordar o Switch Pro nativamente sem entrada dupla.",
             AntiCheatPausedHintFmt = "Pausado para {0}: controle virtual liberado com segurança.",
@@ -1344,6 +1371,8 @@ internal static class UiText
             QuitAppLabel = "Sair do Gamepadly",
             ReadyHint = "Pronto para Switch Pro / Joy-Con 2",
             ScanningHint = "Buscando Bluetooth... Segure Sync até os LEDs piscarem",
+            ScanningModelFmt = "Procurando {0}…",
+            ScanModelNotFoundFmt = "Não foi possível encontrar {0}. Segure o botão Sync até os LEDs piscarem e tente de novo.",
             ScanningFoundCompanionFmt = "{0} encontrado, aguardando o outro lado...",
             ScanNotFound = "Nenhum Switch Pro ou Joy-Con 2 encontrado. Segure o botão Sync até os LEDs piscarem e tente novamente (remova controles Switch 2 do Bluetooth do Windows se já estiverem pareados).",
             BleNoAdapter = "Nenhum adaptador Bluetooth detectado. Ative o Bluetooth, conecte um adaptador BLE ou use USB-C.",
@@ -1411,7 +1440,8 @@ internal static class UiText
             FaceLayoutNintendo = "Nintendo (A→A)",
             AntiCheatAutoPauseLabel = "Bei Anti-Cheat freigeben",
             AntiCheatAutoPauseTooltipFmt = "Trennt den virtuellen Controller automatisch beim Start von {0}.",
-            Pro1BluetoothHint = "Switch Pro kabellos zuerst in Windows-Bluetooth koppeln. USB-C erhält die Konsolenkopplung.",
+            Pro1BluetoothHint = "Beim Koppeln des Switch Pro mit dem PC geht die Kopplung mit der Konsole verloren. Über USB-C bleibt sie erhalten.",
+            Pro1RePairSelectionRequired = "Wähle zum erneuten Koppeln den mit SYNC gekennzeichneten Switch Pro in den Suchergebnissen aus.",
             Pro1ConflictHintFmt = "{0} läuft: Zum Vermeiden doppelter Eingaben bei nativer Unterstützung trennen.",
             Pro1BluetoothConflictHintFmt = "{0} läuft: Trennen und eine beliebige Taste drücken, um Switch Pro nativ aufzuwecken (keine Doppeleingabe).",
             AntiCheatPausedHintFmt = "Für {0} pausiert: Virtueller Controller sicher getrennt.",
@@ -1471,6 +1501,8 @@ internal static class UiText
             QuitAppLabel = "Gamepadly beenden",
             ReadyHint = "Bereit für Switch Pro / Joy-Con 2",
             ScanningHint = "Suche Bluetooth... Sync-Taste gedrückt halten, bis die LEDs blinken",
+            ScanningModelFmt = "Suche nach {0}…",
+            ScanModelNotFoundFmt = "{0} nicht gefunden. Halte die Sync-Taste gedrückt, bis die LEDs blinken, und versuche es erneut.",
             ScanningFoundCompanionFmt = "{0} gefunden, warte auf die andere Seite...",
             ScanNotFound = "Kein Switch Pro oder Joy-Con 2 gefunden. Sync-Taste gedrückt halten, bis die LEDs blinken, und erneut versuchen (Switch-2-Controller bei bestehender Kopplung zuerst aus Windows-Bluetooth entfernen).",
             BleNoAdapter = "Kein Bluetooth-Adapter erkannt. Bluetooth aktivieren, einen BLE-Adapter anschließen oder USB-C verwenden.",
@@ -1538,7 +1570,8 @@ internal static class UiText
             FaceLayoutNintendo = "Nintendo (A→A)",
             AntiCheatAutoPauseLabel = "Libérer pour anti-triche",
             AntiCheatAutoPauseTooltipFmt = "Déconnecte automatiquement la manette virtuelle au lancement de {0}.",
-            Pro1BluetoothHint = "Switch Pro sans fil nécessite un appairage Bluetooth Windows. L'USB-C garde la console.",
+            Pro1BluetoothHint = "Appairer la manette Switch Pro au PC remplace l'appairage avec la console. Utilisez un câble USB-C pour le conserver.",
+            Pro1RePairSelectionRequired = "Pour refaire l'appairage, sélectionnez la manette Switch Pro marquée SYNC dans les résultats de recherche.",
             Pro1ConflictHintFmt = "{0} détecté : déconnectez pour l'entrée native Switch Pro et éviter les doubles saisies.",
             Pro1BluetoothConflictHintFmt = "{0} détecté : déconnectez puis appuyez sur un bouton pour réveiller Switch Pro en natif sans double saisie.",
             AntiCheatPausedHintFmt = "En pause pour {0} : manette virtuelle libérée.",
@@ -1598,6 +1631,8 @@ internal static class UiText
             QuitAppLabel = "Quitter Gamepadly",
             ReadyHint = "Prêt pour Switch Pro / Joy-Con 2",
             ScanningHint = "Recherche Bluetooth... Maintenez Sync jusqu'au clignotement des voyants",
+            ScanningModelFmt = "Recherche de {0}…",
+            ScanModelNotFoundFmt = "{0} introuvable. Maintenez le bouton Sync enfoncé jusqu’à ce que les voyants clignotent, puis réessayez.",
             ScanningFoundCompanionFmt = "{0} détecté, attente de l'autre côté...",
             ScanNotFound = "Aucun Switch Pro ou Joy-Con 2 détecté. Maintenez le bouton Sync jusqu'au clignotement des voyants puis réessayez (supprimez les manettes Switch 2 du Bluetooth Windows si déjà appairées).",
             BleNoAdapter = "Aucun adaptateur Bluetooth détecté. Activez le Bluetooth, branchez un adaptateur BLE ou utilisez USB-C.",
@@ -1665,7 +1700,8 @@ internal static class UiText
             FaceLayoutNintendo = "Nintendo (A→A)",
             AntiCheatAutoPauseLabel = "Освобождать для античита",
             AntiCheatAutoPauseTooltipFmt = "Автоматически отключает виртуальный геймпад при запуске {0}.",
-            Pro1BluetoothHint = "Для беспроводного Switch Pro сначала выполните сопряжение в Windows. USB-C не сбивает консоль.",
+            Pro1BluetoothHint = "При сопряжении Switch Pro с ПК сопряжение с консолью сбрасывается. Чтобы сохранить его, подключитесь по USB-C.",
+            Pro1RePairSelectionRequired = "Для повторного сопряжения выберите в результатах поиска Switch Pro с пометкой SYNC.",
             Pro1ConflictHintFmt = "Запущен {0}: отключите мост для нативного Switch Pro без двойного ввода.",
             Pro1BluetoothConflictHintFmt = "Запущен {0}: отключите мост и нажмите любую кнопку для пробуждения Switch Pro в нативном режиме без двойного ввода.",
             AntiCheatPausedHintFmt = "Пауза для {0}: виртуальный геймпад безопасно отключён.",
@@ -1725,6 +1761,8 @@ internal static class UiText
             QuitAppLabel = "Выйти из Gamepadly",
             ReadyHint = "Ожидание Switch Pro / Joy-Con 2",
             ScanningHint = "Поиск Bluetooth… удерживайте кнопку Sync до мигания индикаторов",
+            ScanningModelFmt = "Поиск {0}…",
+            ScanModelNotFoundFmt = "Не удалось найти {0}. Удерживайте кнопку Sync, пока индикаторы не начнут мигать, и повторите попытку.",
             ScanningFoundCompanionFmt = "Найден {0}, ожидание второго контроллера…",
             ScanNotFound = "Switch Pro или Joy-Con 2 не найдены. Удерживайте кнопку Sync до мигания индикаторов и повторите попытку (удалите контроллеры Switch 2 из Bluetooth Windows, если они уже были сопряжены).",
             BleNoAdapter = "Адаптер Bluetooth не найден. Включите Bluetooth, подключите адаптер BLE или используйте USB-C.",

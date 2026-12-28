@@ -8,11 +8,18 @@ public sealed record UsbipCommandResult(int ExitCode, string StdOut, string StdE
     public bool Success => ExitCode == 0;
 }
 
+internal interface IBridgeUsbipDriver
+{
+    Task<IReadOnlyList<int>> FindAttachedPortsForLocalServerAsync(int tcpPort, CancellationToken ct);
+    Task<(bool Success, int? VhciPort, string Output)> AttachLocalAsync(int tcpPort, string busId, CancellationToken ct);
+    Task<UsbipCommandResult> DetachPortAsync(int vhciPort, CancellationToken ct);
+}
+
 /// <summary>
 /// Wraps the separately installed BSD-2-Clause usbip-win2 CLI (usbip.exe) to attach and detach
 /// our local loopback virtual USB device.
 /// </summary>
-public sealed class UsbipWin2Client
+public sealed class UsbipWin2Client : IBridgeUsbipDriver
 {
     public string ExePath { get; }
 

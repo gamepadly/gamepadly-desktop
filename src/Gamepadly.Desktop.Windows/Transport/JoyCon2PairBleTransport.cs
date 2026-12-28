@@ -279,8 +279,7 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
 
             if (!resolvedLeft.HasValue && !resolvedRight.HasValue)
             {
-                throw new TimeoutException(
-                    "No Joy-Con 2 BLE advertisement detected. Long-press the sync button on the magnetic rail until the LEDs flash and retry.");
+                throw new ControllerNotFoundException(new WirelessScanTarget(ControllerKind.JoyCon2Pair));
             }
         }
 
