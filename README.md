@@ -59,7 +59,7 @@ Click any controller card in the app to follow real-time vector guidance showing
 3. **Connect your controller**:
    - **Switch 2 Pro (Wireless BLE / USB-C)**: Hold the top **Sync** button until the top LEDs flash, then click **Connect** (or **Scan**). No Windows Bluetooth pairing needed, and your Switch 2 console pairing stays intact. For USB-C, close Steam first so it does not lock the controller's vendor interface.
    - **Joy-Con 2 (Wireless BLE only: Dual L + R / Single-Side / Optical Mouse)**: Detach L &amp; R, hold the inner rail **Sync** button (one by one or together), then click **Connect**. Supports paired play, single-side horizontal grip, hot-join/reconnect, and toggling **Optical Mouse** directly in-app.
-   - **Switch 1 Pro (Classic Bluetooth / USB-C)**: Hold **Sync** to discover and pair directly in-app (or plug in via USB-C), with automatic stale Windows Bluetooth cache filtering and read-only SPI calibration.
+   - **Switch 1 Pro (Classic Bluetooth / USB-C)**: Hold **Sync** and click **Connect** to pair for the first time. To replace a Windows pairing, hold **Sync**, click **Scan**, select your controller marked **SYNC**, then click **Connect**. Use USB-C to keep your console pairing. The app filters stale Bluetooth entries and reads SPI calibration without writing to the controller.
 4. **Choose output mode &amp; play**: Switch live between **Xbox 360 (XInput)** (for Game Pass, Epic, non-Steam &amp; legacy PC games, with positional/literal ABXY toggle) and **Switch Pro** (for Steam, emulators &amp; WebHID motion/HD Rumble), or verify raw inputs at **[gamepadly.com](https://gamepadly.com)**.
 
 ## Supported Features
@@ -79,7 +79,7 @@ Click any controller card in the app to follow real-time vector guidance showing
 
 ## Trust & Safety
 
-- **Read-only &amp; console-safe**: Never writes to controller Flash, NVRAM, or pairing tables; always emits a zero-amplitude stop-rumble packet on disconnect, sleep, or shutdown.
+- **Read-only &amp; motor-safe**: Never writes to controller Flash or NVRAM, and always sends a zero-amplitude stop-rumble packet on disconnect, sleep, or shutdown. Switch 2 Pro / Joy-Con 2 wireless BLE and USB-C across all controllers preserve console pairing; Switch 1 Pro over Classic Bluetooth uses standard Windows pairing, which replaces its single console pairing slot (use USB-C to keep console pairing).
 - **Loopback-only &amp; zero telemetry**: The local USB/IP bridge binds strictly to `127.0.0.1` and sends zero analytics. Optional update checks query GitHub Releases over HTTPS only and can be disabled in-app.
 - **Unsigned binary (SmartScreen)**: Prebuilt releases (~82 MB, .NET 10 bundled) are currently unsigned. On first run, click **More info -> Run anyway**, verify `SHA256SUMS.txt`, or build from source below.
 - **Troubleshooting logs**: Local diagnostic logs are rotated automatically at `%LocalAppData%\GamepadlyDesktop\desktop.log` (attach when reporting Bluetooth discovery issues).

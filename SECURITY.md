@@ -10,7 +10,7 @@ Security and hardware-safety controls enforced across the codebase:
    - Binds strictly to `IPAddress.Loopback` (`127.0.0.1`), never exposing any port on LAN/WAN interfaces.
    - Caps concurrent TCP connections (`MaxConcurrentClients = 16`), applies a 5-second control-handshake timeout, rejects negative or oversized URB transfer lengths (`> 64 KB`), and guarantees clean URB unlinking (`USBIP_CMD_UNLINK`) without resource leaks.
 2. **Read-Only Controller Safety (`Pro2ProtocolConstants.cs`, `Pro2RumbleEncoder.cs`)**:
-   - Never writes to controller Flash, NVRAM, or pairing tables (explicitly omits BLE pairing-commit command `0x15/0x03`).
+   - Never writes to controller Flash, NVRAM, or BLE pairing tables (explicitly omits Switch 2 BLE pairing-commit command `0x15/0x03`; Switch 1 Pro Classic Bluetooth uses standard Windows pairing, which replaces its single console slot, whereas Switch 2 Pro / Joy-Con 2 BLE and all USB-C modes preserve console pairing).
    - Emits neutral zero-amplitude stop rumble packets on disconnect, app exit, or Windows session shutdown, and detaches virtual USB/IP ports cleanly.
 3. **Physical USB Chain Isolation (`Pro2UsbTransport.cs`)**:
    - Verifies the full PnP ancestor chain via `cfgmgr32` and strictly excludes `USBIP` / `ROOT\USB` / `BTHENUM` nodes so virtualized controllers can never form feedback loops.
