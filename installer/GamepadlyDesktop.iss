@@ -3,7 +3,7 @@
 ; BSD-2-Clause usbip-win2 installer only when usbip-win2 is not already installed.
 
 #ifndef AppVersion
-  #define AppVersion "0.5.2"
+  #define AppVersion "0.5.3"
 #endif
 
 #ifndef PublishDir
