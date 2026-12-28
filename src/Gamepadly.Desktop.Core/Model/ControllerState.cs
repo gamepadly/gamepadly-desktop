@@ -91,11 +91,11 @@ public readonly record struct BatteryInfo(
         byte level = HasLevel
             ? LevelNineScale switch
             {
-                >= 7 => (byte)8,
-                >= 5 => (byte)6,
-                >= 3 => (byte)4,
-                >= 1 => (byte)2,
-                _ => (byte)0
+                >= 8 => (byte)8, // 8..9 (89%..100%) -> 4 bars (100%)
+                >= 6 => (byte)6, // 6..7 (67%..78%)  -> 3 bars (75%)
+                >= 4 => (byte)4, // 4..5 (44%..56%)  -> 2 bars (50%)
+                >= 1 => (byte)2, // 1..3 (11%..33%)  -> 1 bar  (25%)
+                _ => (byte)0     // 0    (0%)        -> 0 bars (0%)
             }
             : (byte)8; // Default to full when level hasn't been read yet so hosts don't show critical alerts.
 

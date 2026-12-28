@@ -18,7 +18,11 @@ namespace Gamepadly.Desktop.Core.VirtualPro1;
 /// </summary>
 public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
 {
-    private const int StandardReportPeriodMs = 8; // 125Hz keepalive when physical input is steady
+    // Idle fallback keepalive (20Hz) in 0x30 mode when no physical frames arrive.
+    // Must stay comfortably above ~15ms (60-67Hz Switch 1 Pro BT / Joy-Con 2 BLE) plus wireless jitter
+    // so synthetic keepalives are never interleaved between real physical frames; real frames still
+    // wake _inSignal immediately with zero added latency.
+    private const int StandardReportPeriodMs = 50;
     private const int SimpleReportKeepalivePeriodMs = 100; // 10Hz keepalive in configured 0x3F mode so DirectInput focus re-acquire stays centered
 
     private const ControllerButtons SimpleReportButtonMask =
@@ -319,7 +323,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                     bool signaled = await _inSignal.WaitAsync(StandardReportPeriodMs, cancellationToken).ConfigureAwait(false);
                     if (!signaled)
                     {
-                        // Periodic 125Hz keepalive report in standard 0x30 mode.
+                        // Idle fallback keepalive report in standard 0x30 mode.
                         if (_priorityReplies.TryDequeue(out byte[]? lateReply))
                         {
                             return lateReply;

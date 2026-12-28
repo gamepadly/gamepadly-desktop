@@ -613,4 +613,38 @@ public sealed class VirtualSwitchPro1DeviceTests
         Assert.False(dev.UsbStreamingEnabled);
         Assert.Equal((byte)0x3F, dev.ReportMode);
     }
+
+    [Fact]
+    public async Task Standard0x30Mode_KeepsIdleKeepaliveAbove67HzInterval_AndEmitsRealFramesImmediately()
+    {
+        using var dev = new VirtualSwitchPro1Device();
+        dev.OnHostAttached();
+        Assert.Equal(0, dev.HandleEndpointOut(1, [0x80, 0x04]));
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+
+        // 1. Real physical input frame must wake ReadEndpointInAsync immediately without waiting for keepalive.
+        dev.UpdateInputState(new ControllerState { Buttons = ControllerButtons.A, LeftX = 2048, LeftY = 2048 });
+        byte[]? first = await dev.ReadEndpointInAsync(1, 64, cts.Token);
+        Assert.NotNull(first);
+        Assert.Equal(0x30, first![0]);
+        Assert.Equal(0x08, first[3]);
+
+        // 2. When no new physical frame arrives, idle keepalive must wait well past a ~15ms (67Hz) frame interval
+        // so 60-67Hz Bluetooth controllers never receive interleaved synthetic duplicate packets.
+        long startTick = Stopwatch.GetTimestamp();
+        byte[]? keepalive = await dev.ReadEndpointInAsync(1, 64, cts.Token);
+        double elapsedMs = Stopwatch.GetElapsedTime(startTick).TotalMilliseconds;
+        Assert.NotNull(keepalive);
+        Assert.Equal(0x30, keepalive![0]);
+        Assert.True(elapsedMs >= 35, $"Expected >= 35ms idle keepalive interval to avoid 67Hz duplicates, got {elapsedMs:F1}ms");
+
+        // 3. Subsequent real physical frame pushed while ReadEndpointInAsync is waiting wakes it immediately.
+        Task<byte[]?> pendingRead = dev.ReadEndpointInAsync(1, 64, cts.Token).AsTask();
+        dev.UpdateInputState(new ControllerState { Buttons = ControllerButtons.B, LeftX = 2048, LeftY = 2048 });
+        byte[]? second = await pendingRead;
+        Assert.NotNull(second);
+        Assert.Equal(0x30, second![0]);
+        Assert.Equal(0x04, second[3]); // B button
+    }
 }

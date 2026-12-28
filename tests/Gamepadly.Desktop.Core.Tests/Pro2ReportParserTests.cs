@@ -80,13 +80,34 @@ public sealed class Pro2ReportParserTests
     {
         var parser = new Pro2ReportParser();
         byte[] primary = new byte[12];
-        // level 7 (7 << 2 = 28 = 0x1C), unplugged (bit0=0, bit1=0)
+        // level 7 (7 << 2 = 28 = 0x1C -> 78%), unplugged (bit0=0, bit1=0) -> nearest Pro 1 bar is 3 bars (75% = 6)
         primary[1] = 0x1C;
         Assert.True(parser.TryUpdatePrimaryBattery(primary, out BatteryInfo bat));
         Assert.Equal(7, bat.LevelNineScale);
         Assert.Equal(78, bat.ApproximatePercent);
         Assert.False(bat.Charging);
-        Assert.Equal(8, bat.ToPro1BatteryNibble());
+        Assert.Equal(6, bat.ToPro1BatteryNibble());
+
+        // level 8 (89%) and 9 (100%) map to 4 bars (100% = 8), plus bit 0 when charging
+        primary[1] = (8 << 2) | 0x03; // external + charging
+        Assert.True(parser.TryUpdatePrimaryBattery(primary, out BatteryInfo bat8));
+        Assert.Equal(8, bat8.LevelNineScale);
+        Assert.Equal(89, bat8.ApproximatePercent);
+        Assert.True(bat8.Charging);
+        Assert.Equal(9, bat8.ToPro1BatteryNibble());
+
+        // level 5 (56%) maps to 2 bars (50% = 4), level 2 (22%) maps to 1 bar (25% = 2), level 0 maps to 0
+        primary[1] = 5 << 2;
+        Assert.True(parser.TryUpdatePrimaryBattery(primary, out BatteryInfo bat5));
+        Assert.Equal(4, bat5.ToPro1BatteryNibble());
+
+        primary[1] = 2 << 2;
+        Assert.True(parser.TryUpdatePrimaryBattery(primary, out BatteryInfo bat2));
+        Assert.Equal(2, bat2.ToPro1BatteryNibble());
+
+        primary[1] = 0;
+        Assert.True(parser.TryUpdatePrimaryBattery(primary, out BatteryInfo bat0));
+        Assert.Equal(0, bat0.ToPro1BatteryNibble());
     }
 
     [Fact]

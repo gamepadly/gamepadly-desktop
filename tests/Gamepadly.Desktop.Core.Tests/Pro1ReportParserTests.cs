@@ -546,4 +546,33 @@ public sealed class Pro1ReportParserTests
         Assert.Equal(ControllerState.AxisCenter, last.RightX);
         Assert.Equal(ControllerState.AxisCenter, last.RightY);
     }
+
+    [Theory]
+    [InlineData(0, false, (byte)0)]
+    [InlineData(1, false, (byte)25)]
+    [InlineData(2, false, (byte)50)]
+    [InlineData(3, false, (byte)75)]
+    [InlineData(4, false, (byte)100)]
+    [InlineData(2, true, (byte)50)]
+    [InlineData(3, true, (byte)75)]
+    [InlineData(4, true, (byte)100)]
+    public void BatteryBars_RoundTripLosslesslyThroughVirtualPro1Report(int bars, bool charging, byte expectedPercent)
+    {
+        byte rawBattByte = (byte)((bars << 5) | (charging ? 0x10 : 0x00));
+        BatteryInfo decoded = Pro1ReportParser.DecodeBatteryByte(rawBattByte);
+        Assert.Equal(expectedPercent, decoded.ApproximatePercent);
+        Assert.Equal(charging, decoded.Charging);
+
+        byte[] virtualReport = new byte[SwitchPro1HidReport.StandardReportLength];
+        SwitchPro1HidReport.WriteStandardHeader(
+            virtualReport,
+            0x30,
+            timer: 1,
+            new ControllerState { Battery = decoded });
+
+        BatteryInfo redecoded = Pro1ReportParser.DecodeBatteryByte(virtualReport[2]);
+        Assert.Equal(expectedPercent, redecoded.ApproximatePercent);
+        Assert.Equal(charging, redecoded.Charging);
+        Assert.Equal(bars, (virtualReport[2] >> 5) & 0x07);
+    }
 }
