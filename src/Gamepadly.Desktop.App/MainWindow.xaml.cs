@@ -287,15 +287,15 @@ public partial class MainWindow : Window
                 DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
                 if (currentSel?.IsPro1 != true)
                 {
-                    PhysicalPro1Device? matchedPro1 = _detectedPro1Devices.FirstOrDefault(d =>
-                        _settings.ConnectionMode != ConnectionModePreference.Ble || d.Bus == Pro1ConnectionBus.Bluetooth);
-                    ClassicBluetoothPro1Candidate? matchedUnpaired = matchedPro1 is null
-                        ? _lastUnpairedPro1Candidates?.FirstOrDefault()
-                        : null;
+                    // Never auto-pin an enumerated HID node when clicking the Switch Pro card:
+                    // Windows keeps stale HID nodes for sleeping third-party BLE controllers or
+                    // other paired Pro Controllers, which would block wireless auto-discovery.
+                    // Keeping Auto selected with Switch1Pro targeted still tries all live Pro 1 HIDs first.
+                    ClassicBluetoothPro1Candidate? matchedUnpaired = _lastUnpairedPro1Candidates?.FirstOrDefault();
                     RebuildDeviceList(
                         _lastBleCandidates,
                         selectedBleAddress: null,
-                        selectedPro1HidPath: matchedPro1?.HidPath,
+                        selectedPro1HidPath: null,
                         selectedUnpairedPro1DeviceId: matchedUnpaired?.DeviceId);
                 }
             }
@@ -1024,7 +1024,9 @@ public partial class MainWindow : Window
                     _lastUnpairedPro1Candidates = null;
                     _detectedPro1Devices = _service.GetConnectedPro1Devices();
                     PhysicalPro1Device? matchedPro1 = _detectedPro1Devices.FirstOrDefault(d =>
-                        !snap.ActivePro1Bus.HasValue || d.Bus == snap.ActivePro1Bus.Value);
+                        (!snap.ActivePro1Bus.HasValue || d.Bus == snap.ActivePro1Bus.Value) && !d.IsBleHid)
+                        ?? _detectedPro1Devices.FirstOrDefault(d =>
+                            !snap.ActivePro1Bus.HasValue || d.Bus == snap.ActivePro1Bus.Value);
                     RebuildDeviceList(
                         _lastBleCandidates,
                         selectedBleAddress: _settings.LastBleAddress,
@@ -1836,11 +1838,13 @@ public partial class MainWindow : Window
         try
         {
             TimeSpan scanDuration = TimeSpan.FromSeconds(12);
-            using var bleScanCts = CancellationTokenSource.CreateLinkedTokenSource(scanCts.Token);
+            using var bleSoftStopCts = new CancellationTokenSource();
             using var btScanCts = CancellationTokenSource.CreateLinkedTokenSource(scanCts.Token);
-
+            using var pro1HidCts = CancellationTokenSource.CreateLinkedTokenSource(scanCts.Token);
+            int bleHeardCount = 0;
             void OnLiveBleCandidate(BleScanCandidate cand)
             {
+                Interlocked.Increment(ref bleHeardCount);
                 if (!Pro2ProtocolConstants.IsJoyCon2(cand.DeviceKind)) return;
                 string label = Pro2ProtocolConstants.GetDefaultDisplayName(cand.DeviceKind);
                 Dispatcher.BeginInvoke(() =>
@@ -1853,71 +1857,57 @@ public partial class MainWindow : Window
                 });
             }
 
+            ControllerKind? preferredControllerKind = _selectedGuideModel == PairingControllerModel.Switch1Pro
+                ? ControllerKind.Switch1Pro
+                : null;
+
             Task<IReadOnlyList<BleScanCandidate>> bleTask = _service.ScanBleAsync(
                 scanDuration,
-                ct: bleScanCts.Token,
+                ct: scanCts.Token,
                 stopEarlyOnExactMatch: true,
-                onCandidateFound: OnLiveBleCandidate);
+                onCandidateFound: OnLiveBleCandidate,
+                softStopToken: bleSoftStopCts.Token);
             Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> btTask = ScanUnpairedPro1SafeAsync(
                 scanDuration,
                 btScanCts.Token);
 
-            // Never let Classic Bluetooth prematurely abort BLE scanning unless the user explicitly targeted Switch Pro;
-            // Switch 2 Pro / Joy-Con 2 BLE discovery otherwise gets its full window.
-            Task firstDone = await Task.WhenAny(bleTask, btTask);
-            if (firstDone == bleTask)
-            {
-                if (bleTask.IsCompletedSuccessfully && bleTask.Result.Count > 0)
-                {
-                    btScanCts.Cancel();
-                }
-                else if (bleTask.IsCanceled)
-                {
-                    btScanCts.Cancel();
-                }
-                else if (bleTask.IsFaulted &&
-                         !(bleTask.Exception?.GetBaseException() is BleScanException bEx &&
-                           bEx.Reason == BleScanFailureReason.BluetoothLowEnergyUnsupported))
-                {
-                    btScanCts.Cancel();
-                }
-            }
-            else if (firstDone == btTask &&
-                     _selectedGuideModel == PairingControllerModel.Switch1Pro &&
-                     btTask.IsCompletedSuccessfully &&
-                     btTask.Result.Count > 0)
-            {
-                bleScanCts.Cancel();
-            }
+            // Share the exact same wireless scan race & winner arbitration as BridgeControllerService
+            // so targeting Switch Pro prioritizes Switch Pro over faster Switch 2 BLE advertisements.
+            BridgeControllerService.WirelessScanRaceResult race =
+                await BridgeControllerService.AwaitWirelessScanRaceAsync(
+                    pro1HidTask: Task.FromResult<Gamepadly.Desktop.Core.Transport.IControllerTransport?>(null),
+                    bleScanTask: bleTask,
+                    classicBtTask: btTask,
+                    pro1HidCts: pro1HidCts,
+                    bleSoftStopCts: bleSoftStopCts,
+                    btScanCts: btScanCts,
+                    preferredControllerKind: preferredControllerKind,
+                    hasBleCandidateBeenHeard: () => Volatile.Read(ref bleHeardCount) > 0,
+                    pro1PriorityGrace: TimeSpan.FromSeconds(4),
+                    blePriorityGrace: TimeSpan.FromSeconds(3),
+                    log: null,
+                    ct: scanCts.Token);
 
-            IReadOnlyList<BleScanCandidate> bleFound = [];
-            Exception? bleError = null;
-            try
-            {
-                bleFound = await bleTask;
-            }
-            catch (OperationCanceledException) when (!scanCts.IsCancellationRequested)
-            {
-                // Non-user cancellation.
-            }
-            catch (OperationCanceledException)
-            {
-                btScanCts.Cancel();
-                await btTask;
-                throw;
-            }
-            catch (Exception ex)
-            {
-                bleError = ex;
-            }
-
-            IReadOnlyList<ClassicBluetoothPro1Candidate> unpairedPro1Found = await btTask;
+            IReadOnlyList<BleScanCandidate> bleFound = race.BleCandidates;
+            IReadOnlyList<ClassicBluetoothPro1Candidate> unpairedPro1Found = race.ClassicBtCandidates;
+            Exception? bleError = race.BleError;
             scanCts.Token.ThrowIfCancellationRequested();
 
             _detectedPro1Devices = _service.GetConnectedPro1Devices();
             _lastUnpairedPro1Candidates = unpairedPro1Found.Count > 0 ? unpairedPro1Found : null;
 
-            if (bleFound.Count > 0)
+            BridgeControllerService.WirelessScanWinner scanWinner =
+                BridgeControllerService.ResolveWirelessScanWinner(race, preferredControllerKind);
+
+            if (scanWinner == BridgeControllerService.WirelessScanWinner.ClassicPro1)
+            {
+                _lastBleCandidates = bleFound.Count > 0 ? bleFound : null;
+                _lastBleScanCompletedTicks = bleFound.Count > 0 ? Stopwatch.GetTimestamp() : 0;
+                RebuildDeviceList(
+                    _lastBleCandidates,
+                    selectedUnpairedPro1DeviceId: unpairedPro1Found[0].DeviceId);
+            }
+            else if (scanWinner == BridgeControllerService.WirelessScanWinner.Ble)
             {
                 _lastBleCandidates = bleFound;
                 _lastBleScanCompletedTicks = Stopwatch.GetTimestamp();
@@ -1964,14 +1954,6 @@ public partial class MainWindow : Window
                     SaveSettingsSafe();
                     RebuildDeviceList(bleFound, selectedBleAddress: bleFound[0].FormattedAddress);
                 }
-            }
-            else if (unpairedPro1Found.Count > 0)
-            {
-                _lastBleCandidates = null;
-                _lastBleScanCompletedTicks = 0;
-                RebuildDeviceList(
-                    _lastBleCandidates,
-                    selectedUnpairedPro1DeviceId: unpairedPro1Found[0].DeviceId);
             }
             else if (bleError is not null)
             {

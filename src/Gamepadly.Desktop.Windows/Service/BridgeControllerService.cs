@@ -285,8 +285,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
         TimeSpan duration,
         CancellationToken ct = default,
         bool stopEarlyOnExactMatch = false,
-        Action<BleScanCandidate>? onCandidateFound = null) =>
-        Pro2BleTransport.ScanAsync(duration, Log, ct, stopEarlyOnExactMatch, onCandidateFound: onCandidateFound);
+        Action<BleScanCandidate>? onCandidateFound = null,
+        CancellationToken softStopToken = default) =>
+        Pro2BleTransport.ScanAsync(duration, Log, ct, stopEarlyOnExactMatch, onCandidateFound: onCandidateFound, softStopToken: softStopToken);
 
     public Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> ScanUnpairedPro1BluetoothAsync(
         TimeSpan duration,
@@ -1070,7 +1071,8 @@ public sealed class BridgeControllerService : IAsyncDisposable
             IReadOnlyList<ClassicBluetoothPro1Candidate> btFound = race.ClassicBtCandidates;
             Exception? bleError = race.BleError;
 
-            if (preferredControllerKind == ControllerKind.Switch1Pro && btFound.Count > 0)
+            WirelessScanWinner scanWinner = ResolveWirelessScanWinner(race, preferredControllerKind);
+            if (scanWinner == WirelessScanWinner.ClassicPro1 && btFound.Count > 0)
             {
                 return await PairAndConnectPro1Async(btFound[0], ct).ConfigureAwait(false);
             }
@@ -1212,13 +1214,52 @@ public sealed class BridgeControllerService : IAsyncDisposable
         return await ConnectPro1Async(paired, ct).ConfigureAwait(false);
     }
 
-    internal readonly record struct WirelessScanRaceResult(
+    public enum WirelessScanWinner
+    {
+        None,
+        WakingPro1,
+        ClassicPro1,
+        Ble
+    }
+
+    public readonly record struct WirelessScanRaceResult(
         IControllerTransport? WakingPro1Transport,
         IReadOnlyList<BleScanCandidate> BleCandidates,
         IReadOnlyList<ClassicBluetoothPro1Candidate> ClassicBtCandidates,
         Exception? BleError);
 
-    internal static async Task<WirelessScanRaceResult> AwaitWirelessScanRaceAsync(
+    /// <summary>
+    /// Shared winner selection used by both wireless Connect and manual Scan so targeting
+    /// Switch 1 Pro consistently prioritizes Switch 1 Pro over faster Switch 2 BLE advertisements.
+    /// </summary>
+    public static WirelessScanWinner ResolveWirelessScanWinner(
+        WirelessScanRaceResult race,
+        ControllerKind? preferredControllerKind)
+    {
+        if (race.WakingPro1Transport is { IsConnected: true })
+        {
+            return WirelessScanWinner.WakingPro1;
+        }
+
+        if (preferredControllerKind == ControllerKind.Switch1Pro && race.ClassicBtCandidates.Count > 0)
+        {
+            return WirelessScanWinner.ClassicPro1;
+        }
+
+        if (race.BleCandidates.Count > 0)
+        {
+            return WirelessScanWinner.Ble;
+        }
+
+        if (race.ClassicBtCandidates.Count > 0)
+        {
+            return WirelessScanWinner.ClassicPro1;
+        }
+
+        return WirelessScanWinner.None;
+    }
+
+    public static async Task<WirelessScanRaceResult> AwaitWirelessScanRaceAsync(
         Task<IControllerTransport?> pro1HidTask,
         Task<IReadOnlyList<BleScanCandidate>> bleScanTask,
         Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> classicBtTask,
@@ -1338,6 +1379,10 @@ public sealed class BridgeControllerService : IAsyncDisposable
             try { await classicBtTask.ConfigureAwait(false); } catch { /* ignored */ }
             await DisposeUnusedTransportWithoutBluetoothSleepAsync(wakingPro1Transport).ConfigureAwait(false);
             throw;
+        }
+        catch (OperationCanceledException)
+        {
+            // Soft-stop cancellation when Switch 1 Pro won the race; not a scan failure.
         }
         catch (Exception ex)
         {

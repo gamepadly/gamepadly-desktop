@@ -1496,6 +1496,47 @@ public sealed class WindowsRuntimeTests
             Assert.Null(result.WakingPro1Transport);
             Assert.True(droppingPro1.Disposed);
         }
+
+        // 4. Manual Scan (no pro1HidTask): Switch1Pro targeted, BLE returns at 40ms, Classic BT returns at 120ms
+        //    -> Classic BT must NOT be cancelled at 40ms and ResolveWirelessScanWinner must pick ClassicPro1 over Ble.
+        using (var pro1Cts = new CancellationTokenSource())
+        using (var bleSoftCts = new CancellationTokenSource())
+        using (var btCts = new CancellationTokenSource())
+        {
+            Task<IReadOnlyList<BleScanCandidate>> bleTask = Task.Run(async () =>
+            {
+                await Task.Delay(40);
+                return (IReadOnlyList<BleScanCandidate>)[bleCand];
+            });
+            Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> btTask = Task.Run(async () =>
+            {
+                await Task.Delay(120, btCts.Token);
+                return (IReadOnlyList<ClassicBluetoothPro1Candidate>)[btCand];
+            });
+
+            var result = await BridgeControllerService.AwaitWirelessScanRaceAsync(
+                pro1HidTask: Task.FromResult<Gamepadly.Desktop.Core.Transport.IControllerTransport?>(null),
+                bleScanTask: bleTask,
+                classicBtTask: btTask,
+                pro1HidCts: pro1Cts,
+                bleSoftStopCts: bleSoftCts,
+                btScanCts: btCts,
+                preferredControllerKind: ControllerKind.Switch1Pro,
+                hasBleCandidateBeenHeard: () => true,
+                pro1PriorityGrace: TimeSpan.FromSeconds(1),
+                blePriorityGrace: TimeSpan.FromMilliseconds(200),
+                log: _ => { },
+                ct: CancellationToken.None);
+
+            Assert.Single(result.ClassicBtCandidates);
+            Assert.Equal(btCand.Address, result.ClassicBtCandidates[0].Address);
+            Assert.Equal(
+                BridgeControllerService.WirelessScanWinner.ClassicPro1,
+                BridgeControllerService.ResolveWirelessScanWinner(result, ControllerKind.Switch1Pro));
+            Assert.Equal(
+                BridgeControllerService.WirelessScanWinner.Ble,
+                BridgeControllerService.ResolveWirelessScanWinner(result, preferredControllerKind: null));
+        }
     }
 
     private sealed class FakeControllerTransport : Gamepadly.Desktop.Core.Transport.IControllerTransport
