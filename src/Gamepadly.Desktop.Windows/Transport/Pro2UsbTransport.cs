@@ -550,7 +550,7 @@ public sealed class Pro2UsbTransport : IPro2Transport
             }
 
             string hint = lastErr == "CreateFile win32=5"
-                ? " Close Steam or any other controller manager before starting Gamepadly Desktop, then reopen Steam after connection."
+                ? " Close Steam or any other controller manager before starting Gamepadly, then reopen Steam after connection."
                 : "";
             throw new IOException($"Could not open Switch 2 Pro USB vendor interface ({lastErr}).{hint}");
         }

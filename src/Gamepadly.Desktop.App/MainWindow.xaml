@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:pg="clr-namespace:Gamepadly.Desktop.App.PairingGuide"
-        Title="Gamepadly Desktop"
+        Title="Gamepadly"
         Width="420"
         SizeToContent="Height"
         WindowStyle="None"
@@ -63,7 +63,7 @@
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="11,0,8,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="Gamepadly Desktop"
+                            <TextBlock Text="Gamepadly"
                                        FontFamily="Segoe UI"
                                        FontSize="15.5"
                                        FontWeight="Bold"
@@ -913,7 +913,7 @@
                         <Border Height="1" Background="{StaticResource BorderHairline}" Margin="0,8,0,8" />
 
                         <Button x:Name="QuitAppButton"
-                                Content="Quit Gamepadly Desktop"
+                                Content="Quit Gamepadly"
                                 Height="32"
                                 Style="{StaticResource FooterQuitButtonStyle}"
                                 Click="OnQuitAppClick" />
