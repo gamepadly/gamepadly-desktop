@@ -6,6 +6,7 @@ using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;
 using Gamepadly.Desktop.Windows.Transport;
 using Windows.Devices.Bluetooth;
+using Windows.Devices.Enumeration;
 using Xunit;
 
 namespace Gamepadly.Desktop.Windows.Tests;
@@ -1192,6 +1193,141 @@ public sealed class WindowsRuntimeTests
             baselineLastSeen: oneDayAgo,
             scanStartUtc: scanStart,
             nowUtc: now,
+            localUtcOffset: TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Pro1BluetoothDiscovery_ExecuteRePairPreflightAndUnpair_GuardsCancelHidAndAepReconnect()
+    {
+        var liveHid = new PhysicalPro1Device(
+            HidPath: @"\\?\hid#vid_057e&pid_2009#bt",
+            InstanceId: @"HID\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002057E_PID&2009\8&1&0&AABBCCDDEEFF",
+            PhysicalParentId: @"BTHENUM\DEV_AABBCCDDEEFF",
+            ProductName: "Pro Controller",
+            Bus: Pro1ConnectionBus.Bluetooth,
+            InputReportLength: 49,
+            OutputReportLength: 49,
+            BluetoothAddress: "AA:BB:CC:DD:EE:FF");
+
+        // 1. Offline controller (verification returns false) -> 0 unpairs
+        int unpairCalls = 0;
+        var offline = await Pro1BluetoothDiscovery.ExecuteRePairPreflightAndUnpairAsync(
+            "AA:BB:CC:DD:EE:FF",
+            verifyStillInSyncAsync: (_, _) => Task.FromResult(false),
+            findLiveBluetoothHid: () => null,
+            refreshAepStatusAsync: _ => Task.FromResult((true, false)),
+            unpairAsync: _ => { unpairCalls++; return Task.FromResult(DeviceUnpairingResultStatus.Unpaired); },
+            log: _ => { },
+            CancellationToken.None);
+        Assert.Equal(RePairPreflightStatus.NotInSyncMode, offline.Status);
+        Assert.Equal(0, unpairCalls);
+
+        // 2. User cancels while sync Win32 inquiry is running and returns true -> throws OCE, 0 unpairs
+        using (var cts = new CancellationTokenSource())
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+                await Pro1BluetoothDiscovery.ExecuteRePairPreflightAndUnpairAsync(
+                    "AA:BB:CC:DD:EE:FF",
+                    verifyStillInSyncAsync: (_, _) =>
+                    {
+                        cts.Cancel();
+                        return Task.FromResult(true);
+                    },
+                    findLiveBluetoothHid: () => null,
+                    refreshAepStatusAsync: _ => Task.FromResult((true, false)),
+                    unpairAsync: _ => { unpairCalls++; return Task.FromResult(DeviceUnpairingResultStatus.Unpaired); },
+                    log: _ => { },
+                    cts.Token));
+        }
+        Assert.Equal(0, unpairCalls);
+
+        // 3. Controller reconnects over Bluetooth HID while verification is running -> 0 unpairs, returns HID device
+        var hidReconnected = await Pro1BluetoothDiscovery.ExecuteRePairPreflightAndUnpairAsync(
+            "AA:BB:CC:DD:EE:FF",
+            verifyStillInSyncAsync: (_, _) => Task.FromResult(true),
+            findLiveBluetoothHid: () => liveHid,
+            refreshAepStatusAsync: _ => Task.FromResult((true, false)),
+            unpairAsync: _ => { unpairCalls++; return Task.FromResult(DeviceUnpairingResultStatus.Unpaired); },
+            log: _ => { },
+            CancellationToken.None);
+        Assert.Equal(RePairPreflightStatus.AlreadyConnectedOverHid, hidReconnected.Status);
+        Assert.Same(liveHid, hidReconnected.LiveHidDevice);
+        Assert.Equal(0, unpairCalls);
+
+        // 4. Controller reconnects in Windows Bluetooth AEP (IsConnected=true) before UnpairAsync -> 0 unpairs
+        var aepReconnected = await Pro1BluetoothDiscovery.ExecuteRePairPreflightAndUnpairAsync(
+            "AA:BB:CC:DD:EE:FF",
+            verifyStillInSyncAsync: (_, _) => Task.FromResult(true),
+            findLiveBluetoothHid: () => null,
+            refreshAepStatusAsync: _ => Task.FromResult((IsPaired: true, IsConnected: true)),
+            unpairAsync: _ => { unpairCalls++; return Task.FromResult(DeviceUnpairingResultStatus.Unpaired); },
+            log: _ => { },
+            CancellationToken.None);
+        Assert.Equal(RePairPreflightStatus.AlreadyConnectedOverAep, aepReconnected.Status);
+        Assert.Equal(0, unpairCalls);
+
+        // 5. Confirmed live SYNC, still paired, disconnected, no HID, not cancelled -> exactly 1 unpair
+        var confirmed = await Pro1BluetoothDiscovery.ExecuteRePairPreflightAndUnpairAsync(
+            "AA:BB:CC:DD:EE:FF",
+            verifyStillInSyncAsync: (_, _) => Task.FromResult(true),
+            findLiveBluetoothHid: () => null,
+            refreshAepStatusAsync: _ => Task.FromResult((IsPaired: true, IsConnected: false)),
+            unpairAsync: _ => { unpairCalls++; return Task.FromResult(DeviceUnpairingResultStatus.Unpaired); },
+            log: _ => { },
+            CancellationToken.None);
+        Assert.Equal(RePairPreflightStatus.Unpaired, confirmed.Status);
+        Assert.Equal(1, unpairCalls);
+    }
+
+    [Fact]
+    public void Pro1BluetoothDiscovery_IsStrictPreUnpairLiveInquiryConfirmed_RejectsPreProbeCacheAndMissingBaseline()
+    {
+        DateTimeOffset probeStartUtc = new(2026, 12, 28, 15, 0, 10, TimeSpan.Zero);
+        DateTimeOffset nowUtc = probeStartUtc.AddSeconds(3);
+        DateTime baseline = new(2026, 12, 28, 15, 0, 0, DateTimeKind.Unspecified);
+
+        // Missing baseline -> never allow unpair
+        Assert.False(Pro1BluetoothDiscovery.IsStrictPreUnpairLiveInquiryConfirmed(
+            "Pro Controller",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: probeStartUtc.AddSeconds(1).UtcDateTime,
+            baselineLastSeenRaw: null,
+            probeStartUtc: probeStartUtc,
+            nowUtc: nowUtc,
+            localUtcOffset: TimeSpan.Zero));
+
+        // Cache update newer than baseline but 500ms BEFORE probeStartUtc -> MUST be rejected (zero backward grace)
+        Assert.False(Pro1BluetoothDiscovery.IsStrictPreUnpairLiveInquiryConfirmed(
+            "Pro Controller",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: probeStartUtc.AddMilliseconds(-500).UtcDateTime,
+            baselineLastSeenRaw: baseline,
+            probeStartUtc: probeStartUtc,
+            nowUtc: nowUtc,
+            localUtcOffset: TimeSpan.Zero));
+
+        // Connected controller -> rejected even with fresh timestamp
+        Assert.False(Pro1BluetoothDiscovery.IsStrictPreUnpairLiveInquiryConfirmed(
+            "Pro Controller",
+            isAuthenticated: true,
+            isConnected: true,
+            lastSeenRaw: probeStartUtc.AddSeconds(1).UtcDateTime,
+            baselineLastSeenRaw: baseline,
+            probeStartUtc: probeStartUtc,
+            nowUtc: nowUtc,
+            localUtcOffset: TimeSpan.Zero));
+
+        // Fresh timestamp strictly after baseline AND >= probeStartUtc -> confirmed
+        Assert.True(Pro1BluetoothDiscovery.IsStrictPreUnpairLiveInquiryConfirmed(
+            "Pro Controller",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: probeStartUtc.AddSeconds(1).UtcDateTime,
+            baselineLastSeenRaw: baseline,
+            probeStartUtc: probeStartUtc,
+            nowUtc: nowUtc,
             localUtcOffset: TimeSpan.Zero));
     }
 

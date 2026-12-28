@@ -5,6 +5,18 @@ using Windows.Foundation;
 
 namespace Gamepadly.Desktop.Windows.Transport;
 
+internal enum RePairPreflightStatus
+{
+    Unpaired,
+    AlreadyConnectedOverHid,
+    AlreadyConnectedOverAep,
+    NotInSyncMode
+}
+
+internal readonly record struct RePairPreflightOutcome(
+    RePairPreflightStatus Status,
+    PhysicalPro1Device? LiveHidDevice = null);
+
 public sealed record ClassicBluetoothPro1Candidate(
     string DeviceId,
     string Name,
@@ -169,6 +181,60 @@ public static class Pro1BluetoothDiscovery
         }
 
         return IsLiveInquiryTimestamp(lastSeenRaw.Value, scanStartUtc, nowUtc, localUtcOffset);
+    }
+
+    /// <summary>
+    /// Strict validator used exclusively right before UnpairAsync() on an already-paired Switch 1 Pro.
+    /// Unlike general discovery, this requires:
+    /// 1. A known pre-probe baseline timestamp (never unpair if baseline cannot be established).
+    /// 2. Strict advancement past that baseline.
+    /// 3. Timestamp at or after <paramref name="probeStartUtc"/> with ZERO backward grace window,
+    ///    preventing any cache update prior to the fresh inquiry from triggering unpair.
+    /// </summary>
+    internal static bool IsStrictPreUnpairLiveInquiryConfirmed(
+        string? name,
+        bool isAuthenticated,
+        bool isConnected,
+        DateTime? lastSeenRaw,
+        DateTime? baselineLastSeenRaw,
+        DateTimeOffset probeStartUtc,
+        DateTimeOffset nowUtc,
+        TimeSpan? localUtcOffset = null)
+    {
+        if (!isAuthenticated || isConnected || !lastSeenRaw.HasValue || !baselineLastSeenRaw.HasValue)
+        {
+            return false;
+        }
+
+        if (!IsSwitchPro1ClassicNameOrId(name, deviceId: null))
+        {
+            return false;
+        }
+
+        if (lastSeenRaw.Value <= baselineLastSeenRaw.Value || lastSeenRaw.Value.Year < 2000)
+        {
+            return false;
+        }
+
+        var asUtc = new DateTimeOffset(DateTime.SpecifyKind(lastSeenRaw.Value, DateTimeKind.Utc));
+        if (asUtc >= probeStartUtc && asUtc <= nowUtc + FreshLastSeenForwardSkew)
+        {
+            return true;
+        }
+
+        // Windows bthprops may store local wall-clock time in BLUETOOTH_DEVICE_INFO.stLastSeen.
+        TimeSpan offset = localUtcOffset ?? TimeZoneInfo.Local.GetUtcOffset(nowUtc);
+        if (offset != TimeSpan.Zero)
+        {
+            DateTimeOffset shiftedStart = probeStartUtc + offset;
+            DateTimeOffset shiftedEnd = nowUtc + offset;
+            if (asUtc >= shiftedStart && asUtc <= shiftedEnd + FreshLastSeenForwardSkew)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static bool IsLiveInquiryTimestamp(
@@ -689,36 +755,69 @@ public static class Pro1BluetoothDiscovery
         bool alreadyConnected = TryGetBoolProperty(deviceInfo.Properties, "System.Devices.Aep.IsConnected", out bool aepConnected) && aepConnected;
         if (alreadyPaired && candidate.NeedsRePair && !alreadyConnected)
         {
-            // Mandatory fresh live-inquiry verification right before UnpairAsync so an offline/sleeping
-            // controller (or stale scan result) can never lose its existing Windows Bluetooth pairing.
-            bool stillInSync = await (verifyPairedSyncAsync is not null
-                    ? verifyPairedSyncAsync(candidate.Address, ct)
-                    : VerifyPairedPro1StillInSyncModeAsync(candidate.Address, log, ct))
-                .ConfigureAwait(false);
-            if (!stillInSync)
-            {
-                PhysicalPro1Device? reconnectedLive = Pro1HidTransport.EnumerateDevices()
-                    .FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Bluetooth && MatchesHidDeviceMac(d, candidate.Address));
-                if (reconnectedLive is not null)
+            // Mandatory fresh live-inquiry verification + post-inquiry cancellation, HID, and AEP re-checks
+            // immediately before UnpairAsync so cancelling, reconnecting, or an offline controller can
+            // never lose an existing Windows Bluetooth pairing.
+            RePairPreflightOutcome preflight = await ExecuteRePairPreflightAndUnpairAsync(
+                candidate.Address,
+                verifyStillInSyncAsync: verifyPairedSyncAsync ?? ((mac, token) => VerifyPairedPro1StillInSyncModeAsync(mac, log, token)),
+                findLiveBluetoothHid: () => Pro1HidTransport.EnumerateDevices()
+                    .FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Bluetooth && MatchesHidDeviceMac(d, candidate.Address)),
+                refreshAepStatusAsync: async token =>
                 {
-                    log($"[BT] Switch Pro {candidate.Address} reconnected over Bluetooth HID during pre-unpair check; skipping unpair.");
-                    return reconnectedLive;
+                    DeviceInformation? latest = await DeviceInformation.CreateFromIdAsync(
+                            candidate.DeviceId,
+                            RequestedProperties,
+                            DeviceInformationKind.AssociationEndpoint)
+                        .AsTask(token).ConfigureAwait(false);
+                    if (latest is null)
+                    {
+                        return (IsPaired: false, IsConnected: false);
+                    }
+                    deviceInfo = latest;
+                    bool latestPaired = latest.Pairing?.IsPaired == true;
+                    bool latestConnected = TryGetBoolProperty(latest.Properties, "System.Devices.Aep.IsConnected", out bool lc) && lc;
+                    return (latestPaired, latestConnected);
+                },
+                unpairAsync: async token =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    DeviceUnpairingResult res = await deviceInfo.Pairing!.UnpairAsync().AsTask(token).ConfigureAwait(false);
+                    return res.Status;
+                },
+                log,
+                ct).ConfigureAwait(false);
+
+            if (preflight.Status == RePairPreflightStatus.AlreadyConnectedOverHid && preflight.LiveHidDevice is not null)
+            {
+                return preflight.LiveHidDevice;
+            }
+
+            if (preflight.Status == RePairPreflightStatus.AlreadyConnectedOverAep)
+            {
+                // Controller reconnected normally over Bluetooth while verification ran; await its HID interface without unpairing.
+                Stopwatch waitHid = Stopwatch.StartNew();
+                while (waitHid.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    PhysicalPro1Device? matched = Pro1HidTransport.EnumerateDevices()
+                        .FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Bluetooth && MatchesHidDeviceMac(d, candidate.Address));
+                    if (matched is not null)
+                    {
+                        return matched;
+                    }
+                    await Task.Delay(HidPollInterval, ct).ConfigureAwait(false);
                 }
 
-                log($"[BT] Aborting unpair for {candidate.Address}: controller did not answer live SYNC verification.");
+                throw new IOException(
+                    "Switch Pro reconnected over Bluetooth while verifying pairing mode, but its HID interface did not become ready. Retry Connect.");
+            }
+
+            if (preflight.Status == RePairPreflightStatus.NotInSyncMode)
+            {
                 throw new IOException(
                     "Switch Pro is no longer in Bluetooth pairing mode; kept existing Windows pairing intact. " +
                     "Hold the top sync button until the LEDs flash and retry.");
-            }
-
-            log($"[BT] Switch Pro {candidate.Address} confirmed live in SYNC mode; clearing stale Windows pairing...");
-            DeviceUnpairingResult unpairRes = await deviceInfo.Pairing!.UnpairAsync().AsTask(ct).ConfigureAwait(false);
-            log($"[BT] Unpair completed with status: {unpairRes.Status}");
-            if (unpairRes.Status is not (DeviceUnpairingResultStatus.Unpaired or DeviceUnpairingResultStatus.AlreadyUnpaired))
-            {
-                throw new IOException(
-                    $"Failed to clear stale Windows Bluetooth pairing for Switch Pro ({unpairRes.Status}). " +
-                    "Remove 'Pro Controller' in Windows Bluetooth Settings and retry.");
             }
 
             // Give Windows Bluetooth stack a brief moment to refresh the AEP to unpaired + pairable state before re-pairing.
@@ -1142,6 +1241,73 @@ public static class Pro1BluetoothDiscovery
         return null;
     }
 
+    internal static async Task<RePairPreflightOutcome> ExecuteRePairPreflightAndUnpairAsync(
+        string candidateAddress,
+        Func<string, CancellationToken, Task<bool>> verifyStillInSyncAsync,
+        Func<PhysicalPro1Device?> findLiveBluetoothHid,
+        Func<CancellationToken, Task<(bool IsPaired, bool IsConnected)>> refreshAepStatusAsync,
+        Func<CancellationToken, Task<DeviceUnpairingResultStatus>> unpairAsync,
+        Action<string> log,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        bool stillInSync = await verifyStillInSyncAsync(candidateAddress, ct).ConfigureAwait(false);
+
+        // 1. Re-check cancellation immediately after verification (sync Win32 inquiry cannot abort mid-call).
+        ct.ThrowIfCancellationRequested();
+
+        // 2. Always check if the physical HID interface came online while verification ran.
+        PhysicalPro1Device? reconnectedHid = findLiveBluetoothHid();
+        if (reconnectedHid is not null)
+        {
+            log($"[BT] Switch Pro {candidateAddress} reconnected over Bluetooth HID during pre-unpair check; skipping unpair.");
+            return new RePairPreflightOutcome(RePairPreflightStatus.AlreadyConnectedOverHid, reconnectedHid);
+        }
+
+        if (!stillInSync)
+        {
+            log($"[BT] Aborting unpair for {candidateAddress}: controller did not answer live SYNC verification.");
+            return new RePairPreflightOutcome(RePairPreflightStatus.NotInSyncMode);
+        }
+
+        // 3. Re-query fresh Windows AEP state right before UnpairAsync to confirm it did not just reconnect.
+        var (stillPaired, nowConnected) = await refreshAepStatusAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+
+        if (!stillPaired)
+        {
+            return new RePairPreflightOutcome(RePairPreflightStatus.Unpaired);
+        }
+
+        if (nowConnected)
+        {
+            log($"[BT] Switch Pro {candidateAddress} is now connected in Windows Bluetooth; skipping unpair.");
+            return new RePairPreflightOutcome(RePairPreflightStatus.AlreadyConnectedOverAep);
+        }
+
+        // Final HID + cancellation check immediately before initiating UnpairAsync.
+        reconnectedHid = findLiveBluetoothHid();
+        if (reconnectedHid is not null)
+        {
+            log($"[BT] Switch Pro {candidateAddress} appeared over Bluetooth HID right before unpair; skipping unpair.");
+            return new RePairPreflightOutcome(RePairPreflightStatus.AlreadyConnectedOverHid, reconnectedHid);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        log($"[BT] Switch Pro {candidateAddress} confirmed live in SYNC mode; clearing stale Windows pairing...");
+        DeviceUnpairingResultStatus unpairStatus = await unpairAsync(ct).ConfigureAwait(false);
+        log($"[BT] Unpair completed with status: {unpairStatus}");
+        if (unpairStatus is not (DeviceUnpairingResultStatus.Unpaired or DeviceUnpairingResultStatus.AlreadyUnpaired))
+        {
+            throw new IOException(
+                $"Failed to clear stale Windows Bluetooth pairing for Switch Pro ({unpairStatus}). " +
+                "Remove 'Pro Controller' in Windows Bluetooth Settings and retry.");
+        }
+
+        return new RePairPreflightOutcome(RePairPreflightStatus.Unpaired);
+    }
+
     internal static async Task<bool> VerifyPairedPro1StillInSyncModeAsync(
         string normalizedMac,
         Action<string> log,
@@ -1162,16 +1328,22 @@ public static class Pro1BluetoothDiscovery
         try
         {
             ct.ThrowIfCancellationRequested();
+            // Align just ahead of the next whole-second boundary (<= 1s) BEFORE snapshotting baseline + probeStartUtc
+            // back-to-back, so (1) there is zero delay gap between baseline and probe start for cache updates to sneak in,
+            // and (2) 1-second-truncated Windows stLastSeen values from real responses during the 2.56s inquiry land >= probeStartUtc.
+            int ms = DateTimeOffset.UtcNow.Millisecond;
+            int alignDelayMs = ms < 850 ? (880 - ms) : (1880 - ms);
+            await Task.Delay(alignDelayMs, ct).ConfigureAwait(false);
+
+            ct.ThrowIfCancellationRequested();
             Dictionary<string, DateTime?> baseline = SnapshotPairedLastSeenByMac();
-            // Step past the 1-second resolution of Win32 SYSTEMTIME.stLastSeen so a hit from the
-            // immediately preceding discovery scan cannot satisfy this fresh verification probe.
-            await Task.Delay(1100, ct).ConfigureAwait(false);
             DateTimeOffset probeStartUtc = DateTimeOffset.UtcNow;
 
             IReadOnlyList<(string Address, string Name)> live = await Task.Run(
-                () => FindPairedPro1AnsweringLiveInquiry(probeStartUtc, baseline, timeoutMultiplier: 2),
+                () => FindPairedPro1AnsweringLiveInquiry(probeStartUtc, baseline, timeoutMultiplier: 2, strictPreUnpair: true),
                 ct).ConfigureAwait(false);
 
+            ct.ThrowIfCancellationRequested();
             bool confirmed = live.Any(x => string.Equals(x.Address, normalizedMac, StringComparison.OrdinalIgnoreCase));
             log($"[BT] Pre-unpair live SYNC verification for {normalizedMac}: confirmed={confirmed}");
             return confirmed;
@@ -1185,7 +1357,8 @@ public static class Pro1BluetoothDiscovery
     private static IReadOnlyList<(string Address, string Name)> FindPairedPro1AnsweringLiveInquiry(
         DateTimeOffset scanStartUtc,
         Dictionary<string, DateTime?> preScanPairedLastSeen,
-        byte timeoutMultiplier)
+        byte timeoutMultiplier,
+        bool strictPreUnpair = false)
     {
         var results = new List<(string Address, string Name)>();
         try
@@ -1220,14 +1393,24 @@ public static class Pro1BluetoothDiscovery
                     string mac = Pro1HidTransport.FormatBluetoothAddress(info.Address);
                     DateTime? lastSeen = info.LastSeen.ToDateTimeOrNull();
                     preScanPairedLastSeen.TryGetValue(mac, out DateTime? baselineLastSeen);
-                    if (IsPairedPro1LiveInquiryCandidate(
+                    bool matched = strictPreUnpair
+                        ? IsStrictPreUnpairLiveInquiryConfirmed(
                             info.Name,
                             info.Authenticated,
                             info.Connected,
                             lastSeen,
                             baselineLastSeen,
                             scanStartUtc,
-                            nowUtc))
+                            nowUtc)
+                        : IsPairedPro1LiveInquiryCandidate(
+                            info.Name,
+                            info.Authenticated,
+                            info.Connected,
+                            lastSeen,
+                            baselineLastSeen,
+                            scanStartUtc,
+                            nowUtc);
+                    if (matched)
                     {
                         results.Add((mac, info.Name ?? "Pro Controller"));
                     }
