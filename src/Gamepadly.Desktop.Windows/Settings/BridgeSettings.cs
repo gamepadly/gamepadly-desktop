@@ -34,7 +34,7 @@ public sealed record BridgeSettings
     public bool JoyCon2OpticalMouseEnabled { get; init; } = true;
     public double JoyCon2MouseSensitivity { get; init; } = JoyCon2OpticalMouseEngine.DefaultSensitivity;
     public bool JoyCon2SingleSideHorizontal { get; init; } = true;
-    public double StickDeadzonePercent { get; init; } = 4.0;
+    public double StickDeadzonePercent { get; init; } = StickDeadzoneConfig.DefaultPercent;
     public double RumbleGain { get; init; } = 1.0;
     public BackButtonTarget GripLeftTarget { get; init; } = BackButtonTarget.None;
     public BackButtonTarget GripRightTarget { get; init; } = BackButtonTarget.None;

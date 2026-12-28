@@ -1,12 +1,16 @@
 namespace Gamepadly.Desktop.Core.Model;
 
-public readonly record struct StickDeadzoneConfig(double LeftPercent = 4.0, double RightPercent = 4.0)
+public readonly record struct StickDeadzoneConfig(
+    double LeftPercent = StickDeadzoneConfig.DefaultPercent,
+    double RightPercent = StickDeadzoneConfig.DefaultPercent)
 {
-    public static StickDeadzoneConfig Default => new(4.0, 4.0);
+    public const double DefaultPercent = 0.0;
+
+    public static StickDeadzoneConfig Default => new(DefaultPercent, DefaultPercent);
     public static StickDeadzoneConfig Zero => new(0.0, 0.0);
 
     public static double ClampPercent(double value) =>
-        double.IsFinite(value) ? Math.Clamp(Math.Round(value, 1), 0.0, 20.0) : 4.0;
+        double.IsFinite(value) ? Math.Clamp(Math.Round(value, 1), 0.0, 20.0) : DefaultPercent;
 
     public StickDeadzoneConfig Normalize() => new(ClampPercent(LeftPercent), ClampPercent(RightPercent));
 }
@@ -245,10 +249,13 @@ public sealed class StickNormalizer
         {
             TryLearnCenter(buttons, rawLx, rawLy, rawRx, rawRy);
 
-            ushort lx = NormalizeAxis(rawLx, _profile.CenterLeftX, _profile.RangeLeftMinusX, _profile.RangeLeftPlusX, _deadzones.LeftPercent);
-            ushort ly = NormalizeAxis(rawLy, _profile.CenterLeftY, _profile.RangeLeftMinusY, _profile.RangeLeftPlusY, _deadzones.LeftPercent);
-            ushort rx = NormalizeAxis(rawRx, _profile.CenterRightX, _profile.RangeRightMinusX, _profile.RangeRightPlusX, _deadzones.RightPercent);
-            ushort ry = NormalizeAxis(rawRy, _profile.CenterRightY, _profile.RangeRightMinusY, _profile.RangeRightPlusY, _deadzones.RightPercent);
+            double normLx = NormalizeRawAxis(rawLx, _profile.CenterLeftX, _profile.RangeLeftMinusX, _profile.RangeLeftPlusX);
+            double normLy = NormalizeRawAxis(rawLy, _profile.CenterLeftY, _profile.RangeLeftMinusY, _profile.RangeLeftPlusY);
+            double normRx = NormalizeRawAxis(rawRx, _profile.CenterRightX, _profile.RangeRightMinusX, _profile.RangeRightPlusX);
+            double normRy = NormalizeRawAxis(rawRy, _profile.CenterRightY, _profile.RangeRightMinusY, _profile.RangeRightPlusY);
+
+            var (lx, ly) = ApplyRadialDeadzoneAndQuantize(normLx, normLy, _deadzones.LeftPercent);
+            var (rx, ry) = ApplyRadialDeadzoneAndQuantize(normRx, normRy, _deadzones.RightPercent);
             return (lx, ly, rx, ry);
         }
     }
@@ -306,6 +313,38 @@ public sealed class StickNormalizer
         }
     }
 
+    /// <summary>
+    /// Applies a circular radial inner deadzone (avoiding axial/cardinal snapping) and quantizes
+    /// both stick axes to 12-bit Switch coordinates (0..4095, center 2048).
+    /// When deadzonePercent is 0, passes normalized coordinates through untouched.
+    /// </summary>
+    public static (ushort X, ushort Y) ApplyRadialDeadzoneAndQuantize(double normX, double normY, double deadzonePercent)
+    {
+        double x = Math.Clamp(normX, -1.0, 1.0);
+        double y = Math.Clamp(normY, -1.0, 1.0);
+        double dz = StickDeadzoneConfig.ClampPercent(deadzonePercent) / 100.0;
+
+        if (dz > 0.0)
+        {
+            double r = Math.Sqrt(x * x + y * y);
+            if (r <= dz)
+            {
+                x = 0.0;
+                y = 0.0;
+            }
+            else if (r < 1.0)
+            {
+                double scale = ((r - dz) / (1.0 - dz)) / r;
+                x *= scale;
+                y *= scale;
+            }
+            // For r >= 1.0 (outer diagonal gate), scale = 1.0 maintains C0 continuity at r = 1.0
+            // without shrinking or inflating hardware diagonal reach.
+        }
+
+        return (QuantizeNormalizedAxis(x), QuantizeNormalizedAxis(y));
+    }
+
     public static ushort ApplyDeadzoneAndQuantize(double normalized, double deadzonePercent)
     {
         double clamped = Math.Clamp(normalized, -1.0, 1.0);
@@ -323,15 +362,20 @@ public sealed class StickNormalizer
             }
         }
 
+        return QuantizeNormalizedAxis(clamped);
+    }
+
+    public static ushort QuantizeNormalizedAxis(double normalized)
+    {
+        double clamped = Math.Clamp(normalized, -1.0, 1.0);
         int mapped = (int)Math.Round(ControllerState.AxisCenter + clamped * (clamped < 0 ? 2048.0 : 2047.0));
         return (ushort)Math.Clamp(mapped, 0, ControllerState.AxisMax);
     }
 
-    private static ushort NormalizeAxis(ushort raw, ushort center, ushort minusRange, ushort plusRange, double deadzonePercent)
+    private static double NormalizeRawAxis(ushort raw, ushort center, ushort minusRange, ushort plusRange)
     {
         int delta = raw - center;
         double range = delta < 0 ? Math.Max(256, (int)minusRange) : Math.Max(256, (int)plusRange);
-        double normalized = Math.Clamp(delta / range, -1.0, 1.0);
-        return ApplyDeadzoneAndQuantize(normalized, deadzonePercent);
+        return Math.Clamp(delta / range, -1.0, 1.0);
     }
 }

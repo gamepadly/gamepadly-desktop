@@ -64,7 +64,7 @@ internal static class Program
               --address <MAC>          Connect directly to a known Switch 2 Pro BLE MAC (e.g. AA:BB:CC:DD:EE:FF)
               --no-mouse               Disable Joy-Con 2 optical mouse cursor mode
               --mouse-speed <0.3..3>   Joy-Con 2 optical mouse speed multiplier (default: 1.0)
-              --deadzone <0..20>       Stick inner deadzone percentage (default: 4)
+              --deadzone <0..20>       Stick inner deadzone percentage (default: 0)
               --rumble-gain <0..2>     Rumble output gain multiplier (default: 1.0)
               --gl <button>            Map Switch 2 Pro GL back button (e.g. a, b, x, y, l3, r3, zl, zr, none)
               --gr <button>            Map Switch 2 Pro GR back button (e.g. a, b, x, y, l3, r3, zl, zr, none)
@@ -184,7 +184,7 @@ internal static class Program
         VirtualOutputProfile? explicitOutput = null;
         FaceButtonLayout faceLayout = FaceButtonLayout.PositionalXbox;
         ulong? bleAddress = null;
-        double deadzone = 4.0;
+        double deadzone = StickDeadzoneConfig.DefaultPercent;
         double rumbleGain = 1.0;
         bool joyCon2Mouse = true;
         double joyCon2MouseSpeed = 1.0;

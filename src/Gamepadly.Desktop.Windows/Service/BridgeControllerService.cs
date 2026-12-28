@@ -93,7 +93,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
     private UsbipWin2Client? _usbip;
     private int? _attachedVhciPort;
     private int _activeTcpPort = UsbipLocalServer.DefaultPort;
-    private double _deadzonePercent = 4.0;
+    private double _deadzonePercent = StickDeadzoneConfig.DefaultPercent;
     private double _rumbleGain = 1.0;
     private bool _joyCon2OpticalMouseEnabled = true;
     private double _joyCon2MouseSensitivity = JoyCon2OpticalMouseEngine.DefaultSensitivity;

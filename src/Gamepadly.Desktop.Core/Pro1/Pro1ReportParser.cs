@@ -594,16 +594,14 @@ public sealed class Pro1ReportParser
         double normRx = NormalizeSimple16Axis(u16Rx, invert: false);
         double normRy = NormalizeSimple16Axis(u16Ry, invert: true);
 
-        ushort rawLx = StickNormalizer.ApplyDeadzoneAndQuantize(normLx, 0.0);
-        ushort rawLy = StickNormalizer.ApplyDeadzoneAndQuantize(normLy, 0.0);
-        ushort rawRx = StickNormalizer.ApplyDeadzoneAndQuantize(normRx, 0.0);
-        ushort rawRy = StickNormalizer.ApplyDeadzoneAndQuantize(normRy, 0.0);
+        ushort rawLx = StickNormalizer.QuantizeNormalizedAxis(normLx);
+        ushort rawLy = StickNormalizer.QuantizeNormalizedAxis(normLy);
+        ushort rawRx = StickNormalizer.QuantizeNormalizedAxis(normRx);
+        ushort rawRy = StickNormalizer.QuantizeNormalizedAxis(normRy);
 
         StickDeadzoneConfig dz = _stickNormalizer.Deadzones;
-        ushort lx = StickNormalizer.ApplyDeadzoneAndQuantize(normLx, dz.LeftPercent);
-        ushort ly = StickNormalizer.ApplyDeadzoneAndQuantize(normLy, dz.LeftPercent);
-        ushort rx = StickNormalizer.ApplyDeadzoneAndQuantize(normRx, dz.RightPercent);
-        ushort ry = StickNormalizer.ApplyDeadzoneAndQuantize(normRy, dz.RightPercent);
+        var (lx, ly) = StickNormalizer.ApplyRadialDeadzoneAndQuantize(normLx, normLy, dz.LeftPercent);
+        var (rx, ry) = StickNormalizer.ApplyRadialDeadzoneAndQuantize(normRx, normRy, dz.RightPercent);
 
         ulong seq;
         lock (_gate) seq = ++_sequence;

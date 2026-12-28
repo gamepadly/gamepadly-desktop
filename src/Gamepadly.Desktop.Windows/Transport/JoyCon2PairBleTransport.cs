@@ -173,7 +173,7 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
     public event Action<string?, string?>? PairMembershipChanged;
 
     public JoyCon2PairBleTransport(
-        double deadzonePercent = 4.0,
+        double deadzonePercent = StickDeadzoneConfig.DefaultPercent,
         double rumbleGain = 1.0,
         bool opticalMouseEnabled = true,
         double opticalMouseSensitivity = JoyCon2OpticalMouseEngine.DefaultSensitivity,

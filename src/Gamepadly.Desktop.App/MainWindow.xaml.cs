@@ -1321,7 +1321,7 @@ public partial class MainWindow : Window
         ResetCenterButton.IsEnabled = isConnected;
         ResetGyroButton.IsEnabled = isConnected && displayedOutput != VirtualOutputProfile.Xbox360;
         ResetTuningDefaultsButton.IsEnabled = isConnected ||
-                                              Math.Abs(_settings.StickDeadzonePercent - 4.0) > 0.01 ||
+                                              Math.Abs(_settings.StickDeadzonePercent - StickDeadzoneConfig.DefaultPercent) > 0.01 ||
                                               Math.Abs(_settings.RumbleGain - 1.0) > 0.005 ||
                                               Math.Abs(_settings.JoyCon2MouseSensitivity - 1.0) > 0.005;
 
@@ -2372,7 +2372,7 @@ public partial class MainWindow : Window
 
     private void OnResetTuningDefaultsClick(object sender, RoutedEventArgs e)
     {
-        const double defaultDeadzone = 4.0;
+        const double defaultDeadzone = StickDeadzoneConfig.DefaultPercent;
         const double defaultRumbleGain = 1.0;
         const double defaultMouseSensitivity = JoyCon2OpticalMouseEngine.DefaultSensitivity;
 

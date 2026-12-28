@@ -116,6 +116,7 @@ public sealed class WindowsRuntimeTests
                 """);
             BridgeSettings legacy = BridgeSettingsStore.Load(portablePath);
             Assert.Equal(ConnectionModePreference.Usb, legacy.ConnectionMode);
+            Assert.Equal(0.0, legacy.StickDeadzonePercent);
             Assert.Equal(BackButtonTarget.None, legacy.GripLeftTarget);
             Assert.Equal(BackButtonTarget.R3, legacy.GripRightTarget);
             Assert.False(legacy.CheckUpdatesOnLaunch);

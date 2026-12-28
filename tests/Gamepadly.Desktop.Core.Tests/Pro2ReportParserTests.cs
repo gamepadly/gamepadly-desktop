@@ -132,10 +132,50 @@ public sealed class Pro2ReportParserTests
         Assert.Equal(2100, normalizer.Profile.CenterLeftX);
         Assert.Equal(2000, normalizer.Profile.CenterLeftY);
 
-        // Within 5% of 1600 (= 80 counts) -> snapped cleanly to center 2048
+        // Within 5% radial deadzone (r = sqrt(0.025^2 + 0.025^2) ≈ 3.54% <= 5%) -> snapped cleanly to center 2048
         var (lx, ly, _, _) = normalizer.Process(ControllerButtons.None, 2140, 1960, 2048, 2048);
         Assert.Equal(2048, lx);
         Assert.Equal(2048, ly);
+    }
+
+    [Fact]
+    public void StickNormalizer_DefaultsToZeroDeadzone_AndUsesRadialCircularDeadzoneWhenEnabled()
+    {
+        // 1. Default deadzone is 0% (zero hidden snapping for raw calibrated passthrough)
+        Assert.Equal(0.0, StickDeadzoneConfig.DefaultPercent);
+        Assert.Equal(0.0, StickDeadzoneConfig.Default.LeftPercent);
+        Assert.Equal(0.0, StickDeadzoneConfig.Default.RightPercent);
+        Assert.Equal(0.0, StickDeadzoneConfig.ClampPercent(double.NaN));
+
+        var defaultNorm = new StickNormalizer();
+        Assert.Equal(0.0, defaultNorm.Deadzones.LeftPercent);
+        Assert.Equal(0.0, defaultNorm.Deadzones.RightPercent);
+
+        // With 0% deadzone, even a small 2% tilt passes through without snapping to center
+        var (rawX, rawY) = StickNormalizer.ApplyRadialDeadzoneAndQuantize(0.02, -0.02, 0.0);
+        Assert.True(rawX > ControllerState.AxisCenter);
+        Assert.True(rawY < ControllerState.AxisCenter);
+
+        // 2. With 10% radial deadzone:
+        //    - Point inside circle (0.06, 0.06 -> r ≈ 0.0849 <= 0.10) snaps to exact center
+        var (inX, inY) = StickNormalizer.ApplyRadialDeadzoneAndQuantize(0.06, 0.06, 10.0);
+        Assert.Equal(ControllerState.AxisCenter, inX);
+        Assert.Equal(ControllerState.AxisCenter, inY);
+
+        //    - Diagonal outside circle (0.08, 0.08 -> r ≈ 0.1131 > 0.10) is NOT swallowed (axial 10% would wrongly snap both to 0!)
+        var (diagX, diagY) = StickNormalizer.ApplyRadialDeadzoneAndQuantize(0.08, 0.08, 10.0);
+        Assert.True(diagX > ControllerState.AxisCenter);
+        Assert.True(diagY > ControllerState.AxisCenter);
+
+        //    - Off-axis push near cardinal (0.02, 0.60 -> r ≈ 0.6003 > 0.10) preserves small X component (no cardinal snapping)
+        var (cardX, cardY) = StickNormalizer.ApplyRadialDeadzoneAndQuantize(0.02, 0.60, 10.0);
+        Assert.True(cardX > ControllerState.AxisCenter, $"Expected non-zero X without axial snapping, got {cardX}");
+        Assert.True(cardY > ControllerState.AxisCenter);
+
+        //    - Outer diagonal gate (0.85, 0.85 -> r ≈ 1.202 >= 1.0) is preserved without shrinking or inflating
+        var (gateX, gateY) = StickNormalizer.ApplyRadialDeadzoneAndQuantize(0.85, 0.85, 10.0);
+        Assert.Equal(StickNormalizer.QuantizeNormalizedAxis(0.85), gateX);
+        Assert.Equal(StickNormalizer.QuantizeNormalizedAxis(0.85), gateY);
     }
 
     [Fact]
