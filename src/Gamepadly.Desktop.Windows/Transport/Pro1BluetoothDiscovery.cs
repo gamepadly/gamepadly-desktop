@@ -205,6 +205,30 @@ public static class Pro1BluetoothDiscovery
         return false;
     }
 
+    internal static bool HasLivePairedSyncUpdateEvidence(
+        int? updateRssiDelta,
+        DateTimeOffset? updateLastSeenDelta,
+        DateTimeOffset? baselineLastSeen,
+        DateTimeOffset scanStartUtc,
+        DateTimeOffset nowUtc,
+        TimeSpan? localUtcOffset = null)
+    {
+        // Only accept live signal/timestamp deltas carried by the current update event itself.
+        // Never treat IsPresent alone or stale cached RSSI from merged AEP properties as SYNC proof.
+        if (updateRssiDelta is < 0)
+        {
+            return true;
+        }
+
+        if (updateLastSeenDelta.HasValue &&
+            IsLivePairedAepLastSeen(updateLastSeenDelta.Value, baselineLastSeen, scanStartUtc, nowUtc, localUtcOffset))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
     internal static bool IsLivePairedAepLastSeen(
         DateTimeOffset candidateUtc,
         DateTimeOffset? baselineUtc,
@@ -338,7 +362,11 @@ public static class Pro1BluetoothDiscovery
             return [];
         }
 
-        void EvaluateDeviceLocked(DeviceInformation info, bool isPositiveLiveUpdate)
+        void EvaluateDeviceLocked(
+            DeviceInformation info,
+            bool isPositiveLiveUpdate,
+            int? updateRssiDelta,
+            DateTimeOffset? updateLastSeenDelta)
         {
             bool isPaired = TryGetBoolProperty(info.Properties, "System.Devices.Aep.IsPaired", out bool propPaired)
                 ? propPaired
@@ -365,19 +393,20 @@ public static class Pro1BluetoothDiscovery
                     return;
                 }
 
-                // Never promote a paired AEP from initial onAdded cache replay; require a live onUpdated delta
-                // with negative RSSI or LastSeenTime strictly advancing past the pre-scan observed value.
-                if (!isPositiveLiveUpdate || !isPresent || !IsSwitchPro1ClassicNameOrId(info.Name, info.Id))
+                // Never promote a paired AEP from initial onAdded cache replay, IsPresent churn, or stale merged RSSI;
+                // require the current onUpdated delta itself to carry negative RSSI or strictly advancing LastSeenTime.
+                if (!isPresent || !IsSwitchPro1ClassicNameOrId(info.Name, info.Id))
                 {
                     return;
                 }
 
-                int? pairedRssi = TryGetIntProperty(info.Properties, "System.Devices.Aep.SignalStrength");
-                DateTimeOffset? pairedLastSeen = TryGetDateTimeOffsetProperty(info.Properties, "System.Devices.Aep.Bluetooth.LastSeenTime");
                 initialPairedLastSeen.TryGetValue(info.Id, out DateTimeOffset? baselineSeen);
-                bool hasLiveProof = (pairedRssi is < 0) ||
-                                    (pairedLastSeen.HasValue && IsLivePairedAepLastSeen(pairedLastSeen.Value, baselineSeen, scanStartUtc, DateTimeOffset.UtcNow));
-                if (!hasLiveProof)
+                if (!HasLivePairedSyncUpdateEvidence(
+                        updateRssiDelta,
+                        updateLastSeenDelta,
+                        baselineSeen,
+                        scanStartUtc,
+                        DateTimeOffset.UtcNow))
                 {
                     return;
                 }
@@ -401,7 +430,7 @@ public static class Pro1BluetoothDiscovery
                 candidates[dedupKey] = rePairCandidate;
                 if (isNewRePair)
                 {
-                    log($"[BT] Found paired Switch Pro actively in SYNC mode {rePairCandidate.Address} name=\"{rePairCandidate.Name}\" rssi={pairedRssi?.ToString() ?? "n/a"}");
+                    log($"[BT] Found paired Switch Pro actively in SYNC mode {rePairCandidate.Address} name=\"{rePairCandidate.Name}\" rssi={updateRssiDelta?.ToString() ?? "n/a"}");
                 }
 
                 if (stopEarlyOnMatch && Interlocked.Exchange(ref earlyTriggered, 1) == 0)
@@ -466,7 +495,7 @@ public static class Pro1BluetoothDiscovery
             {
                 tracked[info.Id] = info;
                 initialPairedLastSeen[info.Id] = TryGetDateTimeOffsetProperty(info.Properties, "System.Devices.Aep.Bluetooth.LastSeenTime");
-                EvaluateDeviceLocked(info, isPositiveLiveUpdate: false);
+                EvaluateDeviceLocked(info, isPositiveLiveUpdate: false, updateRssiDelta: null, updateLastSeenDelta: null);
             }
         };
 
@@ -476,15 +505,21 @@ public static class Pro1BluetoothDiscovery
             {
                 if (tracked.TryGetValue(update.Id, out DeviceInformation? existing))
                 {
-                    // Inspect update delta so metadata churn (e.g. IsPresent -> false or RSSI -> 0) never
-                    // falsely promotes a cached powered-off device into a live inquiry match.
-                    bool positiveUpdate =
-                        (TryGetIntProperty(update.Properties, "System.Devices.Aep.SignalStrength") is < 0) ||
-                        (TryGetDateTimeOffsetProperty(update.Properties, "System.Devices.Aep.Bluetooth.LastSeenTime") is not null) ||
+                    // Capture live delta properties BEFORE merging into existing so stale cached values
+                    // (e.g., old RSSI or LastSeenTime) can never trigger paired re-pair on IsPresent churn.
+                    int? updateRssiDelta = TryGetIntProperty(update.Properties, "System.Devices.Aep.SignalStrength");
+                    DateTimeOffset? updateLastSeenDelta = TryGetDateTimeOffsetProperty(update.Properties, "System.Devices.Aep.Bluetooth.LastSeenTime");
+                    bool positiveUnpairedUpdate =
+                        (updateRssiDelta is < 0) ||
+                        updateLastSeenDelta.HasValue ||
                         (TryGetBoolProperty(update.Properties, "System.Devices.Aep.IsPresent", out bool updatedPresent) && updatedPresent);
 
                     existing.Update(update);
-                    EvaluateDeviceLocked(existing, isPositiveLiveUpdate: positiveUpdate);
+                    EvaluateDeviceLocked(
+                        existing,
+                        isPositiveLiveUpdate: positiveUnpairedUpdate,
+                        updateRssiDelta: updateRssiDelta,
+                        updateLastSeenDelta: updateLastSeenDelta);
                 }
             }
         };
@@ -604,10 +639,17 @@ public static class Pro1BluetoothDiscovery
     /// Pairs an unpaired Classic Bluetooth Switch 1 Pro controller via WinRT custom pairing and waits
     /// until Windows exposes its HidBth gamepad interface.
     /// </summary>
-    public static async Task<PhysicalPro1Device> PairAndAwaitHidDeviceAsync(
+    public static Task<PhysicalPro1Device> PairAndAwaitHidDeviceAsync(
         ClassicBluetoothPro1Candidate candidate,
         CancellationToken ct,
-        Action<string>? log = null)
+        Action<string>? log = null) =>
+        PairAndAwaitHidDeviceAsync(candidate, ct, log, verifyPairedSyncAsync: null);
+
+    internal static async Task<PhysicalPro1Device> PairAndAwaitHidDeviceAsync(
+        ClassicBluetoothPro1Candidate candidate,
+        CancellationToken ct,
+        Action<string>? log,
+        Func<string, CancellationToken, Task<bool>>? verifyPairedSyncAsync)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         log ??= _ => { };
@@ -647,7 +689,29 @@ public static class Pro1BluetoothDiscovery
         bool alreadyConnected = TryGetBoolProperty(deviceInfo.Properties, "System.Devices.Aep.IsConnected", out bool aepConnected) && aepConnected;
         if (alreadyPaired && candidate.NeedsRePair && !alreadyConnected)
         {
-            log($"[BT] Switch Pro {candidate.Address} is in pairing mode with a stale Windows pairing; unpairing first...");
+            // Mandatory fresh live-inquiry verification right before UnpairAsync so an offline/sleeping
+            // controller (or stale scan result) can never lose its existing Windows Bluetooth pairing.
+            bool stillInSync = await (verifyPairedSyncAsync is not null
+                    ? verifyPairedSyncAsync(candidate.Address, ct)
+                    : VerifyPairedPro1StillInSyncModeAsync(candidate.Address, log, ct))
+                .ConfigureAwait(false);
+            if (!stillInSync)
+            {
+                PhysicalPro1Device? reconnectedLive = Pro1HidTransport.EnumerateDevices()
+                    .FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Bluetooth && MatchesHidDeviceMac(d, candidate.Address));
+                if (reconnectedLive is not null)
+                {
+                    log($"[BT] Switch Pro {candidate.Address} reconnected over Bluetooth HID during pre-unpair check; skipping unpair.");
+                    return reconnectedLive;
+                }
+
+                log($"[BT] Aborting unpair for {candidate.Address}: controller did not answer live SYNC verification.");
+                throw new IOException(
+                    "Switch Pro is no longer in Bluetooth pairing mode; kept existing Windows pairing intact. " +
+                    "Hold the top sync button until the LEDs flash and retry.");
+            }
+
+            log($"[BT] Switch Pro {candidate.Address} confirmed live in SYNC mode; clearing stale Windows pairing...");
             DeviceUnpairingResult unpairRes = await deviceInfo.Pairing!.UnpairAsync().AsTask(ct).ConfigureAwait(false);
             log($"[BT] Unpair completed with status: {unpairRes.Status}");
             if (unpairRes.Status is not (DeviceUnpairingResultStatus.Unpaired or DeviceUnpairingResultStatus.AlreadyUnpaired))
@@ -1076,6 +1140,46 @@ public static class Pro1BluetoothDiscovery
         }
         catch { /* non-fatal */ }
         return null;
+    }
+
+    internal static async Task<bool> VerifyPairedPro1StillInSyncModeAsync(
+        string normalizedMac,
+        Action<string> log,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedMac))
+        {
+            return false;
+        }
+
+        if (Pro1HidTransport.EnumerateDevices().Any(d =>
+                d.Bus == Pro1ConnectionBus.Bluetooth && MatchesHidDeviceMac(d, normalizedMac)))
+        {
+            return false;
+        }
+
+        await Win32InquiryGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            Dictionary<string, DateTime?> baseline = SnapshotPairedLastSeenByMac();
+            // Step past the 1-second resolution of Win32 SYSTEMTIME.stLastSeen so a hit from the
+            // immediately preceding discovery scan cannot satisfy this fresh verification probe.
+            await Task.Delay(1100, ct).ConfigureAwait(false);
+            DateTimeOffset probeStartUtc = DateTimeOffset.UtcNow;
+
+            IReadOnlyList<(string Address, string Name)> live = await Task.Run(
+                () => FindPairedPro1AnsweringLiveInquiry(probeStartUtc, baseline, timeoutMultiplier: 2),
+                ct).ConfigureAwait(false);
+
+            bool confirmed = live.Any(x => string.Equals(x.Address, normalizedMac, StringComparison.OrdinalIgnoreCase));
+            log($"[BT] Pre-unpair live SYNC verification for {normalizedMac}: confirmed={confirmed}");
+            return confirmed;
+        }
+        finally
+        {
+            Win32InquiryGate.Release();
+        }
     }
 
     private static IReadOnlyList<(string Address, string Name)> FindPairedPro1AnsweringLiveInquiry(

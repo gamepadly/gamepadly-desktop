@@ -371,6 +371,10 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 Action<string> disconnectHandler = reason => OnPhysicalDisconnected(transport, reason);
                 _transportDisconnectHandler = disconnectHandler;
                 transport.Disconnected += disconnectHandler;
+                if (!transport.IsConnected)
+                {
+                    throw new IOException("Physical controller disconnected before virtual bridge could attach.");
+                }
                 if (transport is JoyCon2PairBleTransport jc2Transport)
                 {
                     Action<string?, string?> membershipHandler = (lAddr, rAddr) =>
@@ -395,6 +399,10 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 SetLifecycle(BridgeLifecycleState.Connecting, $"Attaching virtual {targetVirtualName}...", null);
 
                 await AttachVirtualOutputLockedAsync(transport, effectiveOutput, ct).ConfigureAwait(false);
+                if (!transport.IsConnected)
+                {
+                    throw new IOException("Physical controller disconnected while attaching virtual output.");
+                }
                 if (transport is Pro2BleTransport ble && !string.IsNullOrEmpty(ble.ConnectedAddress))
                 {
                     BleDeviceConnected?.Invoke(ble.ConnectedAddress, ble.ConnectedName ?? "Switch 2 Pro");
@@ -408,21 +416,13 @@ public sealed class BridgeControllerService : IAsyncDisposable
             }
             catch (OperationCanceledException)
             {
-                if (_transport is Pro1HidTransport abortedPro1)
-                {
-                    abortedPro1.DisconnectBluetoothOnDispose = false;
-                }
-                await TeardownLockedAsync().ConfigureAwait(false);
+                await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
                 SetLifecycle(BridgeLifecycleState.Disconnected, "Cancelled", null);
             }
             catch (Exception ex)
             {
                 Log($"[ERROR] {ex.Message}");
-                if (_transport is Pro1HidTransport failedPro1)
-                {
-                    failedPro1.DisconnectBluetoothOnDispose = false;
-                }
-                await TeardownLockedAsync().ConfigureAwait(false);
+                await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
                 BleScanFailureReason? reason = ex is BleScanException bleEx ? bleEx.Reason : null;
                 SetLifecycle(BridgeLifecycleState.Error, "Connection failed", ex.Message, reason);
             }
@@ -472,7 +472,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 if (!string.IsNullOrEmpty(activeAntiCheat))
                 {
                     Log($"[SAFE] {activeAntiCheat} is running; releasing virtual controller instead of switching output.");
-                    await TeardownLockedAsync().ConfigureAwait(false);
+                    await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
                     SetLifecycle(
                         BridgeLifecycleState.Disconnected,
                         $"Paused for {activeAntiCheat}",
@@ -484,7 +484,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
             if (!_transport.IsConnected)
             {
-                await TeardownLockedAsync().ConfigureAwait(false);
+                await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
                 SetLifecycle(BridgeLifecycleState.Disconnected, "Disconnected", null);
                 return false;
             }
@@ -500,23 +500,25 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
                 if (_disposed || _transport is null || !_transport.IsConnected)
                 {
-                    await TeardownLockedAsync().ConfigureAwait(false);
+                    await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
                     SetLifecycle(BridgeLifecycleState.Disconnected, "Disconnected", null);
                     return false;
                 }
 
                 await AttachVirtualOutputLockedAsync(_transport, effectiveOutput, ct).ConfigureAwait(false);
+                if (_disposed || _transport is null || !_transport.IsConnected)
+                {
+                    await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
+                    SetLifecycle(BridgeLifecycleState.Disconnected, "Disconnected", null);
+                    return false;
+                }
                 Log($"[BRIDGE] Switched virtual output to {targetVirtualName} without disconnecting physical controller.");
                 SetLifecycle(BridgeLifecycleState.Connected, _transport.DeviceDescription, null, pausedForProcess: null);
                 return true;
             }
             catch (OperationCanceledException)
             {
-                if (_transport is Pro1HidTransport pro1Canceled)
-                {
-                    pro1Canceled.DisconnectBluetoothOnDispose = false;
-                }
-                await TeardownLockedAsync().ConfigureAwait(false);
+                await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
                 SetLifecycle(BridgeLifecycleState.Disconnected, "Disconnected", null);
                 return false;
             }
@@ -542,11 +544,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
                     }
                 }
 
-                if (_transport is Pro1HidTransport pro1Failed)
-                {
-                    pro1Failed.DisconnectBluetoothOnDispose = false;
-                }
-                await TeardownLockedAsync().ConfigureAwait(false);
+                await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
                 SetLifecycle(BridgeLifecycleState.Error, "Output switch failed", ex.Message);
                 return false;
             }
@@ -583,6 +581,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
         return detectedGame;
     }
 
+    internal static bool ShouldDisconnectBluetoothOnTeardown(string? pausedForProcess) =>
+        string.IsNullOrEmpty(pausedForProcess);
+
     public Task DisconnectAsync() => DisconnectInternalAsync(pausedForProcess: null);
 
     private async Task DisconnectInternalAsync(string? pausedForProcess)
@@ -596,7 +597,10 @@ public sealed class BridgeControllerService : IAsyncDisposable
             }
 
             SetLifecycle(BridgeLifecycleState.Disconnecting, "Disconnecting...", null, pausedForProcess: pausedForProcess);
-            await TeardownLockedAsync().ConfigureAwait(false);
+            // Anti-cheat auto-pause only releases the virtual USB/IP controller and HID handle;
+            // keep the physical Bluetooth controller awake instead of putting it to sleep.
+            await TeardownLockedAsync(disconnectBluetooth: ShouldDisconnectBluetoothOnTeardown(pausedForProcess))
+                .ConfigureAwait(false);
             string detail = string.IsNullOrEmpty(pausedForProcess)
                 ? "Disconnected"
                 : $"Paused for {pausedForProcess}";
@@ -1027,117 +1031,44 @@ public sealed class BridgeControllerService : IAsyncDisposable
             Log,
             stopEarlyOnMatch: true);
 
-        var remaining = new List<Task> { pro1HidTask, bleScanTask, classicBtTask };
-        bool bleGraceScheduled = false;
-        while (remaining.Count > 0)
-        {
-            Task finished = await Task.WhenAny(remaining).ConfigureAwait(false);
-            remaining.Remove(finished);
+        WirelessScanRaceResult race = await AwaitWirelessScanRaceAsync(
+            pro1HidTask,
+            bleScanTask,
+            classicBtTask,
+            pro1HidCts,
+            bleSoftStopCts,
+            btScanCts,
+            preferredControllerKind,
+            () => Volatile.Read(ref bleHeardCount) > 0,
+            pro1PriorityGrace: TimeSpan.FromSeconds(4),
+            blePriorityGrace: TimeSpan.FromSeconds(3),
+            Log,
+            ct).ConfigureAwait(false);
 
-            if (finished == pro1HidTask)
-            {
-                if (pro1HidTask.IsCompletedSuccessfully && pro1HidTask.Result is not null)
-                {
-                    bleSoftStopCts.Cancel();
-                    btScanCts.Cancel();
-                    break;
-                }
-            }
-            else if (finished == bleScanTask)
-            {
-                if (bleScanTask.IsCompletedSuccessfully && bleScanTask.Result.Count > 0)
-                {
-                    pro1HidCts.Cancel();
-                    btScanCts.Cancel();
-                    break;
-                }
-                if (bleScanTask.IsCanceled)
-                {
-                    pro1HidCts.Cancel();
-                    btScanCts.Cancel();
-                    break;
-                }
-                if (bleScanTask.IsFaulted &&
-                    !(bleScanTask.Exception?.GetBaseException() is BleScanException bEx &&
-                      bEx.Reason == BleScanFailureReason.BluetoothLowEnergyUnsupported))
-                {
-                    pro1HidCts.Cancel();
-                    btScanCts.Cancel();
-                    break;
-                }
-            }
-            else if (finished == classicBtTask)
-            {
-                if (classicBtTask.IsCompletedSuccessfully && classicBtTask.Result.Count > 0)
-                {
-                    if (preferredControllerKind == ControllerKind.Switch1Pro)
-                    {
-                        bleSoftStopCts.Cancel();
-                        pro1HidCts.Cancel();
-                        break;
-                    }
-                    else if (!bleGraceScheduled && Volatile.Read(ref bleHeardCount) == 0)
-                    {
-                        bleGraceScheduled = true;
-                        // Give Switch 2 / Joy-Con 2 a brief 3s grace window unless Switch Pro was explicitly targeted.
-                        bleSoftStopCts.CancelAfter(TimeSpan.FromSeconds(3));
-                    }
-                }
-            }
-
-            // Once both BLE and Classic BT scans have finished, stop HID polling immediately instead of waiting for scanWindow.
-            if (bleScanTask.IsCompleted && classicBtTask.IsCompleted)
-            {
-                pro1HidCts.Cancel();
-                break;
-            }
-        }
-
-        IControllerTransport? wakingPro1Transport = null;
+        IControllerTransport? wakingPro1Transport = race.WakingPro1Transport;
         try
         {
-            try
-            {
-                wakingPro1Transport = await pro1HidTask.ConfigureAwait(false);
-            }
-            catch { /* cancelled or non-fatal */ }
-
-            IReadOnlyList<BleScanCandidate> bleFound = [];
-            Exception? bleError = null;
-            try
-            {
-                bleFound = await bleScanTask.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                btScanCts.Cancel();
-                pro1HidCts.Cancel();
-                try { await classicBtTask.ConfigureAwait(false); } catch { /* ignored */ }
-                throw;
-            }
-            catch (Exception ex)
-            {
-                bleError = ex;
-            }
-
-            IReadOnlyList<ClassicBluetoothPro1Candidate> btFound = [];
-            try
-            {
-                btFound = await classicBtTask.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                // Stopped early because a waking Switch 1 Pro HID or Switch 2 BLE controller won the race.
-            }
-
             ct.ThrowIfCancellationRequested();
 
             if (wakingPro1Transport is not null)
             {
-                IControllerTransport winner = wakingPro1Transport;
-                wakingPro1Transport = null;
-                return winner;
+                if (!wakingPro1Transport.IsConnected)
+                {
+                    Log("[PRO1] Waking Bluetooth Switch Pro disconnected before bridge could start.");
+                    await DisposeUnusedTransportWithoutBluetoothSleepAsync(wakingPro1Transport).ConfigureAwait(false);
+                    wakingPro1Transport = null;
+                }
+                else
+                {
+                    IControllerTransport winner = wakingPro1Transport;
+                    wakingPro1Transport = null;
+                    return winner;
+                }
             }
+
+            IReadOnlyList<BleScanCandidate> bleFound = race.BleCandidates;
+            IReadOnlyList<ClassicBluetoothPro1Candidate> btFound = race.ClassicBtCandidates;
+            Exception? bleError = race.BleError;
 
             if (preferredControllerKind == ControllerKind.Switch1Pro && btFound.Count > 0)
             {
@@ -1281,6 +1212,158 @@ public sealed class BridgeControllerService : IAsyncDisposable
         return await ConnectPro1Async(paired, ct).ConfigureAwait(false);
     }
 
+    internal readonly record struct WirelessScanRaceResult(
+        IControllerTransport? WakingPro1Transport,
+        IReadOnlyList<BleScanCandidate> BleCandidates,
+        IReadOnlyList<ClassicBluetoothPro1Candidate> ClassicBtCandidates,
+        Exception? BleError);
+
+    internal static async Task<WirelessScanRaceResult> AwaitWirelessScanRaceAsync(
+        Task<IControllerTransport?> pro1HidTask,
+        Task<IReadOnlyList<BleScanCandidate>> bleScanTask,
+        Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> classicBtTask,
+        CancellationTokenSource pro1HidCts,
+        CancellationTokenSource bleSoftStopCts,
+        CancellationTokenSource btScanCts,
+        ControllerKind? preferredControllerKind,
+        Func<bool> hasBleCandidateBeenHeard,
+        TimeSpan pro1PriorityGrace,
+        TimeSpan blePriorityGrace,
+        Action<string>? log,
+        CancellationToken ct)
+    {
+        var remaining = new List<Task> { pro1HidTask, bleScanTask, classicBtTask };
+        bool bleGraceScheduled = false;
+        bool pro1GraceScheduled = false;
+
+        while (remaining.Count > 0)
+        {
+            Task finished = await Task.WhenAny(remaining).ConfigureAwait(false);
+            remaining.Remove(finished);
+
+            if (finished == pro1HidTask)
+            {
+                if (pro1HidTask.IsCompletedSuccessfully && pro1HidTask.Result is { IsConnected: true })
+                {
+                    bleSoftStopCts.Cancel();
+                    btScanCts.Cancel();
+                    break;
+                }
+            }
+            else if (finished == bleScanTask)
+            {
+                if (bleScanTask.IsCanceled)
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        pro1HidCts.Cancel();
+                        btScanCts.Cancel();
+                        break;
+                    }
+                }
+                else if (bleScanTask.IsCompletedSuccessfully && bleScanTask.Result.Count > 0)
+                {
+                    if (preferredControllerKind == ControllerKind.Switch1Pro)
+                    {
+                        if (!pro1GraceScheduled)
+                        {
+                            pro1GraceScheduled = true;
+                            log?.Invoke("[BRIDGE] Switch 2 BLE found while Switch Pro is targeted; prioritizing Switch Pro briefly...");
+                            pro1HidCts.CancelAfter(pro1PriorityGrace);
+                            btScanCts.CancelAfter(pro1PriorityGrace);
+                        }
+                    }
+                    else
+                    {
+                        pro1HidCts.Cancel();
+                        btScanCts.Cancel();
+                        break;
+                    }
+                }
+                else if (bleScanTask.IsFaulted)
+                {
+                    bool bleUnsupported = bleScanTask.Exception?.GetBaseException() is BleScanException bEx &&
+                                          bEx.Reason == BleScanFailureReason.BluetoothLowEnergyUnsupported;
+                    if (!bleUnsupported && preferredControllerKind != ControllerKind.Switch1Pro)
+                    {
+                        pro1HidCts.Cancel();
+                        btScanCts.Cancel();
+                        break;
+                    }
+                }
+            }
+            else if (finished == classicBtTask)
+            {
+                if (classicBtTask.IsCompletedSuccessfully && classicBtTask.Result.Count > 0)
+                {
+                    if (preferredControllerKind == ControllerKind.Switch1Pro)
+                    {
+                        bleSoftStopCts.Cancel();
+                        pro1HidCts.Cancel();
+                        break;
+                    }
+                    else if (!bleGraceScheduled && !hasBleCandidateBeenHeard())
+                    {
+                        bleGraceScheduled = true;
+                        bleSoftStopCts.CancelAfter(blePriorityGrace);
+                    }
+                }
+            }
+
+            if (bleScanTask.IsCompleted && classicBtTask.IsCompleted &&
+                !(preferredControllerKind == ControllerKind.Switch1Pro && pro1GraceScheduled))
+            {
+                pro1HidCts.Cancel();
+                break;
+            }
+        }
+
+        IControllerTransport? wakingPro1Transport = null;
+        try
+        {
+            wakingPro1Transport = await pro1HidTask.ConfigureAwait(false);
+        }
+        catch { /* cancelled or non-fatal */ }
+
+        IReadOnlyList<BleScanCandidate> bleFound = [];
+        Exception? bleError = null;
+        try
+        {
+            bleFound = await bleScanTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            btScanCts.Cancel();
+            pro1HidCts.Cancel();
+            try { await classicBtTask.ConfigureAwait(false); } catch { /* ignored */ }
+            await DisposeUnusedTransportWithoutBluetoothSleepAsync(wakingPro1Transport).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            bleError = ex;
+        }
+
+        IReadOnlyList<ClassicBluetoothPro1Candidate> btFound = [];
+        try
+        {
+            btFound = await classicBtTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Stopped early because a waking Switch 1 Pro HID or Switch 2 BLE controller won the race.
+        }
+
+        if (wakingPro1Transport is not null && !wakingPro1Transport.IsConnected)
+        {
+            log?.Invoke("[PRO1] Waking Bluetooth Switch Pro disconnected during scan wind-down; discarding dead transport.");
+            await DisposeUnusedTransportWithoutBluetoothSleepAsync(wakingPro1Transport).ConfigureAwait(false);
+            wakingPro1Transport = null;
+        }
+
+        return new WirelessScanRaceResult(wakingPro1Transport, bleFound, btFound, bleError);
+    }
+
     private static async Task DisposeUnusedTransportWithoutBluetoothSleepAsync(IControllerTransport? transport)
     {
         if (transport is null) return;
@@ -1335,7 +1418,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 // Ignore stale callbacks if a disconnect/auto-pause already tore down this transport
                 // or a newer session has replaced it.
                 if (_disposed || !ReferenceEquals(_transport, sourceTransport)) return;
-                await TeardownLockedAsync().ConfigureAwait(false);
+                await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
                 SetLifecycle(BridgeLifecycleState.Disconnected, reason, null);
             }
             finally
@@ -1486,7 +1569,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
         _virtualDevice = null;
     }
 
-    private async Task TeardownLockedAsync()
+    private async Task TeardownLockedAsync(bool disconnectBluetooth)
     {
         if (_transport is JoyCon2PairBleTransport jc2Immediate)
         {
@@ -1508,6 +1591,10 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
         if (_transport is not null)
         {
+            if (!disconnectBluetooth && _transport is Pro1HidTransport pro1)
+            {
+                pro1.DisconnectBluetoothOnDispose = false;
+            }
             await _transport.DisposeAsync().ConfigureAwait(false);
             _transport = null;
         }

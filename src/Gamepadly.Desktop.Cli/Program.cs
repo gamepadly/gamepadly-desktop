@@ -419,6 +419,12 @@ internal static class Program
 
             if (transport is not null)
             {
+                if (transport is Pro1HidTransport connectedPro1)
+                {
+                    // Do not put physical Switch 1 Pro Bluetooth to sleep if virtual bridge startup fails
+                    // or is cancelled before entering the active monitor loop.
+                    connectedPro1.DisconnectBluetoothOnDispose = false;
+                }
                 bool allowPro1ToPro1 = !(transport is Pro1HidTransport pro1 && pro1.IsDevVirtualUsbip);
                 targetOutput = BridgeControllerService.ResolveEffectiveOutputProfile(
                     transport.ControllerKind,
@@ -477,6 +483,10 @@ internal static class Program
             {
                 transport.Disconnected += reason =>
                 {
+                    if (transport is Pro1HidTransport lostPro1)
+                    {
+                        lostPro1.DisconnectBluetoothOnDispose = false;
+                    }
                     Console.WriteLine($"\n[MAIN] Physical controller lost: {reason}");
                     cts.Cancel();
                 };
@@ -484,6 +494,11 @@ internal static class Program
                 {
                     Console.WriteLine("\n[MAIN] Physical controller disconnected before bridge entered monitor loop.");
                     cts.Cancel();
+                }
+                else if (transport is Pro1HidTransport runningPro1 && !cts.IsCancellationRequested)
+                {
+                    // Bridge is now live; enable clean Bluetooth disconnect on intentional shutdown.
+                    runningPro1.DisconnectBluetoothOnDispose = true;
                 }
             }
 

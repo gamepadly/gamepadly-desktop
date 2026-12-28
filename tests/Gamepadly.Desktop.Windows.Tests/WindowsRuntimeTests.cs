@@ -1139,4 +1139,256 @@ public sealed class WindowsRuntimeTests
             await server.DisposeAsync();
         }
     }
+
+    [Fact]
+    public void Pro1BluetoothDiscovery_HasLivePairedSyncUpdateEvidence_RejectsIsPresentChurnAndStaleCache()
+    {
+        DateTimeOffset scanStart = new(2026, 12, 28, 15, 0, 0, TimeSpan.Zero);
+        DateTimeOffset now = scanStart.AddSeconds(3);
+        DateTimeOffset oneDayAgo = scanStart.AddDays(-1);
+
+        // IsPresent-only update with no delta RSSI and no delta LastSeenTime must NEVER trigger NeedsRePair
+        // (even if the merged AEP still held a stale cached RSSI of -55 from earlier).
+        Assert.False(Pro1BluetoothDiscovery.HasLivePairedSyncUpdateEvidence(
+            updateRssiDelta: null,
+            updateLastSeenDelta: null,
+            baselineLastSeen: oneDayAgo,
+            scanStartUtc: scanStart,
+            nowUtc: now,
+            localUtcOffset: TimeSpan.Zero));
+
+        // Ghost RSSI = 0 and stale 1-day-old LastSeenTime must be rejected
+        Assert.False(Pro1BluetoothDiscovery.HasLivePairedSyncUpdateEvidence(
+            updateRssiDelta: 0,
+            updateLastSeenDelta: oneDayAgo,
+            baselineLastSeen: oneDayAgo,
+            scanStartUtc: scanStart,
+            nowUtc: now,
+            localUtcOffset: TimeSpan.Zero));
+
+        // Unchanged LastSeenTime matching pre-scan baseline must be rejected
+        DateTimeOffset justBeforeScan = scanStart.AddMilliseconds(-500);
+        Assert.False(Pro1BluetoothDiscovery.HasLivePairedSyncUpdateEvidence(
+            updateRssiDelta: null,
+            updateLastSeenDelta: justBeforeScan,
+            baselineLastSeen: justBeforeScan,
+            scanStartUtc: scanStart,
+            nowUtc: now,
+            localUtcOffset: TimeSpan.Zero));
+
+        // Live negative RSSI carried in the current update delta itself IS valid proof
+        Assert.True(Pro1BluetoothDiscovery.HasLivePairedSyncUpdateEvidence(
+            updateRssiDelta: -58,
+            updateLastSeenDelta: null,
+            baselineLastSeen: oneDayAgo,
+            scanStartUtc: scanStart,
+            nowUtc: now,
+            localUtcOffset: TimeSpan.Zero));
+
+        // Fresh LastSeenTime strictly advancing past baseline during the scan IS valid proof
+        Assert.True(Pro1BluetoothDiscovery.HasLivePairedSyncUpdateEvidence(
+            updateRssiDelta: null,
+            updateLastSeenDelta: scanStart.AddSeconds(2),
+            baselineLastSeen: oneDayAgo,
+            scanStartUtc: scanStart,
+            nowUtc: now,
+            localUtcOffset: TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task BridgeControllerService_AntiCheatAutoPause_DoesNotSleepPhysicalBluetoothPro1()
+    {
+        Assert.False(BridgeControllerService.ShouldDisconnectBluetoothOnTeardown(pausedForProcess: "VALORANT"));
+        Assert.True(BridgeControllerService.ShouldDisconnectBluetoothOnTeardown(pausedForProcess: null));
+
+        var sentReports = new List<byte[]>();
+        bool ioctlCalled = false;
+        await Pro1HidTransport.ExecuteDisconnectSequenceAsync(
+            bus: Pro1ConnectionBus.Bluetooth,
+            wasConnected: true,
+            disconnectBluetoothOnDispose: BridgeControllerService.ShouldDisconnectBluetoothOnTeardown("VALORANT"),
+            outputReportLen: 49,
+            nextPacketNum: () => 1,
+            writeReportAsync: (report, _) => { sentReports.Add(report); return Task.CompletedTask; },
+            closeWriterAndReaderAsync: () => Task.CompletedTask,
+            readLoopTask: Task.CompletedTask,
+            bluetoothAddress: 0x000098B6E9123456UL,
+            disconnectRadioLink: (_, _) => { ioctlCalled = true; return true; },
+            log: _ => { },
+            hciSettleDelayMs: 0);
+
+        Assert.Single(sentReports);
+        Assert.Equal(0x10, sentReports[0][0]); // stop-rumble only; never 0x01/0x06 HCI sleep
+        Assert.False(ioctlCalled);
+    }
+
+    [Fact]
+    public async Task BridgeControllerService_WirelessScanRace_PrioritizesSwitch1ProWhenTargeted_AndDiscardsDroppedTransport()
+    {
+        var bleCand = new BleScanCandidate(
+            Address: 0x112233445566UL,
+            FormattedAddress: "11:22:33:44:55:66",
+            Name: "Switch 2 Pro",
+            Rssi: -45,
+            HasNintendoCompanyId: true,
+            Score: 120);
+        var btCand = new ClassicBluetoothPro1Candidate(
+            DeviceId: "Bluetooth#Pro1",
+            Name: "Pro Controller",
+            Address: "AA:BB:CC:DD:EE:FF",
+            IsPaired: false,
+            CanPair: true);
+
+        // 1. Switch1Pro targeted: BLE finishes at 40ms, Pro1 HID wakes at 100ms -> Pro1 HID must win, not BLE.
+        using (var pro1Cts = new CancellationTokenSource())
+        using (var bleSoftCts = new CancellationTokenSource())
+        using (var btCts = new CancellationTokenSource())
+        {
+            var livePro1 = new FakeControllerTransport(ControllerKind.Switch1Pro) { IsConnected = true };
+            Task<Gamepadly.Desktop.Core.Transport.IControllerTransport?> pro1Task = Task.Run(async () =>
+            {
+                await Task.Delay(100, pro1Cts.Token);
+                return (Gamepadly.Desktop.Core.Transport.IControllerTransport?)livePro1;
+            });
+            Task<IReadOnlyList<BleScanCandidate>> bleTask = Task.Run(async () =>
+            {
+                await Task.Delay(40);
+                return (IReadOnlyList<BleScanCandidate>)[bleCand];
+            });
+            Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> btTask = Task.Run(async () =>
+            {
+                await Task.Delay(250, btCts.Token);
+                return (IReadOnlyList<ClassicBluetoothPro1Candidate>)[btCand];
+            });
+
+            var result = await BridgeControllerService.AwaitWirelessScanRaceAsync(
+                pro1Task,
+                bleTask,
+                btTask,
+                pro1Cts,
+                bleSoftCts,
+                btCts,
+                preferredControllerKind: ControllerKind.Switch1Pro,
+                hasBleCandidateBeenHeard: () => true,
+                pro1PriorityGrace: TimeSpan.FromSeconds(1),
+                blePriorityGrace: TimeSpan.FromMilliseconds(200),
+                log: _ => { },
+                ct: CancellationToken.None);
+
+            Assert.Same(livePro1, result.WakingPro1Transport);
+            Assert.False(livePro1.Disposed);
+        }
+
+        // 2. Switch1Pro targeted: BLE finishes at 40ms, Classic BT matches at 100ms -> Classic BT must win over BLE.
+        using (var pro1Cts = new CancellationTokenSource())
+        using (var bleSoftCts = new CancellationTokenSource())
+        using (var btCts = new CancellationTokenSource())
+        {
+            Task<Gamepadly.Desktop.Core.Transport.IControllerTransport?> pro1Task = Task.Run(async () =>
+            {
+                await Task.Delay(500, pro1Cts.Token);
+                return (Gamepadly.Desktop.Core.Transport.IControllerTransport?)null;
+            });
+            Task<IReadOnlyList<BleScanCandidate>> bleTask = Task.Run(async () =>
+            {
+                await Task.Delay(40);
+                return (IReadOnlyList<BleScanCandidate>)[bleCand];
+            });
+            Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> btTask = Task.Run(async () =>
+            {
+                await Task.Delay(100, btCts.Token);
+                return (IReadOnlyList<ClassicBluetoothPro1Candidate>)[btCand];
+            });
+
+            var result = await BridgeControllerService.AwaitWirelessScanRaceAsync(
+                pro1Task,
+                bleTask,
+                btTask,
+                pro1Cts,
+                bleSoftCts,
+                btCts,
+                preferredControllerKind: ControllerKind.Switch1Pro,
+                hasBleCandidateBeenHeard: () => true,
+                pro1PriorityGrace: TimeSpan.FromSeconds(1),
+                blePriorityGrace: TimeSpan.FromMilliseconds(200),
+                log: _ => { },
+                ct: CancellationToken.None);
+
+            Assert.Null(result.WakingPro1Transport);
+            Assert.Single(result.ClassicBtCandidates);
+            Assert.Equal(btCand.Address, result.ClassicBtCandidates[0].Address);
+        }
+
+        // 3. Waking Pro 1 connects at 30ms then drops before BLE/BT wind-down finishes -> discarded & disposed cleanly.
+        using (var pro1Cts = new CancellationTokenSource())
+        using (var bleSoftCts = new CancellationTokenSource())
+        using (var btCts = new CancellationTokenSource())
+        {
+            var droppingPro1 = new FakeControllerTransport(ControllerKind.Switch1Pro) { IsConnected = true };
+            Task<Gamepadly.Desktop.Core.Transport.IControllerTransport?> pro1Task = Task.Run(async () =>
+            {
+                await Task.Delay(30, pro1Cts.Token);
+                return (Gamepadly.Desktop.Core.Transport.IControllerTransport?)droppingPro1;
+            });
+            Task<IReadOnlyList<BleScanCandidate>> bleTask = Task.Run(async () =>
+            {
+                try { await Task.Delay(500, bleSoftCts.Token); } catch (OperationCanceledException) { }
+                // Simulate controller dropping during scan wind-down before return
+                droppingPro1.IsConnected = false;
+                return (IReadOnlyList<BleScanCandidate>)[];
+            });
+            Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> btTask = Task.Run(async () =>
+            {
+                await Task.Delay(500, btCts.Token);
+                return (IReadOnlyList<ClassicBluetoothPro1Candidate>)[];
+            });
+
+            var result = await BridgeControllerService.AwaitWirelessScanRaceAsync(
+                pro1Task,
+                bleTask,
+                btTask,
+                pro1Cts,
+                bleSoftCts,
+                btCts,
+                preferredControllerKind: ControllerKind.Switch1Pro,
+                hasBleCandidateBeenHeard: () => false,
+                pro1PriorityGrace: TimeSpan.FromSeconds(1),
+                blePriorityGrace: TimeSpan.FromMilliseconds(200),
+                log: _ => { },
+                ct: CancellationToken.None);
+
+            Assert.Null(result.WakingPro1Transport);
+            Assert.True(droppingPro1.Disposed);
+        }
+    }
+
+    private sealed class FakeControllerTransport : Gamepadly.Desktop.Core.Transport.IControllerTransport
+    {
+        public FakeControllerTransport(ControllerKind kind) => ControllerKind = kind;
+
+        public ControllerKind ControllerKind { get; }
+        public ControllerCapabilities Capabilities => ControllerCapabilities.Switch1Pro;
+        public string TransportName => "FakeBT";
+        public string DeviceDescription => "Fake Switch Pro (Bluetooth)";
+        public bool IsConnected { get; set; } = true;
+        public double InputRateHz => 67.0;
+        public long RumblePacketsSent => 0;
+        public double RumbleGain { get; set; } = 1.0;
+        public bool Disposed { get; private set; }
+
+#pragma warning disable CS0067
+        public event Action<ControllerState>? StateReceived;
+        public event Action<string>? Disconnected;
+#pragma warning restore CS0067
+
+        public ValueTask SendRumbleAsync(Gamepadly.Desktop.Core.Rumble.RumbleCommand command, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask SendNeutralRumbleAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask SetPlayerLedAsync(byte ledMask, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            IsConnected = false;
+            return ValueTask.CompletedTask;
+        }
+    }
 }
