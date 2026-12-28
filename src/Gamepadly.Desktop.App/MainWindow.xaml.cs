@@ -1211,7 +1211,10 @@ public partial class MainWindow : Window
                  !snap.IsDevVirtualUsbip &&
                  _conflictingInputApps.Count > 0)
         {
-            advisory = UiText.FormatPro1ConflictHint(string.Join(", ", _conflictingInputApps.Take(2)));
+            string conflictApps = string.Join(", ", _conflictingInputApps.Take(2));
+            advisory = isConnectedUsb
+                ? UiText.FormatPro1ConflictHint(conflictApps)
+                : UiText.FormatPro1BluetoothConflictHint(conflictApps);
         }
         else if (snap.Lifecycle is BridgeLifecycleState.Disconnected or BridgeLifecycleState.Error &&
                  !showWiredRow &&

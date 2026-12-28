@@ -85,6 +85,7 @@ internal static class UiText
         public required string AntiCheatAutoPauseTooltipFmt { get; init; }
         public required string Pro1BluetoothHint { get; init; }
         public required string Pro1ConflictHintFmt { get; init; }
+        public required string Pro1BluetoothConflictHintFmt { get; init; }
         public required string AntiCheatPausedHintFmt { get; init; }
 
         public required string SectionBackButtons { get; init; }
@@ -321,6 +322,8 @@ internal static class UiText
     public static string Pro1BluetoothHint => S.Pro1BluetoothHint;
     public static string FormatPro1ConflictHint(string appList) =>
         string.Format(CultureInfo.InvariantCulture, S.Pro1ConflictHintFmt, appList);
+    public static string FormatPro1BluetoothConflictHint(string appList) =>
+        string.Format(CultureInfo.InvariantCulture, S.Pro1BluetoothConflictHintFmt, appList);
     public static string FormatAntiCheatPausedHint(string processName) =>
         string.Format(CultureInfo.InvariantCulture, S.AntiCheatPausedHintFmt, processName);
 
@@ -521,6 +524,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "Automatically disconnects the virtual controller when {0} launches.",
             Pro1BluetoothHint = "Switch Pro wireless requires Windows Bluetooth pairing first. USB-C keeps console pairing.",
             Pro1ConflictHintFmt = "{0} detected. Disconnect for native Switch Pro input to avoid double input.",
+            Pro1BluetoothConflictHintFmt = "{0} detected. Disconnect, then press any button to wake Switch Pro natively and avoid double input.",
             AntiCheatPausedHintFmt = "Paused for {0}: virtual controller safely released.",
             SectionBackButtons = "Back Buttons",
             BackButtonsUnmapped = "Off",
@@ -647,6 +651,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "检测到 {0} 启动时自动断开虚拟手柄。",
             Pro1BluetoothHint = "一代 Pro 无线需先在 Windows 蓝牙配对；插 USB-C 不影响主机配对。",
             Pro1ConflictHintFmt = "检测到 {0} 运行中：建议点「断开」直通原生输入，避免双输入冲突。",
+            Pro1BluetoothConflictHintFmt = "检测到 {0} 运行中：建议点「断开」后按手柄任意键唤醒直连原生输入，避免双输入冲突。",
             AntiCheatPausedHintFmt = "检测到 {0}，已自动释放虚拟手柄。",
             SectionBackButtons = "背键映射",
             BackButtonsUnmapped = "未设置",
@@ -773,6 +778,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "偵測到 {0} 啟動時自動斷開虛擬控制器。",
             Pro1BluetoothHint = "一代 Pro 無線須先在 Windows 藍牙配對；插 USB-C 不影響主機配對。",
             Pro1ConflictHintFmt = "偵測到 {0} 執行中：建議按「中斷」直通原生輸入，避免雙重輸入。",
+            Pro1BluetoothConflictHintFmt = "偵測到 {0} 執行中：建議按「中斷」後按手把任意鍵喚醒直連原生輸入，避免雙重輸入。",
             AntiCheatPausedHintFmt = "偵測到 {0}，已自動釋放虛擬控制器。",
             SectionBackButtons = "背鍵對應",
             BackButtonsUnmapped = "未設定",
@@ -899,6 +905,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "{0} の起動を検出すると仮想コントローラーを自動切断します。",
             Pro1BluetoothHint = "初代 Pro の無線は Windows の Bluetooth ペアリングが必要です。USB-C なら本体登録を維持できます。",
             Pro1ConflictHintFmt = "{0} が起動中です。二重入力を防ぐため、ネイティブ対応時は「切断」をおすすめします。",
+            Pro1BluetoothConflictHintFmt = "{0} が起動中です。二重入力を防ぐため、「切断」後に任意のボタンで再起動してネイティブ接続してください。",
             AntiCheatPausedHintFmt = "{0} を検出したため仮想コントローラーを安全に解放しました。",
             SectionBackButtons = "背面ボタン",
             BackButtonsUnmapped = "オフ",
@@ -1025,6 +1032,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "{0} 실행이 감지되면 가상 컨트롤러를 자동으로 해제합니다.",
             Pro1BluetoothHint = "Switch Pro 무선은 먼저 Windows 블루투스에 페어링해야 합니다. USB-C는 콘솔 페어링을 유지합니다.",
             Pro1ConflictHintFmt = "{0} 실행 중: 이중 입력을 피하려면 네이티브 지원 시 연결 해제를 권장합니다.",
+            Pro1BluetoothConflictHintFmt = "{0} 실행 중: 이중 입력을 피하려면 연결 해제 후 아무 버튼이나 눌러 네이티브로 다시 연결하세요.",
             AntiCheatPausedHintFmt = "{0} 감지됨: 가상 컨트롤러를 안전하게 해제했습니다.",
             SectionBackButtons = "백 버튼",
             BackButtonsUnmapped = "꺼짐",
@@ -1151,6 +1159,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "Desconecta automáticamente el mando virtual al iniciar {0}.",
             Pro1BluetoothHint = "Switch Pro inalámbrico requiere emparejar primero en Bluetooth de Windows. USB-C conserva la consola.",
             Pro1ConflictHintFmt = "{0} activo: desconecta para usar entrada nativa Switch Pro y evitar entrada doble.",
+            Pro1BluetoothConflictHintFmt = "{0} activo: desconecta y pulsa cualquier botón para despertar Switch Pro en modo nativo sin entrada doble.",
             AntiCheatPausedHintFmt = "Pausado por {0}: mando virtual liberado con seguridad.",
             SectionBackButtons = "Botones traseros",
             BackButtonsUnmapped = "Desactivado",
@@ -1277,6 +1286,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "Desconecta automaticamente o controle virtual ao abrir {0}.",
             Pro1BluetoothHint = "Switch Pro sem fio exige pareamento prévio no Bluetooth do Windows. USB-C mantém o console.",
             Pro1ConflictHintFmt = "{0} em execução: desconecte para entrada nativa Switch Pro e evitar entrada dupla.",
+            Pro1BluetoothConflictHintFmt = "{0} em execução: desconecte e aperte qualquer botão para acordar o Switch Pro nativamente sem entrada dupla.",
             AntiCheatPausedHintFmt = "Pausado para {0}: controle virtual liberado com segurança.",
             SectionBackButtons = "Botões traseiros",
             BackButtonsUnmapped = "Desativado",
@@ -1403,6 +1413,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "Trennt den virtuellen Controller automatisch beim Start von {0}.",
             Pro1BluetoothHint = "Switch Pro kabellos zuerst in Windows-Bluetooth koppeln. USB-C erhält die Konsolenkopplung.",
             Pro1ConflictHintFmt = "{0} läuft: Zum Vermeiden doppelter Eingaben bei nativer Unterstützung trennen.",
+            Pro1BluetoothConflictHintFmt = "{0} läuft: Trennen und eine beliebige Taste drücken, um Switch Pro nativ aufzuwecken (keine Doppeleingabe).",
             AntiCheatPausedHintFmt = "Für {0} pausiert: Virtueller Controller sicher getrennt.",
             SectionBackButtons = "Rückseiten-Tasten",
             BackButtonsUnmapped = "Aus",
@@ -1529,6 +1540,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "Déconnecte automatiquement la manette virtuelle au lancement de {0}.",
             Pro1BluetoothHint = "Switch Pro sans fil nécessite un appairage Bluetooth Windows. L'USB-C garde la console.",
             Pro1ConflictHintFmt = "{0} détecté : déconnectez pour l'entrée native Switch Pro et éviter les doubles saisies.",
+            Pro1BluetoothConflictHintFmt = "{0} détecté : déconnectez puis appuyez sur un bouton pour réveiller Switch Pro en natif sans double saisie.",
             AntiCheatPausedHintFmt = "En pause pour {0} : manette virtuelle libérée.",
             SectionBackButtons = "Boutons arrière",
             BackButtonsUnmapped = "Désactivé",
@@ -1655,6 +1667,7 @@ internal static class UiText
             AntiCheatAutoPauseTooltipFmt = "Автоматически отключает виртуальный геймпад при запуске {0}.",
             Pro1BluetoothHint = "Для беспроводного Switch Pro сначала выполните сопряжение в Windows. USB-C не сбивает консоль.",
             Pro1ConflictHintFmt = "Запущен {0}: отключите мост для нативного Switch Pro без двойного ввода.",
+            Pro1BluetoothConflictHintFmt = "Запущен {0}: отключите мост и нажмите любую кнопку для пробуждения Switch Pro в нативном режиме без двойного ввода.",
             AntiCheatPausedHintFmt = "Пауза для {0}: виртуальный геймпад безопасно отключён.",
             SectionBackButtons = "Задние кнопки",
             BackButtonsUnmapped = "Выкл.",
