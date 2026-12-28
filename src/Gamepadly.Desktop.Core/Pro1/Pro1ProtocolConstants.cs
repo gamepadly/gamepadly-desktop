@@ -32,10 +32,14 @@ public static class Pro1ProtocolConstants
     // Read-only / session-only Subcommands (0x01)
     public const byte SubcmdRequestDeviceInfo = 0x02;
     public const byte SubcmdSetInputReportMode = 0x03;
+    public const byte SubcmdSetHciState = 0x06;
     public const byte SubcmdSpiFlashRead = 0x10;
     public const byte SubcmdSetPlayerLights = 0x30;
     public const byte SubcmdEnableImu = 0x40;
     public const byte SubcmdEnableVibration = 0x48;
+
+    // SubcmdSetHciState (0x06) session states (never writes Flash/NVRAM or pairing keys)
+    public const byte HciStateDisconnect = 0x00;
 
     // Read-only SPI factory and user calibration regions
     public const uint SpiFactoryImuCalAddress = 0x6020;
@@ -141,4 +145,20 @@ public static class Pro1ProtocolConstants
 
     public static byte[] BuildNeutralRumbleReport(byte packetNum, int reportLength = BluetoothReportLength) =>
         BuildRumbleReport(packetNum, XboxRumbleToHdRumbleSynthesizer.Pro1NeutralPair, reportLength);
+
+    /// <summary>
+    /// Builds a session-only HCI disconnect/sleep subcommand (0x01, subcmd 0x06, arg 0x00)
+    /// that tells a Bluetooth Switch 1 Pro to drop its active wireless link and enter sleep mode
+    /// without touching Flash/NVRAM or Windows pairing records.
+    /// </summary>
+    public static bool TryBuildDisconnectBluetoothSubcommand(
+        byte packetNum,
+        int reportLength,
+        out byte[] report) =>
+        TryBuildSubcommandReport(packetNum, SubcmdSetHciState, [HciStateDisconnect], reportLength, out report);
+
+    public static byte[] BuildDisconnectBluetoothSubcommand(
+        byte packetNum,
+        int reportLength = BluetoothReportLength) =>
+        BuildSubcommandReport(packetNum, SubcmdSetHciState, [HciStateDisconnect], reportLength);
 }

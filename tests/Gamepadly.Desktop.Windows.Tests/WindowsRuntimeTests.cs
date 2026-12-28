@@ -463,8 +463,14 @@ public sealed class WindowsRuntimeTests
     }
 
     [Fact]
-    public void BridgeControllerService_ResolveEffectiveOutputProfile_ProtectsPro1FromAccidentalSelfLoop()
+    public void BridgeControllerService_ResolveEffectiveOutputProfile_HonorsSwitchProByDefaultAndBlocksDevVirtualLoop()
     {
+        Assert.Equal(
+            VirtualOutputProfile.SwitchPro1,
+            BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.Switch1Pro, VirtualOutputProfile.SwitchPro1));
+        Assert.Equal(
+            VirtualOutputProfile.Xbox360,
+            BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.Switch1Pro, VirtualOutputProfile.Xbox360));
         Assert.Equal(
             VirtualOutputProfile.Xbox360,
             BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.Switch1Pro, VirtualOutputProfile.SwitchPro1, allowPro1ToPro1: false));
@@ -800,6 +806,109 @@ public sealed class WindowsRuntimeTests
     }
 
     [Fact]
+    public void Pro1BluetoothDiscovery_IsPairedPro1LiveInquiryCandidate_MatchesActiveSyncAndRejectsStalePairedGhosts()
+    {
+        DateTimeOffset scanStartUtc = new(2026, 12, 28, 14, 15, 00, TimeSpan.Zero);
+        DateTimeOffset nowUtc = new(2026, 12, 28, 14, 15, 04, TimeSpan.Zero);
+        TimeSpan utcPlus8 = TimeSpan.FromHours(8);
+
+        // 1. Live UTC stLastSeen advancing strictly past pre-scan baseline -> accept
+        Assert.True(Pro1BluetoothDiscovery.IsPairedPro1LiveInquiryCandidate(
+            name: "Pro Controller",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: new DateTime(2026, 12, 28, 14, 15, 03),
+            baselineLastSeenRaw: new DateTime(2026, 12, 28, 14, 14, 58),
+            scanStartUtc,
+            nowUtc,
+            utcPlus8));
+
+        // 2. Live local wall-clock stLastSeen (Windows bthprops UTC+8 quirk) advancing past baseline -> accept
+        Assert.True(Pro1BluetoothDiscovery.IsPairedPro1LiveInquiryCandidate(
+            name: "Pro Controller",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: new DateTime(2026, 12, 28, 22, 15, 03),
+            baselineLastSeenRaw: new DateTime(2026, 12, 28, 22, 14, 58),
+            scanStartUtc,
+            nowUtc,
+            utcPlus8));
+
+        // 3. Recent disconnect 2s before scan (baseline == lastSeen) -> MUST reject (prevents false-positive unpair!)
+        Assert.False(Pro1BluetoothDiscovery.IsPairedPro1LiveInquiryCandidate(
+            name: "Pro Controller",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: new DateTime(2026, 12, 28, 22, 14, 58),
+            baselineLastSeenRaw: new DateTime(2026, 12, 28, 22, 14, 58),
+            scanStartUtc,
+            nowUtc,
+            utcPlus8));
+
+        // 4. Timezone aliasing: local stLastSeen from exactly 8 hours ago matches scanStartUtc numerically,
+        //    but did NOT advance past pre-scan baseline -> MUST reject!
+        Assert.False(Pro1BluetoothDiscovery.IsPairedPro1LiveInquiryCandidate(
+            name: "Pro Controller",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: new DateTime(2026, 12, 28, 14, 15, 00),
+            baselineLastSeenRaw: new DateTime(2026, 12, 28, 14, 15, 00),
+            scanStartUtc,
+            nowUtc,
+            utcPlus8));
+
+        // 5. Sleeping paired Pro Controller with stale LastSeen -> MUST reject even without baseline
+        Assert.False(Pro1BluetoothDiscovery.IsPairedPro1LiveInquiryCandidate(
+            name: "Pro Controller",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: new DateTime(2026, 12, 28, 22, 13, 00),
+            baselineLastSeenRaw: null,
+            scanStartUtc,
+            nowUtc,
+            utcPlus8));
+        Assert.False(Pro1BluetoothDiscovery.IsPairedPro1LiveInquiryCandidate(
+            name: "Pro Controller",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: new DateTime(2026, 12, 15, 22, 48, 39),
+            baselineLastSeenRaw: null,
+            scanStartUtc,
+            nowUtc,
+            utcPlus8));
+
+        // 6. Already connected or non-Switch-Pro device -> MUST reject
+        Assert.False(Pro1BluetoothDiscovery.IsPairedPro1LiveInquiryCandidate(
+            name: "Pro Controller",
+            isAuthenticated: true,
+            isConnected: true,
+            lastSeenRaw: new DateTime(2026, 12, 28, 22, 15, 03),
+            baselineLastSeenRaw: new DateTime(2026, 12, 28, 22, 14, 00),
+            scanStartUtc,
+            nowUtc,
+            utcPlus8));
+        Assert.False(Pro1BluetoothDiscovery.IsPairedPro1LiveInquiryCandidate(
+            name: "iPhone 17",
+            isAuthenticated: true,
+            isConnected: false,
+            lastSeenRaw: new DateTime(2026, 12, 28, 22, 15, 03),
+            baselineLastSeenRaw: new DateTime(2026, 12, 28, 22, 14, 00),
+            scanStartUtc,
+            nowUtc,
+            utcPlus8));
+
+        // 7. WinRT AEP paired LastSeen advancement guard
+        DateTimeOffset aepBase = new(2026, 12, 28, 14, 14, 59, TimeSpan.Zero);
+        Assert.False(Pro1BluetoothDiscovery.IsLivePairedAepLastSeen(aepBase, aepBase, scanStartUtc, nowUtc, utcPlus8));
+        Assert.True(Pro1BluetoothDiscovery.IsLivePairedAepLastSeen(
+            new DateTimeOffset(2026, 12, 28, 14, 15, 02, TimeSpan.Zero), aepBase, scanStartUtc, nowUtc, utcPlus8));
+
+        // 8. Verify Win32 BLUETOOTH_DEVICE_SEARCH_PARAMS / BLUETOOTH_DEVICE_INFO marshaled sizes on x64
+        Assert.Equal(IntPtr.Size == 8 ? 40 : 32, System.Runtime.InteropServices.Marshal.SizeOf<Pro1BluetoothDiscovery.Win32BtNative.BluetoothDeviceSearchParams>());
+        Assert.Equal(560, System.Runtime.InteropServices.Marshal.SizeOf<Pro1BluetoothDiscovery.Win32BtNative.BluetoothDeviceInfo>());
+    }
+
+    [Fact]
     public void Pro1BluetoothDiscovery_MacNormalizationAndHidMatching_HandlesColonHyphenAndCompactFormats()
     {
         Assert.Equal("98:B6:E9:11:22:33", Pro1BluetoothDiscovery.NormalizeMacAddress("98b6e9112233"));
@@ -819,6 +928,174 @@ public sealed class WindowsRuntimeTests
         Assert.True(Pro1BluetoothDiscovery.MatchesHidDeviceMac(btDevice, "98-b6-e9-11-22-33"));
         Assert.False(Pro1BluetoothDiscovery.MatchesHidDeviceMac(btDevice, "AA:BB:CC:DD:EE:FF"));
         Assert.False(Pro1BluetoothDiscovery.MatchesHidDeviceMac(btDevice, ""));
+
+        var serialMatchedBtDevice = btDevice with
+        {
+            PhysicalParentId = @"BTHENUM\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002057E_PID&2009\8&1234",
+            BluetoothAddress = "98:B6:E9:11:22:33"
+        };
+        Assert.True(Pro1BluetoothDiscovery.MatchesHidDeviceMac(serialMatchedBtDevice, "98:B6:E9:11:22:33"));
+    }
+
+    [Fact]
+    public void Pro1HidTransport_TryExtractBluetoothAddress_ParsesClassicBleAndSerialWhileIgnoringGuidsAndSentinels()
+    {
+        // Classic Bluetooth DEV_<MAC> ancestor
+        Assert.True(Pro1HidTransport.TryExtractBluetoothAddress([
+            @"HID\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002057E_PID&2009\8&1234",
+            @"BTHENUM\DEV_98B6E9123456\7&5678"
+        ], serialNumber: null, out ulong devMac));
+        Assert.Equal(0x000098B6E9123456UL, devMac);
+        Assert.Equal("98:B6:E9:12:34:56", Pro1HidTransport.FormatBluetoothAddress(devMac));
+
+        // Verify Windows BTH_ADDR little-endian memory layout for IOCTL_BTH_DISCONNECT_DEVICE (0x0041000C)
+        Assert.Equal(0x0041000Cu, Pro1HidTransport.IoctlBthDisconnectDevice);
+        byte[] bthAddrBytes = BitConverter.GetBytes(devMac);
+        Assert.Equal([0x56, 0x34, 0x12, 0xE9, 0xB6, 0x98, 0x00, 0x00], bthAddrBytes);
+
+        // Classic Bluetooth service channel instance (&<MAC>_C00000000) containing Bluetooth Base UUID in GUID
+        Assert.True(Pro1HidTransport.TryExtractBluetoothAddress([
+            @"BTHENUM\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002057E_PID&2009\7&1A2B3C4D&0&98B6E9AABBCC_C00000000"
+        ], serialNumber: null, out ulong serviceMac));
+        Assert.Equal(0x000098B6E9AABBCCUL, serviceMac);
+
+        // Classic Bluetooth BLUETOOTHDEVICE_<MAC>
+        Assert.True(Pro1HidTransport.TryExtractBluetoothAddress([
+            @"BTHENUM\DEV_OTHER\7&1A2B3C4D&0&BLUETOOTHDEVICE_AABBCCDDEEFF"
+        ], serialNumber: null, out ulong bthDevMac));
+        Assert.Equal(0x0000AABBCCDDEEFFUL, bthDevMac);
+
+        // BLE HOGP BTHLEDEVICE node with trailing _<MAC> before instance slash
+        Assert.True(Pro1HidTransport.TryExtractBluetoothAddress([
+            @"BTHLEDEVICE\{00001812-0000-1000-8000-00805F9B34FB}_DEV_VID&02057E_PID&2009_REV&0001_112233445566\8&1234567&0&0012"
+        ], serialNumber: null, out ulong bleNodeMac));
+        Assert.Equal(0x0000112233445566UL, bleNodeMac);
+
+        // Fallback to HidD_GetSerialNumberString when PnP IDs omit the MAC
+        Assert.True(Pro1HidTransport.TryExtractBluetoothAddress([
+            @"BTHENUM\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002057E_PID&2009\8&1234"
+        ], serialNumber: "98:b6:e9:de:ad:be\0\0", out ulong serialMac));
+        Assert.Equal(0x000098B6E9DEADBEUL, serialMac);
+
+        // Must NEVER mistake Bluetooth Base UUID node (00805F9B34FB) or USB/sentinel serials for a MAC
+        Assert.False(Pro1HidTransport.TryExtractBluetoothAddress([
+            @"BTHENUM\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002057E_PID&2009\8&1234"
+        ], serialNumber: null, out _));
+        Assert.False(Pro1HidTransport.TryExtractBluetoothAddress([
+            @"USB\VID_057E&PID_2009\000000000001"
+        ], serialNumber: "000000000001", out _));
+        Assert.False(Pro1HidTransport.TryExtractBluetoothAddress([], serialNumber: "00:00:00:00:00:00", out _));
+        Assert.False(Pro1HidTransport.TryExtractBluetoothAddress([], serialNumber: "FF:FF:FF:FF:FF:FF", out _));
+        Assert.False(Pro1HidTransport.TryExtractBluetoothAddress([], serialNumber: "00:80:5F:9B:34:FB", out _));
+    }
+
+    [Fact]
+    public async Task Pro1HidTransport_ExecuteDisconnectSequence_DisconnectsBluetoothInStrictOrderAndSkipsUsbOrAlreadyDropped()
+    {
+        // 1. Active Bluetooth disconnect: stop-rumble (0x10) -> HCI sleep (0x01/0x06/0x00) -> close handles -> radio IOCTL
+        var btEvents = new List<string>();
+        var btReports = new List<byte[]>();
+        ulong? disconnectedAddr = null;
+        byte pkt = 0;
+
+        await Pro1HidTransport.ExecuteDisconnectSequenceAsync(
+            bus: Pro1ConnectionBus.Bluetooth,
+            wasConnected: true,
+            disconnectBluetoothOnDispose: true,
+            outputReportLen: 49,
+            nextPacketNum: () => (byte)(++pkt & 0x0F),
+            writeReportAsync: (report, _) =>
+            {
+                btReports.Add(report);
+                btEvents.Add($"write:0x{report[0]:X2}");
+                return Task.CompletedTask;
+            },
+            closeWriterAndReaderAsync: () =>
+            {
+                btEvents.Add("close-handles");
+                return Task.CompletedTask;
+            },
+            readLoopTask: Task.CompletedTask,
+            bluetoothAddress: 0x000098B6E9123456UL,
+            disconnectRadioLink: (addr, _) =>
+            {
+                disconnectedAddr = addr;
+                btEvents.Add($"ioctl:0x{addr:X12}");
+                return true;
+            },
+            log: _ => { },
+            hciSettleDelayMs: 0);
+
+        Assert.Equal(["write:0x10", "write:0x01", "close-handles", "ioctl:0x98B6E9123456"], btEvents);
+        Assert.Equal(2, btReports.Count);
+        Assert.Equal(0x06, btReports[1][10]);
+        Assert.Equal(0x00, btReports[1][11]);
+        Assert.Equal(0x000098B6E9123456UL, disconnectedAddr);
+
+        // 2. USB-C disconnect: stop-rumble (0x10) -> USB enable timeout (0x80 0x05), NEVER 0x06 or BT IOCTL
+        var usbReports = new List<byte[]>();
+        bool usbIoctlCalled = false;
+        await Pro1HidTransport.ExecuteDisconnectSequenceAsync(
+            bus: Pro1ConnectionBus.Usb,
+            wasConnected: true,
+            disconnectBluetoothOnDispose: true,
+            outputReportLen: 64,
+            nextPacketNum: () => 1,
+            writeReportAsync: (report, _) => { usbReports.Add(report); return Task.CompletedTask; },
+            closeWriterAndReaderAsync: () => Task.CompletedTask,
+            readLoopTask: Task.CompletedTask,
+            bluetoothAddress: 0x000098B6E9123456UL,
+            disconnectRadioLink: (_, _) => { usbIoctlCalled = true; return true; },
+            log: _ => { },
+            hciSettleDelayMs: 0);
+
+        Assert.Equal(2, usbReports.Count);
+        Assert.Equal(0x10, usbReports[0][0]);
+        Assert.Equal(0x80, usbReports[1][0]);
+        Assert.Equal(0x05, usbReports[1][1]);
+        Assert.False(usbIoctlCalled);
+
+        // 3. Bluetooth link already physically dropped (wasConnected=false) -> skip 0x06 and IOCTL
+        var droppedReports = new List<byte[]>();
+        bool droppedIoctlCalled = false;
+        await Pro1HidTransport.ExecuteDisconnectSequenceAsync(
+            bus: Pro1ConnectionBus.Bluetooth,
+            wasConnected: false,
+            disconnectBluetoothOnDispose: true,
+            outputReportLen: 49,
+            nextPacketNum: () => 1,
+            writeReportAsync: (report, _) => { droppedReports.Add(report); return Task.CompletedTask; },
+            closeWriterAndReaderAsync: () => Task.CompletedTask,
+            readLoopTask: Task.CompletedTask,
+            bluetoothAddress: 0x000098B6E9123456UL,
+            disconnectRadioLink: (_, _) => { droppedIoctlCalled = true; return true; },
+            log: _ => { },
+            hciSettleDelayMs: 0);
+
+        Assert.Single(droppedReports);
+        Assert.Equal(0x10, droppedReports[0][0]);
+        Assert.False(droppedIoctlCalled);
+
+        // 4. Aborted/failed connect teardown (disconnectBluetoothOnDispose=false) -> skip 0x06 and IOCTL
+        var abortedReports = new List<byte[]>();
+        bool abortedIoctlCalled = false;
+        await Pro1HidTransport.ExecuteDisconnectSequenceAsync(
+            bus: Pro1ConnectionBus.Bluetooth,
+            wasConnected: true,
+            disconnectBluetoothOnDispose: false,
+            outputReportLen: 49,
+            nextPacketNum: () => 1,
+            writeReportAsync: (report, _) => { abortedReports.Add(report); return Task.CompletedTask; },
+            closeWriterAndReaderAsync: () => Task.CompletedTask,
+            readLoopTask: Task.CompletedTask,
+            bluetoothAddress: 0x000098B6E9123456UL,
+            disconnectRadioLink: (_, _) => { abortedIoctlCalled = true; return true; },
+            log: _ => { },
+            hciSettleDelayMs: 0);
+
+        Assert.Single(abortedReports);
+        Assert.Equal(0x10, abortedReports[0][0]);
+        Assert.False(abortedIoctlCalled);
     }
 
     [Theory]

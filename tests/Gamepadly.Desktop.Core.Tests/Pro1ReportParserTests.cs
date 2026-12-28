@@ -182,6 +182,21 @@ public sealed class Pro1ReportParserTests
         Assert.False(Pro1ProtocolConstants.TryBuildSpiReadSubcommand(2, 0x603D, 18, reportLength: 15, out _));
         Assert.True(Pro1ProtocolConstants.TryBuildSpiReadSubcommand(2, 0x603D, 18, reportLength: 16, out byte[] exact16));
         Assert.Equal(16, exact16.Length);
+
+        // Session-only Bluetooth HCI disconnect/sleep subcommand (0x01, subcmd 0x06, arg 0x00)
+        byte[] btDisconnect = Pro1ProtocolConstants.BuildDisconnectBluetoothSubcommand(0x15, Pro1ProtocolConstants.BluetoothReportLength);
+        Assert.Equal(49, btDisconnect.Length);
+        Assert.Equal(0x01, btDisconnect[0]);
+        Assert.Equal(0x05, btDisconnect[1]); // low 4-bit counter mask
+        Assert.True(btDisconnect.AsSpan(2, 8).SequenceEqual(XboxRumbleToHdRumbleSynthesizer.Pro1NeutralPair));
+        Assert.Equal(Pro1ProtocolConstants.SubcmdSetHciState, btDisconnect[10]);
+        Assert.Equal(Pro1ProtocolConstants.HciStateDisconnect, btDisconnect[11]);
+
+        Assert.False(Pro1ProtocolConstants.TryBuildDisconnectBluetoothSubcommand(1, reportLength: 11, out _));
+        Assert.True(Pro1ProtocolConstants.TryBuildDisconnectBluetoothSubcommand(1, reportLength: 12, out byte[] exactDisconnect12));
+        Assert.Equal(12, exactDisconnect12.Length);
+        Assert.Equal(0x06, exactDisconnect12[10]);
+        Assert.Equal(0x00, exactDisconnect12[11]);
     }
 
     [Fact]

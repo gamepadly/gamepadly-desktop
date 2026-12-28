@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Windows.Devices.Enumeration;
 using Windows.Foundation;
 
@@ -9,7 +10,8 @@ public sealed record ClassicBluetoothPro1Candidate(
     string Name,
     string Address,
     bool IsPaired,
-    bool CanPair);
+    bool CanPair,
+    bool NeedsRePair = false);
 
 /// <summary>
 /// Pure user-mode WinRT Classic Bluetooth discovery and one-click pairing helper for
@@ -37,7 +39,9 @@ public static class Pro1BluetoothDiscovery
     private static readonly TimeSpan HidPollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan FreshLastSeenBackWindow = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan FreshLastSeenForwardSkew = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan PairedLiveSyncBackWindow = TimeSpan.FromSeconds(1);
     private const double InitialCacheBurstWindowMs = 600.0;
+    private static readonly SemaphoreSlim Win32InquiryGate = new(1, 1);
 
     /// <summary>
     /// Distinguishes a live, actively advertising Classic Bluetooth inquiry result from a stale Windows AEP
@@ -100,17 +104,8 @@ public static class Pro1BluetoothDiscovery
         candidateUtc >= windowStart - FreshLastSeenBackWindow &&
         candidateUtc <= windowEnd + FreshLastSeenForwardSkew;
 
-    /// <summary>
-    /// Determines whether an AssociationEndpoint entry represents an unpaired Nintendo Switch Pro 1
-    /// controller ready for Classic Bluetooth pairing.
-    /// </summary>
-    public static bool IsSwitchPro1ClassicCandidate(string? name, string? deviceId, bool isPaired, bool canPair)
+    public static bool IsSwitchPro1ClassicNameOrId(string? name, string? deviceId)
     {
-        if (isPaired || !canPair)
-        {
-            return false;
-        }
-
         string trimmedName = (name ?? string.Empty).Trim();
         if (trimmedName.Equals("Pro Controller", StringComparison.OrdinalIgnoreCase) ||
             trimmedName.Contains("Switch Pro", StringComparison.OrdinalIgnoreCase))
@@ -123,6 +118,121 @@ public static class Pro1BluetoothDiscovery
              deviceId.Contains("VID_057E&PID_2009", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Determines whether an AssociationEndpoint entry represents an unpaired Nintendo Switch Pro 1
+    /// controller ready for Classic Bluetooth pairing.
+    /// </summary>
+    public static bool IsSwitchPro1ClassicCandidate(string? name, string? deviceId, bool isPaired, bool canPair)
+    {
+        if (isPaired || !canPair)
+        {
+            return false;
+        }
+
+        return IsSwitchPro1ClassicNameOrId(name, deviceId);
+    }
+
+    /// <summary>
+    /// Determines whether an already-paired, currently disconnected Switch 1 Pro actively answered a live
+    /// over-the-air Classic Bluetooth inquiry during the current scan (i.e. the user is holding SYNC to re-pair,
+    /// such as after pairing back from a Nintendo Switch console). Requires strict advancement past the pre-scan
+    /// baseline timestamp to prevent false-positive unpairing after recent disconnects or timezone aliasing.
+    /// </summary>
+    public static bool IsPairedPro1LiveInquiryCandidate(
+        string? name,
+        bool isAuthenticated,
+        bool isConnected,
+        DateTime? lastSeenRaw,
+        DateTime? baselineLastSeenRaw,
+        DateTimeOffset scanStartUtc,
+        DateTimeOffset nowUtc,
+        TimeSpan? localUtcOffset = null)
+    {
+        if (!isAuthenticated || isConnected || !lastSeenRaw.HasValue)
+        {
+            return false;
+        }
+
+        if (!IsSwitchPro1ClassicNameOrId(name, deviceId: null))
+        {
+            return false;
+        }
+
+        if (baselineLastSeenRaw.HasValue && lastSeenRaw.Value <= baselineLastSeenRaw.Value)
+        {
+            return false;
+        }
+
+        return IsLiveInquiryTimestamp(lastSeenRaw.Value, scanStartUtc, nowUtc, localUtcOffset);
+    }
+
+    internal static bool IsLiveInquiryTimestamp(
+        DateTime rawTimestamp,
+        DateTimeOffset scanStartUtc,
+        DateTimeOffset nowUtc,
+        TimeSpan? localUtcOffset = null)
+    {
+        if (rawTimestamp.Year < 2000)
+        {
+            return false;
+        }
+
+        var asUtc = new DateTimeOffset(DateTime.SpecifyKind(rawTimestamp, DateTimeKind.Utc));
+        if (asUtc >= scanStartUtc - PairedLiveSyncBackWindow &&
+            asUtc <= nowUtc + FreshLastSeenForwardSkew)
+        {
+            return true;
+        }
+
+        // Windows bthprops populates BLUETOOTH_DEVICE_INFO.stLastSeen using local wall-clock time on many builds.
+        TimeSpan offset = localUtcOffset ?? TimeZoneInfo.Local.GetUtcOffset(nowUtc);
+        if (offset != TimeSpan.Zero)
+        {
+            DateTimeOffset shiftedStart = scanStartUtc + offset;
+            DateTimeOffset shiftedEnd = nowUtc + offset;
+            if (asUtc >= shiftedStart - PairedLiveSyncBackWindow &&
+                asUtc <= shiftedEnd + FreshLastSeenForwardSkew)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool IsLivePairedAepLastSeen(
+        DateTimeOffset candidateUtc,
+        DateTimeOffset? baselineUtc,
+        DateTimeOffset scanStartUtc,
+        DateTimeOffset nowUtc,
+        TimeSpan? localUtcOffset = null)
+    {
+        if (baselineUtc.HasValue && candidateUtc <= baselineUtc.Value)
+        {
+            return false;
+        }
+
+        if (candidateUtc >= scanStartUtc - PairedLiveSyncBackWindow &&
+            candidateUtc <= nowUtc + FreshLastSeenForwardSkew)
+        {
+            return true;
+        }
+
+        TimeSpan offset = localUtcOffset ?? TimeZoneInfo.Local.GetUtcOffset(nowUtc);
+        if (offset != TimeSpan.Zero)
+        {
+            DateTimeOffset shiftedStart = scanStartUtc + offset;
+            DateTimeOffset shiftedEnd = nowUtc + offset;
+            if (candidateUtc >= shiftedStart - PairedLiveSyncBackWindow &&
+                candidateUtc <= shiftedEnd + FreshLastSeenForwardSkew)
+            {
+                return true;
+            }
         }
 
         return false;
@@ -173,20 +283,24 @@ public static class Pro1BluetoothDiscovery
             return false;
         }
 
-        return ContainsCompactToken(device.PhysicalParentId, compactMac) ||
+        return ContainsCompactToken(device.BluetoothAddress, compactMac) ||
+               ContainsCompactToken(device.PhysicalParentId, compactMac) ||
                ContainsCompactToken(device.InstanceId, compactMac) ||
                ContainsCompactToken(device.HidPath, compactMac);
     }
 
     /// <summary>
-    /// Runs an active WinRT Classic Bluetooth AssociationEndpoint scan for unpaired Switch 1 Pro controllers.
+    /// Runs an active WinRT Classic Bluetooth AssociationEndpoint scan for unpaired Switch 1 Pro controllers,
+    /// plus a strictly-gated Win32 live inquiry check for already-paired Switch 1 Pro controllers actively
+    /// holding SYNC (e.g., returning from a Nintendo Switch console).
     /// Never throws fatal errors if Bluetooth is off or unsupported; logs and returns an empty list instead.
     /// </summary>
     public static async Task<IReadOnlyList<ClassicBluetoothPro1Candidate>> ScanUnpairedPro1Async(
         TimeSpan duration,
         CancellationToken ct,
         Action<string>? log = null,
-        bool stopEarlyOnMatch = false)
+        bool stopEarlyOnMatch = false,
+        bool includePairedLiveSync = true)
     {
         log ??= _ => { };
         if (duration <= TimeSpan.Zero || ct.IsCancellationRequested)
@@ -195,6 +309,7 @@ public static class Pro1BluetoothDiscovery
         }
 
         var tracked = new Dictionary<string, DeviceInformation>(StringComparer.OrdinalIgnoreCase);
+        var initialPairedLastSeen = new Dictionary<string, DateTimeOffset?>(StringComparer.OrdinalIgnoreCase);
         var candidates = new Dictionary<string, ClassicBluetoothPro1Candidate>(StringComparer.OrdinalIgnoreCase);
         var ignoredStale = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var gate = new object();
@@ -204,6 +319,10 @@ public static class Pro1BluetoothDiscovery
         bool enumerationCompleted = false;
         int earlyTriggered = 0;
         int stoppingIntentionally = 0;
+
+        Dictionary<string, DateTime?> preScanPairedLastSeen = includePairedLiveSync
+            ? SnapshotPairedLastSeenByMac()
+            : new Dictionary<string, DateTime?>(StringComparer.OrdinalIgnoreCase);
 
         DeviceWatcher watcher;
         try
@@ -227,10 +346,70 @@ public static class Pro1BluetoothDiscovery
             bool canPair = TryGetBoolProperty(info.Properties, "System.Devices.Aep.CanPair", out bool propCanPair)
                 ? propCanPair
                 : (info.Pairing?.CanPair ?? false);
+            bool isConnected = TryGetBoolProperty(info.Properties, "System.Devices.Aep.IsConnected", out bool propConnected) && propConnected;
             bool isPresent = !TryGetBoolProperty(info.Properties, "System.Devices.Aep.IsPresent", out bool propPresent) || propPresent;
 
             string address = ResolveCandidateAddress(info);
             string dedupKey = !string.IsNullOrWhiteSpace(address) ? address : info.Id;
+
+            if (isPaired)
+            {
+                // Only evict an existing Win32/WinRT NeedsRePair entry if the device actually connected or re-pair is disabled;
+                // never evict on transient WinRT IsPresent=false churn during the early-stop window.
+                if (!includePairedLiveSync || isConnected)
+                {
+                    if (candidates.TryGetValue(dedupKey, out var existingCand) && existingCand.NeedsRePair)
+                    {
+                        candidates.Remove(dedupKey);
+                    }
+                    return;
+                }
+
+                // Never promote a paired AEP from initial onAdded cache replay; require a live onUpdated delta
+                // with negative RSSI or LastSeenTime strictly advancing past the pre-scan observed value.
+                if (!isPositiveLiveUpdate || !isPresent || !IsSwitchPro1ClassicNameOrId(info.Name, info.Id))
+                {
+                    return;
+                }
+
+                int? pairedRssi = TryGetIntProperty(info.Properties, "System.Devices.Aep.SignalStrength");
+                DateTimeOffset? pairedLastSeen = TryGetDateTimeOffsetProperty(info.Properties, "System.Devices.Aep.Bluetooth.LastSeenTime");
+                initialPairedLastSeen.TryGetValue(info.Id, out DateTimeOffset? baselineSeen);
+                bool hasLiveProof = (pairedRssi is < 0) ||
+                                    (pairedLastSeen.HasValue && IsLivePairedAepLastSeen(pairedLastSeen.Value, baselineSeen, scanStartUtc, DateTimeOffset.UtcNow));
+                if (!hasLiveProof)
+                {
+                    return;
+                }
+
+                // Guard against normal wake races where HidBth is already bringing up the active HID interface.
+                if (Pro1HidTransport.EnumerateDevices().Any(d => d.Bus == Pro1ConnectionBus.Bluetooth && MatchesHidDeviceMac(d, address)))
+                {
+                    return;
+                }
+
+                string pairedName = string.IsNullOrWhiteSpace(info.Name) ? "Switch Pro" : info.Name.Trim();
+                var rePairCandidate = new ClassicBluetoothPro1Candidate(
+                    DeviceId: info.Id,
+                    Name: pairedName,
+                    Address: address,
+                    IsPaired: true,
+                    CanPair: canPair,
+                    NeedsRePair: true);
+
+                bool isNewRePair = !candidates.ContainsKey(dedupKey);
+                candidates[dedupKey] = rePairCandidate;
+                if (isNewRePair)
+                {
+                    log($"[BT] Found paired Switch Pro actively in SYNC mode {rePairCandidate.Address} name=\"{rePairCandidate.Name}\" rssi={pairedRssi?.ToString() ?? "n/a"}");
+                }
+
+                if (stopEarlyOnMatch && Interlocked.Exchange(ref earlyTriggered, 1) == 0)
+                {
+                    try { scanCts.CancelAfter(TimeSpan.FromMilliseconds(400)); } catch { /* ignored */ }
+                }
+                return;
+            }
 
             if (!IsSwitchPro1ClassicCandidate(info.Name, info.Id, isPaired, canPair) || !isPresent)
             {
@@ -286,6 +465,7 @@ public static class Pro1BluetoothDiscovery
             lock (gate)
             {
                 tracked[info.Id] = info;
+                initialPairedLastSeen[info.Id] = TryGetDateTimeOffsetProperty(info.Properties, "System.Devices.Aep.Bluetooth.LastSeenTime");
                 EvaluateDeviceLocked(info, isPositiveLiveUpdate: false);
             }
         };
@@ -300,6 +480,7 @@ public static class Pro1BluetoothDiscovery
                     // falsely promotes a cached powered-off device into a live inquiry match.
                     bool positiveUpdate =
                         (TryGetIntProperty(update.Properties, "System.Devices.Aep.SignalStrength") is < 0) ||
+                        (TryGetDateTimeOffsetProperty(update.Properties, "System.Devices.Aep.Bluetooth.LastSeenTime") is not null) ||
                         (TryGetBoolProperty(update.Properties, "System.Devices.Aep.IsPresent", out bool updatedPresent) && updatedPresent);
 
                     existing.Update(update);
@@ -344,6 +525,38 @@ public static class Pro1BluetoothDiscovery
         watcher.EnumerationCompleted += onEnumerationCompleted;
         watcher.Stopped += onStopped;
 
+        // Run a parallel Win32 active Bluetooth inquiry to detect already-paired Switch 1 Pro controllers
+        // actively in SYNC pairing mode (WinRT DeviceWatcher often omits inquiry RSSI/LastSeen updates for paired AEPs).
+        if (includePairedLiveSync)
+        {
+            CancellationToken inquiryToken = scanCts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await ProbePairedPro1LiveSyncLoopAsync(
+                        scanStartUtc,
+                        duration,
+                        preScanPairedLastSeen,
+                        tracked,
+                        candidates,
+                        gate,
+                        () =>
+                        {
+                            if (!inquiryToken.IsCancellationRequested &&
+                                stopEarlyOnMatch &&
+                                Interlocked.Exchange(ref earlyTriggered, 1) == 0)
+                            {
+                                try { scanCts.CancelAfter(TimeSpan.FromMilliseconds(250)); } catch { /* ignored */ }
+                            }
+                        },
+                        log,
+                        inquiryToken).ConfigureAwait(false);
+                }
+                catch { /* non-fatal best-effort re-pair probe */ }
+            });
+        }
+
         try
         {
             watcher.Start();
@@ -364,6 +577,7 @@ public static class Pro1BluetoothDiscovery
         finally
         {
             Volatile.Write(ref stoppingIntentionally, 1);
+            try { scanCts.Cancel(); } catch { /* ignored */ }
             try
             {
                 if (watcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
@@ -398,6 +612,19 @@ public static class Pro1BluetoothDiscovery
         ArgumentNullException.ThrowIfNull(candidate);
         log ??= _ => { };
 
+        // Before touching Windows pairing records on a NeedsRePair candidate, verify the controller has not
+        // already reconnected normally over Bluetooth HID since the scan completed.
+        if (candidate.NeedsRePair)
+        {
+            PhysicalPro1Device? alreadyLive = Pro1HidTransport.EnumerateDevices()
+                .FirstOrDefault(d => d.Bus == Pro1ConnectionBus.Bluetooth && MatchesHidDeviceMac(d, candidate.Address));
+            if (alreadyLive is not null)
+            {
+                log($"[BT] Switch Pro {candidate.Address} is already connected over Bluetooth HID; skipping unpair.");
+                return alreadyLive;
+            }
+        }
+
         var existingBtParents = Pro1HidTransport.EnumerateDevices()
             .Where(d => d.Bus == Pro1ConnectionBus.Bluetooth)
             .Select(d => d.PhysicalParentId)
@@ -417,6 +644,79 @@ public static class Pro1BluetoothDiscovery
         }
 
         bool alreadyPaired = deviceInfo.Pairing?.IsPaired == true;
+        bool alreadyConnected = TryGetBoolProperty(deviceInfo.Properties, "System.Devices.Aep.IsConnected", out bool aepConnected) && aepConnected;
+        if (alreadyPaired && candidate.NeedsRePair && !alreadyConnected)
+        {
+            log($"[BT] Switch Pro {candidate.Address} is in pairing mode with a stale Windows pairing; unpairing first...");
+            DeviceUnpairingResult unpairRes = await deviceInfo.Pairing!.UnpairAsync().AsTask(ct).ConfigureAwait(false);
+            log($"[BT] Unpair completed with status: {unpairRes.Status}");
+            if (unpairRes.Status is not (DeviceUnpairingResultStatus.Unpaired or DeviceUnpairingResultStatus.AlreadyUnpaired))
+            {
+                throw new IOException(
+                    $"Failed to clear stale Windows Bluetooth pairing for Switch Pro ({unpairRes.Status}). " +
+                    "Remove 'Pro Controller' in Windows Bluetooth Settings and retry.");
+            }
+
+            // Give Windows Bluetooth stack a brief moment to refresh the AEP to unpaired + pairable state before re-pairing.
+            // Windows may temporarily remove and recreate the AEP node after UnpairAsync, so tolerate transient lookup errors.
+            bool readyToRePair = false;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                await Task.Delay(250, ct).ConfigureAwait(false);
+                DeviceInformation? refreshed = null;
+                try
+                {
+                    refreshed = await DeviceInformation.CreateFromIdAsync(
+                            candidate.DeviceId,
+                            RequestedProperties,
+                            DeviceInformationKind.AssociationEndpoint)
+                        .AsTask(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { /* transient 0x80070490 while Windows rebuilds the AEP */ }
+
+                if (refreshed is null)
+                {
+                    string? relocatedId = await TryResolveClassicAepDeviceIdByMacAsync(candidate.Address, ct).ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(relocatedId))
+                    {
+                        try
+                        {
+                            refreshed = await DeviceInformation.CreateFromIdAsync(
+                                    relocatedId,
+                                    RequestedProperties,
+                                    DeviceInformationKind.AssociationEndpoint)
+                                .AsTask(ct).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch { /* retry next tick */ }
+                    }
+                }
+
+                if (refreshed is not null)
+                {
+                    deviceInfo = refreshed;
+                    alreadyPaired = deviceInfo.Pairing?.IsPaired == true;
+                    if (!alreadyPaired && deviceInfo.Pairing?.CanPair == true)
+                    {
+                        readyToRePair = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!readyToRePair && alreadyPaired)
+            {
+                throw new IOException(
+                    "Cleared stale Windows Bluetooth pairing for Switch Pro, but Windows did not finish resetting it in time. " +
+                    "Hold the top sync button and click Connect again.");
+            }
+        }
+        else if (alreadyPaired && candidate.NeedsRePair && alreadyConnected)
+        {
+            log($"[BT] Switch Pro {candidate.Address} reconnected normally before unpair; waiting for HID interface...");
+        }
+
         if (!alreadyPaired)
         {
             DeviceInformationCustomPairing custom = deviceInfo.Pairing?.Custom
@@ -581,5 +881,336 @@ public static class Pro1BluetoothDiscovery
         string normalizedSource = source.Replace(":", string.Empty, StringComparison.Ordinal)
                                         .Replace("-", string.Empty, StringComparison.Ordinal);
         return normalizedSource.Contains(compactMac, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task ProbePairedPro1LiveSyncLoopAsync(
+        DateTimeOffset scanStartUtc,
+        TimeSpan maxDuration,
+        Dictionary<string, DateTime?> preScanPairedLastSeen,
+        Dictionary<string, DeviceInformation> tracked,
+        Dictionary<string, ClassicBluetoothPro1Candidate> candidates,
+        object gate,
+        Action onMatched,
+        Action<string> log,
+        CancellationToken ct)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        // Delay the first blocking Win32 inquiry briefly so fast Switch 2 BLE matches or waking Pro 1 HID
+        // connections finish cleanly without radio contention from a Classic BT HCI inquiry.
+        try
+        {
+            await Task.Delay(1000, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        while (!ct.IsCancellationRequested && elapsed.Elapsed + TimeSpan.FromSeconds(3.5) < maxDuration)
+        {
+            if (!await Win32InquiryGate.WaitAsync(0, ct).ConfigureAwait(false))
+            {
+                try { await Task.Delay(350, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+                continue;
+            }
+
+            IReadOnlyList<(string Address, string Name)> found;
+            try
+            {
+                if (ct.IsCancellationRequested || elapsed.Elapsed + TimeSpan.FromSeconds(3.5) >= maxDuration)
+                {
+                    return;
+                }
+
+                found = FindPairedPro1AnsweringLiveInquiry(
+                    scanStartUtc,
+                    preScanPairedLastSeen,
+                    timeoutMultiplier: 2);
+            }
+            finally
+            {
+                Win32InquiryGate.Release();
+            }
+
+            if (ct.IsCancellationRequested) return;
+
+            if (found.Count > 0)
+            {
+                IReadOnlyList<PhysicalPro1Device> activeBtHids = Pro1HidTransport.EnumerateDevices()
+                    .Where(d => d.Bus == Pro1ConnectionBus.Bluetooth)
+                    .ToArray();
+
+                bool addedAny = false;
+                foreach (var (addr, name) in found)
+                {
+                    if (activeBtHids.Any(h => MatchesHidDeviceMac(h, addr)))
+                    {
+                        continue;
+                    }
+
+                    string? deviceId = null;
+                    lock (gate)
+                    {
+                        foreach (DeviceInformation trackedInfo in tracked.Values)
+                        {
+                            if (string.Equals(ResolveCandidateAddress(trackedInfo), addr, StringComparison.OrdinalIgnoreCase))
+                            {
+                                deviceId = trackedInfo.Id;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(deviceId))
+                    {
+                        deviceId = await TryResolveClassicAepDeviceIdByMacAsync(addr, ct).ConfigureAwait(false);
+                    }
+
+                    if (string.IsNullOrEmpty(deviceId) || ct.IsCancellationRequested)
+                    {
+                        continue;
+                    }
+
+                    var candidate = new ClassicBluetoothPro1Candidate(
+                        DeviceId: deviceId,
+                        Name: string.IsNullOrWhiteSpace(name) ? "Switch Pro" : name.Trim(),
+                        Address: addr,
+                        IsPaired: true,
+                        CanPair: true,
+                        NeedsRePair: true);
+
+                    lock (gate)
+                    {
+                        bool isNew = !candidates.ContainsKey(addr);
+                        candidates[addr] = candidate;
+                        if (isNew)
+                        {
+                            addedAny = true;
+                            log($"[BT] Detected paired Switch Pro actively in SYNC mode via live inquiry: {addr} name=\"{candidate.Name}\"");
+                        }
+                    }
+                }
+
+                if (addedAny)
+                {
+                    onMatched();
+                    return;
+                }
+            }
+
+            try
+            {
+                await Task.Delay(350, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private static Dictionary<string, DateTime?> SnapshotPairedLastSeenByMac()
+    {
+        var snapshot = new Dictionary<string, DateTime?>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var search = new Win32BtNative.BluetoothDeviceSearchParams
+            {
+                Size = (uint)Marshal.SizeOf<Win32BtNative.BluetoothDeviceSearchParams>(),
+                ReturnAuthenticated = true,
+                ReturnRemembered = true,
+                ReturnUnknown = false,
+                ReturnConnected = true,
+                IssueInquiry = false,
+                TimeoutMultiplier = 0,
+                RadioHandle = IntPtr.Zero
+            };
+            var info = new Win32BtNative.BluetoothDeviceInfo
+            {
+                Size = (uint)Marshal.SizeOf<Win32BtNative.BluetoothDeviceInfo>()
+            };
+
+            IntPtr findHandle = Win32BtNative.BluetoothFindFirstDevice(ref search, ref info);
+            if (findHandle == IntPtr.Zero)
+            {
+                return snapshot;
+            }
+
+            try
+            {
+                do
+                {
+                    string mac = Pro1HidTransport.FormatBluetoothAddress(info.Address);
+                    snapshot[mac] = info.LastSeen.ToDateTimeOrNull();
+                    info.Size = (uint)Marshal.SizeOf<Win32BtNative.BluetoothDeviceInfo>();
+                }
+                while (Win32BtNative.BluetoothFindNextDevice(findHandle, ref info));
+            }
+            finally
+            {
+                Win32BtNative.BluetoothFindDeviceClose(findHandle);
+            }
+        }
+        catch { /* best-effort snapshot */ }
+        return snapshot;
+    }
+
+    private static async Task<string?> TryResolveClassicAepDeviceIdByMacAsync(string normalizedMac, CancellationToken ct)
+    {
+        try
+        {
+            DeviceInformationCollection all = await DeviceInformation.FindAllAsync(
+                    ClassicBluetoothAqsFilter,
+                    RequestedProperties,
+                    DeviceInformationKind.AssociationEndpoint)
+                .AsTask(ct).ConfigureAwait(false);
+            foreach (DeviceInformation info in all)
+            {
+                if (string.Equals(ResolveCandidateAddress(info), normalizedMac, StringComparison.OrdinalIgnoreCase))
+                {
+                    return info.Id;
+                }
+            }
+        }
+        catch { /* non-fatal */ }
+        return null;
+    }
+
+    private static IReadOnlyList<(string Address, string Name)> FindPairedPro1AnsweringLiveInquiry(
+        DateTimeOffset scanStartUtc,
+        Dictionary<string, DateTime?> preScanPairedLastSeen,
+        byte timeoutMultiplier)
+    {
+        var results = new List<(string Address, string Name)>();
+        try
+        {
+            var search = new Win32BtNative.BluetoothDeviceSearchParams
+            {
+                Size = (uint)Marshal.SizeOf<Win32BtNative.BluetoothDeviceSearchParams>(),
+                ReturnAuthenticated = true,
+                ReturnRemembered = false,
+                ReturnUnknown = false,
+                ReturnConnected = false,
+                IssueInquiry = true,
+                TimeoutMultiplier = timeoutMultiplier,
+                RadioHandle = IntPtr.Zero
+            };
+            var info = new Win32BtNative.BluetoothDeviceInfo
+            {
+                Size = (uint)Marshal.SizeOf<Win32BtNative.BluetoothDeviceInfo>()
+            };
+
+            IntPtr findHandle = Win32BtNative.BluetoothFindFirstDevice(ref search, ref info);
+            if (findHandle == IntPtr.Zero)
+            {
+                return results;
+            }
+
+            try
+            {
+                DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
+                do
+                {
+                    string mac = Pro1HidTransport.FormatBluetoothAddress(info.Address);
+                    DateTime? lastSeen = info.LastSeen.ToDateTimeOrNull();
+                    preScanPairedLastSeen.TryGetValue(mac, out DateTime? baselineLastSeen);
+                    if (IsPairedPro1LiveInquiryCandidate(
+                            info.Name,
+                            info.Authenticated,
+                            info.Connected,
+                            lastSeen,
+                            baselineLastSeen,
+                            scanStartUtc,
+                            nowUtc))
+                    {
+                        results.Add((mac, info.Name ?? "Pro Controller"));
+                    }
+
+                    info.Size = (uint)Marshal.SizeOf<Win32BtNative.BluetoothDeviceInfo>();
+                }
+                while (Win32BtNative.BluetoothFindNextDevice(findHandle, ref info));
+            }
+            finally
+            {
+                Win32BtNative.BluetoothFindDeviceClose(findHandle);
+            }
+        }
+        catch { /* best-effort Win32 inquiry */ }
+        return results;
+    }
+
+    internal static class Win32BtNative
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct SystemTime
+        {
+            public ushort Year;
+            public ushort Month;
+            public ushort DayOfWeek;
+            public ushort Day;
+            public ushort Hour;
+            public ushort Minute;
+            public ushort Second;
+            public ushort Milliseconds;
+
+            public DateTime? ToDateTimeOrNull()
+            {
+                if (Year < 2000 || Month is < 1 or > 12 || Day is < 1 or > 31 ||
+                    Hour > 23 || Minute > 59 || Second > 59)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    return new DateTime(Year, Month, Day, Hour, Minute, Second, Math.Min((int)Milliseconds, 999), DateTimeKind.Unspecified);
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct BluetoothDeviceSearchParams
+        {
+            public uint Size;
+            [MarshalAs(UnmanagedType.Bool)] public bool ReturnAuthenticated;
+            [MarshalAs(UnmanagedType.Bool)] public bool ReturnRemembered;
+            [MarshalAs(UnmanagedType.Bool)] public bool ReturnUnknown;
+            [MarshalAs(UnmanagedType.Bool)] public bool ReturnConnected;
+            [MarshalAs(UnmanagedType.Bool)] public bool IssueInquiry;
+            public byte TimeoutMultiplier;
+            public IntPtr RadioHandle;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct BluetoothDeviceInfo
+        {
+            public uint Size;
+            public ulong Address;
+            public uint ClassOfDevice;
+            [MarshalAs(UnmanagedType.Bool)] public bool Connected;
+            [MarshalAs(UnmanagedType.Bool)] public bool Remembered;
+            [MarshalAs(UnmanagedType.Bool)] public bool Authenticated;
+            public SystemTime LastSeen;
+            public SystemTime LastUsed;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 248)]
+            public string Name;
+        }
+
+        [DllImport("bthprops.cpl", SetLastError = true)]
+        public static extern IntPtr BluetoothFindFirstDevice(ref BluetoothDeviceSearchParams searchParams, ref BluetoothDeviceInfo deviceInfo);
+
+        [DllImport("bthprops.cpl", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool BluetoothFindNextDevice(IntPtr findHandle, ref BluetoothDeviceInfo deviceInfo);
+
+        [DllImport("bthprops.cpl", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool BluetoothFindDeviceClose(IntPtr findHandle);
     }
 }

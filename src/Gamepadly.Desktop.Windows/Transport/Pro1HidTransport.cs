@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Gamepadly.Desktop.Core.Model;
@@ -26,7 +27,8 @@ public sealed record PhysicalPro1Device(
     int OutputReportLength,
     string ProductName,
     bool IsDevVirtualUsbip = false,
-    bool IsBleHid = false)
+    bool IsBleHid = false,
+    string? BluetoothAddress = null)
 {
     public string DisplayLabel => IsDevVirtualUsbip
         ? $"{ProductName} (Dev USBIP)"
@@ -39,8 +41,9 @@ public sealed record PhysicalPro1Device(
 /// Pure user-mode Windows HID transport for Nintendo Switch Pro Controller 1 (057E:2009) over USB-C and Classic Bluetooth.
 /// Guarantees:
 /// - Strict cfgmgr32 PnP ancestor filtering to exclude virtual USBIP / ROOT\USB / ViGEm nodes (zero self-loop).
-/// - Strict on-demand handle ownership: never opens read/write handles or sends 0x01 subcommands while idle/disconnected,
-///   and immediately releases handles on Disconnect/Dispose so Steam and modern SDL emulators have zero interference.
+/// - Strict on-demand handle ownership: never opens read/write handles or sends 0x01 subcommands while idle/disconnected.
+/// - Clean Bluetooth teardown on disconnect: sends session-only HCI disconnect/sleep (0x06 0x00) and falls back to
+///   Windows IOCTL_BTH_DISCONNECT_DEVICE without writing controller Flash/NVRAM or deleting Windows pairing records.
 /// - Read-only SPI calibration (0x603D / 0x8010 / 0x6020) with graceful fallback for third-party Switch-mode controllers.
 /// - Hardware-safe LRA HD Rumble clamped to <= 0.85 with neutral stop-rumble on detach/shutdown.
 /// </summary>
@@ -67,6 +70,8 @@ public sealed class Pro1HidTransport : IControllerTransport
     private readonly object _ackGate = new();
 
     private Pro1ConnectionBus _bus = Pro1ConnectionBus.Usb;
+    private ulong? _bluetoothAddress;
+    private string? _bluetoothAddressFormatted;
     private int _inputReportLen = Pro1ProtocolConstants.UsbReportLength;
     private int _outputReportLen = Pro1ProtocolConstants.UsbReportLength;
     private int _packetNum;
@@ -81,12 +86,16 @@ public sealed class Pro1HidTransport : IControllerTransport
     private bool _disposed;
 
     public const string DevAllowUsbipEnvVar = "GAMEPADLY_DEV_ALLOW_USBIP_PRO1";
+    internal const uint IoctlBthDisconnectDevice = 0x0041000Cu;
     private const string SelfVirtualPro1InstanceToken = "VID_057E&PID_2009\\000000000001";
+    private const int BluetoothHciSettleDelayMs = 150;
 
     public ControllerKind ControllerKind => ControllerKind.Switch1Pro;
     public ControllerCapabilities Capabilities => ControllerCapabilities.Switch1Pro;
     public Pro1ConnectionBus Bus => _bus;
     public bool IsDevVirtualUsbip { get; private set; }
+    public string? BluetoothAddress => _bluetoothAddressFormatted;
+    public bool DisconnectBluetoothOnDispose { get; set; } = true;
     public string TransportName => IsDevVirtualUsbip
         ? "USB-C (Dev USBIP)"
         : _bus == Pro1ConnectionBus.Usb ? "USB-C (HID)" : "Bluetooth (HID)";
@@ -181,6 +190,26 @@ public sealed class Pro1HidTransport : IControllerTransport
                     : string.Empty;
                 string product = NormalizeProductName(rawProduct);
 
+                string? btAddressFormatted = null;
+                if (bus == Pro1ConnectionBus.Bluetooth)
+                {
+                    if (TryExtractBluetoothAddress(ancestors, serialNumber: null, out ulong btAddr))
+                    {
+                        btAddressFormatted = FormatBluetoothAddress(btAddr);
+                    }
+                    else
+                    {
+                        byte[] serialBuf = new byte[256];
+                        string rawSerial = Win32Native.HidD_GetSerialNumberString(h, serialBuf, serialBuf.Length)
+                            ? Encoding.Unicode.GetString(serialBuf)
+                            : string.Empty;
+                        if (TryExtractBluetoothAddress([], rawSerial, out ulong serialBtAddr))
+                        {
+                            btAddressFormatted = FormatBluetoothAddress(serialBtAddr);
+                        }
+                    }
+                }
+
                 found.Add(new PhysicalPro1Device(
                     entry.Path,
                     entry.InstanceId,
@@ -190,7 +219,8 @@ public sealed class Pro1HidTransport : IControllerTransport
                     caps.OutputReportByteLength,
                     product,
                     isDevVirtualUsbip,
-                    isBleHid));
+                    isBleHid,
+                    btAddressFormatted));
             }
             finally
             {
@@ -291,11 +321,201 @@ public sealed class Pro1HidTransport : IControllerTransport
         return false;
     }
 
+    public static string FormatBluetoothAddress(ulong address)
+    {
+        Span<byte> bytes = stackalloc byte[8];
+        BinaryPrimitives.WriteUInt64BigEndian(bytes, address);
+        return $"{bytes[2]:X2}:{bytes[3]:X2}:{bytes[4]:X2}:{bytes[5]:X2}:{bytes[6]:X2}:{bytes[7]:X2}";
+    }
+
+    public static bool TryParseBluetoothAddress(string? raw, out ulong address)
+    {
+        address = 0;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        int nullIdx = raw.IndexOf('\0');
+        string trimmed = (nullIdx >= 0 ? raw[..nullIdx] : raw).Trim();
+        string compact = Pro1BluetoothDiscovery.ExtractCompactMacHex(trimmed);
+        return TryParseValidMacHex12(compact, out address);
+    }
+
+    /// <summary>
+    /// Extracts a valid 48-bit Bluetooth MAC address (Windows BTH_ADDR, e.g. 0x000098B6E9123456 for 98:B6:E9:12:34:56)
+    /// from Bluetooth PnP ancestor instance IDs or an optional HID serial string while strictly ignoring
+    /// USB serial tokens and Bluetooth SIG Base UUID segments (00805F9B34FB).
+    /// </summary>
+    public static bool TryExtractBluetoothAddress(
+        IEnumerable<string> ancestors,
+        string? serialNumber,
+        out ulong address)
+    {
+        address = 0;
+        if (ancestors is not null)
+        {
+            foreach (string rawAncestor in ancestors)
+            {
+                if (string.IsNullOrWhiteSpace(rawAncestor)) continue;
+                string upper = rawAncestor.Trim().ToUpperInvariant();
+                if (!upper.StartsWith("BTHENUM\\", StringComparison.Ordinal) &&
+                    !upper.StartsWith("BTHLE\\", StringComparison.Ordinal) &&
+                    !upper.StartsWith("BTHLEDEVICE\\", StringComparison.Ordinal) &&
+                    !upper.StartsWith("BTH\\", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (TryExtractMacAfterPrefix(upper, "DEV_", out address) ||
+                    TryExtractMacAfterPrefix(upper, "BLUETOOTHDEVICE_", out address) ||
+                    TryExtractClassicServiceInstanceMac(upper, out address) ||
+                    TryExtractBleDeviceNodeMac(upper, out address) ||
+                    TryExtractInstanceTailMac(upper, out address))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return TryParseBluetoothAddress(serialNumber, out address);
+    }
+
+    private static bool TryExtractMacAfterPrefix(string upperId, string prefix, out ulong address)
+    {
+        address = 0;
+        int searchStart = 0;
+        while (searchStart < upperId.Length)
+        {
+            int idx = upperId.IndexOf(prefix, searchStart, StringComparison.Ordinal);
+            if (idx < 0) return false;
+            int hexStart = idx + prefix.Length;
+            if (hexStart + 12 <= upperId.Length)
+            {
+                bool boundaryAfter = hexStart + 12 == upperId.Length ||
+                                     upperId[hexStart + 12] is '\\' or '&' or '_' or '#' or '-';
+                if (boundaryAfter && TryParseValidMacHex12(upperId.AsSpan(hexStart, 12), out address))
+                {
+                    return true;
+                }
+            }
+            searchStart = hexStart;
+        }
+        return false;
+    }
+
+    private static bool TryExtractClassicServiceInstanceMac(string upperId, out ulong address)
+    {
+        address = 0;
+        int searchStart = 0;
+        while (searchStart < upperId.Length)
+        {
+            int idx = upperId.IndexOf("_C", searchStart, StringComparison.Ordinal);
+            if (idx < 0) return false;
+            int hexStart = idx - 12;
+            if (hexStart > 0 && upperId[hexStart - 1] is '&' or '\\' or '_')
+            {
+                if (TryParseValidMacHex12(upperId.AsSpan(hexStart, 12), out address))
+                {
+                    return true;
+                }
+            }
+            searchStart = idx + 2;
+        }
+        return false;
+    }
+
+    private static bool TryExtractBleDeviceNodeMac(string upperId, out ulong address)
+    {
+        address = 0;
+        if (!upperId.StartsWith("BTHLEDEVICE\\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        int firstSlash = upperId.IndexOf('\\');
+        if (firstSlash < 0 || firstSlash + 1 >= upperId.Length) return false;
+        int secondSlash = upperId.IndexOf('\\', firstSlash + 1);
+        ReadOnlySpan<char> middle = secondSlash > firstSlash
+            ? upperId.AsSpan(firstSlash + 1, secondSlash - firstSlash - 1)
+            : upperId.AsSpan(firstSlash + 1);
+
+        int lastUnderscore = middle.LastIndexOf('_');
+        if (lastUnderscore < 0 || middle.Length - lastUnderscore - 1 != 12)
+        {
+            return false;
+        }
+
+        return TryParseValidMacHex12(middle.Slice(lastUnderscore + 1, 12), out address);
+    }
+
+    private static bool TryExtractInstanceTailMac(string upperId, out ulong address)
+    {
+        address = 0;
+        int firstSlash = upperId.IndexOf('\\');
+        if (firstSlash < 0) return false;
+        int secondSlash = upperId.IndexOf('\\', firstSlash + 1);
+        if (secondSlash < 0 || secondSlash + 1 >= upperId.Length) return false;
+
+        ReadOnlySpan<char> instancePart = upperId.AsSpan(secondSlash + 1);
+        int lastAmp = instancePart.LastIndexOf('&');
+        ReadOnlySpan<char> token = lastAmp >= 0 ? instancePart[(lastAmp + 1)..] : instancePart;
+        if (token.Length == 12 && TryParseValidMacHex12(token, out address))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryParseValidMacHex12(ReadOnlySpan<char> hex12, out ulong address)
+    {
+        address = 0;
+        if (hex12.Length != 12)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < 12; i++)
+        {
+            if (!Uri.IsHexDigit(hex12[i]))
+            {
+                return false;
+            }
+        }
+
+        // Reject all-zero, synthetic USB/IP serial (000000000001), broadcast, and Bluetooth SIG Base UUID node.
+        if (hex12.Equals("000000000000", StringComparison.OrdinalIgnoreCase) ||
+            hex12.Equals("000000000001", StringComparison.OrdinalIgnoreCase) ||
+            hex12.Equals("FFFFFFFFFFFF", StringComparison.OrdinalIgnoreCase) ||
+            hex12.Equals("00805F9B34FB", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return ulong.TryParse(hex12, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out address) &&
+               address != 0;
+    }
+
     public async Task ConnectAsync(PhysicalPro1Device device, CancellationToken ct)
     {
         _bus = device.Bus;
         IsDevVirtualUsbip = device.IsDevVirtualUsbip;
         DeviceDescription = device.DisplayLabel;
+        _bluetoothAddress = null;
+        _bluetoothAddressFormatted = null;
+        if (device.Bus == Pro1ConnectionBus.Bluetooth)
+        {
+            if (TryParseBluetoothAddress(device.BluetoothAddress, out ulong explicitMac))
+            {
+                _bluetoothAddress = explicitMac;
+                _bluetoothAddressFormatted = FormatBluetoothAddress(explicitMac);
+            }
+            else if (TryExtractBluetoothAddress([device.PhysicalParentId, device.InstanceId, device.HidPath], serialNumber: null, out ulong inferredMac))
+            {
+                _bluetoothAddress = inferredMac;
+                _bluetoothAddressFormatted = FormatBluetoothAddress(inferredMac);
+            }
+        }
         // Match HIDP_CAPS report byte lengths strictly so Windows hidclass.sys WriteFile/ReadFile
         // never fails with ERROR_INVALID_USER_BUFFER on third-party Switch-mode controllers.
         _inputReportLen = device.InputReportLength;
@@ -372,7 +592,8 @@ public sealed class Pro1HidTransport : IControllerTransport
         _rumbleLoopCts = new CancellationTokenSource();
         _rumbleLoopTask = Task.Run(() => RunRumbleWriterLoopAsync(_rumbleLoopCts.Token));
 
-        _log($"[PRO1] Connected to {DeviceDescription} (in={_inputReportLen}B out={_outputReportLen}B)");
+        string macTag = _bluetoothAddressFormatted is not null ? $" bt={_bluetoothAddressFormatted}" : string.Empty;
+        _log($"[PRO1] Connected to {DeviceDescription} (in={_inputReportLen}B out={_outputReportLen}B{macTag})");
     }
 
     private async Task InitializeReadOnlySessionAsync(CancellationToken ct)
@@ -831,10 +1052,181 @@ public sealed class Pro1HidTransport : IControllerTransport
         }
     }
 
+    internal static async Task ExecuteDisconnectSequenceAsync(
+        Pro1ConnectionBus bus,
+        bool wasConnected,
+        bool disconnectBluetoothOnDispose,
+        int outputReportLen,
+        Func<byte> nextPacketNum,
+        Func<byte[], CancellationToken, Task>? writeReportAsync,
+        Func<Task> closeWriterAndReaderAsync,
+        Task? readLoopTask,
+        ulong? bluetoothAddress,
+        Func<ulong, Action<string>, bool> disconnectRadioLink,
+        Action<string> log,
+        int hciSettleDelayMs = BluetoothHciSettleDelayMs)
+    {
+        bool shouldDisconnectBluetooth = bus == Pro1ConnectionBus.Bluetooth &&
+                                         wasConnected &&
+                                         disconnectBluetoothOnDispose;
+
+        if (writeReportAsync is not null)
+        {
+            try
+            {
+                byte[] stopReport = Pro1ProtocolConstants.BuildNeutralRumbleReport(nextPacketNum(), outputReportLen);
+                using var stopCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
+                await writeReportAsync(stopReport, stopCts.Token).ConfigureAwait(false);
+            }
+            catch { /* best effort on disconnect/shutdown */ }
+
+            if (bus == Pro1ConnectionBus.Usb)
+            {
+                try
+                {
+                    byte[] enableTimeoutReport = Pro1ProtocolConstants.BuildUsbCommandReport(
+                        Pro1ProtocolConstants.UsbCmdEnableTimeout,
+                        outputReportLen);
+                    using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+                    await writeReportAsync(enableTimeoutReport, timeoutCts.Token).ConfigureAwait(false);
+                }
+                catch { /* best effort on USB disconnect */ }
+            }
+            else if (shouldDisconnectBluetooth &&
+                     Pro1ProtocolConstants.TryBuildDisconnectBluetoothSubcommand(nextPacketNum(), outputReportLen, out byte[] hciSleepReport))
+            {
+                bool sentHciSleep = false;
+                try
+                {
+                    using var hciCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
+                    await writeReportAsync(hciSleepReport, hciCts.Token).ConfigureAwait(false);
+                    sentHciSleep = true;
+                    log("[PRO1] Sent Bluetooth HCI disconnect/sleep subcommand (0x06 0x00).");
+                }
+                catch (Exception ex)
+                {
+                    log($"[PRO1] Bluetooth HCI disconnect subcommand warning: {ex.Message}");
+                }
+
+                // Allow the Bluetooth HID OUT packet to clear the radio TX buffer (or return early
+                // as soon as the controller drops the link on its own) before closing handles / issuing IOCTL.
+                if (sentHciSleep && hciSettleDelayMs > 0)
+                {
+                    try
+                    {
+                        Task settleDelay = Task.Delay(hciSettleDelayMs);
+                        if (readLoopTask is not null && !readLoopTask.IsCompleted)
+                        {
+                            await Task.WhenAny(readLoopTask, settleDelay).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await settleDelay.ConfigureAwait(false);
+                        }
+                    }
+                    catch { /* ignored */ }
+                }
+            }
+        }
+
+        await closeWriterAndReaderAsync().ConfigureAwait(false);
+
+        if (shouldDisconnectBluetooth && bluetoothAddress is { } bthAddr && bthAddr != 0)
+        {
+            disconnectRadioLink(bthAddr, log);
+        }
+    }
+
+    internal static bool TryDisconnectWindowsBluetoothDevice(ulong bluetoothAddress, Action<string>? log = null)
+    {
+        if (bluetoothAddress == 0 || (bluetoothAddress >> 48) != 0)
+        {
+            return false;
+        }
+
+        log ??= _ => { };
+        string macLabel = FormatBluetoothAddress(bluetoothAddress);
+        IntPtr findHandle = IntPtr.Zero;
+        try
+        {
+            var findParams = new Win32Native.BluetoothFindRadioParams
+            {
+                Size = Marshal.SizeOf<Win32Native.BluetoothFindRadioParams>()
+            };
+            findHandle = Win32Native.BluetoothFindFirstRadio(ref findParams, out IntPtr radioHandle);
+            if (findHandle == IntPtr.Zero)
+            {
+                int findErr = Marshal.GetLastWin32Error();
+                log($"[PRO1] Windows Bluetooth radio lookup skipped for {macLabel} (Win32 error {findErr}).");
+                return false;
+            }
+
+            int lastError = 0;
+            while (radioHandle != IntPtr.Zero)
+            {
+                try
+                {
+                    ulong addr = bluetoothAddress;
+                    bool ok = Win32Native.DeviceIoControl(
+                        radioHandle,
+                        IoctlBthDisconnectDevice,
+                        ref addr,
+                        sizeof(ulong),
+                        IntPtr.Zero,
+                        0,
+                        out _,
+                        IntPtr.Zero);
+                    if (ok)
+                    {
+                        log($"[PRO1] Disconnected Windows Bluetooth link for {macLabel} via IOCTL_BTH_DISCONNECT_DEVICE.");
+                        return true;
+                    }
+
+                    lastError = Marshal.GetLastWin32Error();
+                }
+                finally
+                {
+                    Win32Native.CloseHandle(radioHandle);
+                }
+
+                if (!Win32Native.BluetoothFindNextRadio(findHandle, out radioHandle))
+                {
+                    radioHandle = IntPtr.Zero;
+                }
+            }
+
+            // ERROR_DEVICE_NOT_CONNECTED (1167) or ERROR_NOT_FOUND (1168) is expected when subcmd 0x06 0x00
+            // already powered off the controller and closed the Bluetooth link cleanly.
+            if (lastError is 1167 or 1168)
+            {
+                log($"[PRO1] Windows Bluetooth link for {macLabel} is already disconnected.");
+            }
+            else if (lastError != 0)
+            {
+                log($"[PRO1] Windows Bluetooth IOCTL disconnect did not close {macLabel} (Win32 error {lastError}).");
+            }
+
+            return false;
+        }
+        catch (Exception ex)
+        {
+            log($"[PRO1] Windows Bluetooth IOCTL disconnect unavailable for {macLabel}: {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            if (findHandle != IntPtr.Zero)
+            {
+                try { Win32Native.BluetoothFindRadioClose(findHandle); } catch { /* ignored */ }
+            }
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Volatile.Read(ref _disposed)) return;
         Volatile.Write(ref _disposed, true);
+        bool wasConnected = Volatile.Read(ref _isConnected);
         Volatile.Write(ref _isConnected, false);
 
         if (_rumbleLoopCts is not null)
@@ -847,59 +1239,70 @@ public sealed class Pro1HidTransport : IControllerTransport
             _rumbleLoopCts.Dispose();
         }
 
-        // Send guaranteed neutral stop-rumble while writer handle is still open
-        FileStream? stopWriter;
+        FileStream? stopWriter = null;
+        bool writeGateHeld = false;
         await _writeGate.WaitAsync().ConfigureAwait(false);
+        writeGateHeld = true;
         try
         {
             stopWriter = _hidWriter;
-            if (stopWriter is not null)
-            {
-                try
+            await ExecuteDisconnectSequenceAsync(
+                bus: _bus,
+                wasConnected: wasConnected,
+                disconnectBluetoothOnDispose: DisconnectBluetoothOnDispose,
+                outputReportLen: _outputReportLen,
+                nextPacketNum: NextPacketNum,
+                writeReportAsync: stopWriter is null
+                    ? null
+                    : (report, ct) => stopWriter.WriteAsync(report, 0, report.Length, ct),
+                closeWriterAndReaderAsync: async () =>
                 {
-                    byte[] stopReport = Pro1ProtocolConstants.BuildNeutralRumbleReport(NextPacketNum(), _outputReportLen);
-                    using var stopCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
-                    await stopWriter.WriteAsync(stopReport, stopCts.Token).ConfigureAwait(false);
-                }
-                catch { /* best effort on disconnect/shutdown */ }
-
-                if (_bus == Pro1ConnectionBus.Usb)
-                {
-                    try
+                    if (stopWriter is not null)
                     {
-                        byte[] enableTimeoutReport = Pro1ProtocolConstants.BuildUsbCommandReport(
-                            Pro1ProtocolConstants.UsbCmdEnableTimeout,
-                            _outputReportLen);
-                        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
-                        await stopWriter.WriteAsync(enableTimeoutReport, timeoutCts.Token).ConfigureAwait(false);
+                        _hidWriter = null;
+                        try { await stopWriter.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
+                        stopWriter = null;
                     }
-                    catch { /* best effort on USB disconnect */ }
-                }
 
-                _hidWriter = null;
-                try { await stopWriter.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
-            }
+                    if (writeGateHeld)
+                    {
+                        _writeGate.Release();
+                        writeGateHeld = false;
+                    }
+
+                    if (_readLoopCts is not null)
+                    {
+                        _readLoopCts.Cancel();
+                        if (_readLoopTask is not null)
+                        {
+                            try { await _readLoopTask.ConfigureAwait(false); } catch { /* ignored */ }
+                        }
+                        _readLoopCts.Dispose();
+                    }
+
+                    // Completely close physical HID read handle immediately before host-side Bluetooth link cleanup.
+                    if (_hidReader is not null)
+                    {
+                        try { await _hidReader.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
+                        _hidReader = null;
+                    }
+                },
+                readLoopTask: _readLoopTask,
+                bluetoothAddress: _bluetoothAddress,
+                disconnectRadioLink: TryDisconnectWindowsBluetoothDevice,
+                log: _log).ConfigureAwait(false);
         }
         finally
         {
-            _writeGate.Release();
-        }
-
-        if (_readLoopCts is not null)
-        {
-            _readLoopCts.Cancel();
-            if (_readLoopTask is not null)
+            if (stopWriter is not null)
             {
-                try { await _readLoopTask.ConfigureAwait(false); } catch { /* ignored */ }
+                _hidWriter = null;
+                try { await stopWriter.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
             }
-            _readLoopCts.Dispose();
-        }
-
-        // Completely close physical HID read handle immediately so Steam / emulators regain clean access.
-        if (_hidReader is not null)
-        {
-            try { await _hidReader.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
-            _hidReader = null;
+            if (writeGateHeld)
+            {
+                _writeGate.Release();
+            }
         }
 
         _writeGate.Dispose();
@@ -931,6 +1334,9 @@ public sealed class Pro1HidTransport : IControllerTransport
 
         [StructLayout(LayoutKind.Sequential)]
         public struct SpDeviceInterfaceData { public int Size; public Guid InterfaceClassGuid; public int Flags; public IntPtr Reserved; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct BluetoothFindRadioParams { public int Size; }
 
         public static SafeFileHandle OpenDevice(string path, uint access, bool async) =>
             CreateFileW(path, access, 3u, IntPtr.Zero, 3u, async ? 0x40000000u : 0u, IntPtr.Zero);
@@ -995,10 +1401,38 @@ public sealed class Pro1HidTransport : IControllerTransport
         [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)] public static extern bool HidD_FreePreparsedData(IntPtr ppd);
         [DllImport("hid.dll")] public static extern int HidP_GetCaps(IntPtr ppd, out HidpCaps caps);
         [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)] public static extern bool HidD_GetProductString(SafeFileHandle h, byte[] buffer, int length);
+        [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)] public static extern bool HidD_GetSerialNumberString(SafeFileHandle h, byte[] buffer, int length);
         [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)] public static extern bool HidD_SetNumInputBuffers(SafeFileHandle h, int count);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern SafeFileHandle CreateFileW(string name, uint access, uint sharing, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool DeviceIoControl(
+            IntPtr hDevice,
+            uint dwIoControlCode,
+            ref ulong lpInBuffer,
+            uint nInBufferSize,
+            IntPtr lpOutBuffer,
+            uint nOutBufferSize,
+            out uint lpBytesReturned,
+            IntPtr lpOverlapped);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("bthprops.cpl", SetLastError = true)]
+        public static extern IntPtr BluetoothFindFirstRadio(ref BluetoothFindRadioParams findParams, out IntPtr radioHandle);
+
+        [DllImport("bthprops.cpl", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool BluetoothFindNextRadio(IntPtr findHandle, out IntPtr radioHandle);
+
+        [DllImport("bthprops.cpl", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool BluetoothFindRadioClose(IntPtr findHandle);
 
         [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_IDW(uint devInst, StringBuilder buf, int len, uint flags);
         [DllImport("cfgmgr32.dll")] private static extern int CM_Get_Parent(out uint parent, uint devInst, uint flags);

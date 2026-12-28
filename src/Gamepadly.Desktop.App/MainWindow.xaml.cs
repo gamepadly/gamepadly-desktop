@@ -76,7 +76,6 @@ public partial class MainWindow : Window
     private bool _guardBusy;
     private bool _settingsDirty;
     private bool _localScanNotFound;
-    private bool _userOverrodePro1Output;
     private bool _inSettingsView;
     private PairingControllerModel _selectedGuideModel = PairingControllerModel.Switch2Pro;
     private BridgeStatusSnapshot? _screenshotConnectedPreview;
@@ -262,7 +261,6 @@ public partial class MainWindow : Window
                     ClearLocalError();
                     _detectedUsbDevices = _service.GetConnectedUsbDevices();
                     _detectedPro1Devices = _service.GetConnectedPro1Devices();
-                    _userOverrodePro1Output = false;
                     modeChanged = true;
                 }
 
@@ -283,10 +281,28 @@ public partial class MainWindow : Window
                     SaveSettingsSafe();
                 }
             }
+            else if (_selectedGuideModel == PairingControllerModel.Switch1Pro)
+            {
+                _detectedPro1Devices = _service.GetConnectedPro1Devices();
+                DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
+                if (currentSel?.IsPro1 != true)
+                {
+                    PhysicalPro1Device? matchedPro1 = _detectedPro1Devices.FirstOrDefault(d =>
+                        _settings.ConnectionMode != ConnectionModePreference.Ble || d.Bus == Pro1ConnectionBus.Bluetooth);
+                    ClassicBluetoothPro1Candidate? matchedUnpaired = matchedPro1 is null
+                        ? _lastUnpairedPro1Candidates?.FirstOrDefault()
+                        : null;
+                    RebuildDeviceList(
+                        _lastBleCandidates,
+                        selectedBleAddress: null,
+                        selectedPro1HidPath: matchedPro1?.HidPath,
+                        selectedUnpairedPro1DeviceId: matchedUnpaired?.DeviceId);
+                }
+            }
             else if (_selectedGuideModel == PairingControllerModel.Switch2Pro)
             {
                 DeviceComboItem? currentSel = BleDeviceCombo.SelectedItem as DeviceComboItem;
-                if (currentSel?.IsJoyCon2 == true)
+                if (currentSel?.IsJoyCon2 == true || currentSel?.IsPro1 == true)
                 {
                     RebuildDeviceList(
                         _lastBleCandidates,
@@ -817,7 +833,8 @@ public partial class MainWindow : Window
                 string macSuffix = _lastUnpairedPro1Candidates.Count > 1 && unpaired.Address.Length >= 5
                     ? $" · {unpaired.Address[^5..]}"
                     : string.Empty;
-                string label = $"{displayName} (Bluetooth · {UiText.UnpairedTag}{macSuffix})";
+                string statusTag = unpaired.NeedsRePair ? "SYNC" : UiText.UnpairedTag;
+                string label = $"{displayName} (Bluetooth · {statusTag}{macSuffix})";
 
                 items.Add(new DeviceComboItem(
                     BleAddress: null,
@@ -948,17 +965,6 @@ public partial class MainWindow : Window
         {
             _initializing = prevInit;
         }
-    }
-
-    private bool IsDisconnectedPro1Targeted(bool showWiredRow, DeviceComboItem? selectedItem)
-    {
-        if (showWiredRow)
-        {
-            return _detectedUsbDevices.Count == 0 &&
-                   _detectedPro1Devices.Any(d => d.Bus == Pro1ConnectionBus.Usb);
-        }
-
-        return selectedItem?.IsPro1 == true;
     }
 
     private void SyncOutputProfileSelection(VirtualOutputProfile profile)
@@ -1202,7 +1208,7 @@ public partial class MainWindow : Window
         }
         else if (snap.Lifecycle == BridgeLifecycleState.Connected &&
                  snap.ActiveControllerKind == ControllerKind.Switch1Pro &&
-                 snap.ActiveOutputProfile == VirtualOutputProfile.Xbox360 &&
+                 !snap.IsDevVirtualUsbip &&
                  _conflictingInputApps.Count > 0)
         {
             advisory = UiText.FormatPro1ConflictHint(string.Join(", ", _conflictingInputApps.Take(2)));
@@ -1288,14 +1294,11 @@ public partial class MainWindow : Window
         ModeUsbRadio.ToolTip = joyCon2Selected ? UiText.GuideJoyCon2UsbTooltip : null;
         OutputProfileCombo.IsEnabled = (canEditConnection || (isConnected && !snap.IsDevVirtualUsbip)) && !_switchingOutputProfile;
 
-        bool isPro1Targeted = !isConnected && IsDisconnectedPro1Targeted(showWiredRow, selectedItem);
         VirtualOutputProfile displayedOutput = _switchingOutputProfile
             ? _settings.OutputProfile
             : isConnected && snap.ActiveOutputProfile.HasValue
                 ? snap.ActiveOutputProfile.Value
-                : isPro1Targeted && !_userOverrodePro1Output
-                    ? VirtualOutputProfile.Xbox360
-                    : _settings.OutputProfile;
+                : _settings.OutputProfile;
         SyncOutputProfileSelection(displayedOutput);
         FaceLayoutRow.Visibility = displayedOutput == VirtualOutputProfile.Xbox360
             ? Visibility.Visible
@@ -1395,6 +1398,9 @@ public partial class MainWindow : Window
         string? selectedPro1Path = null;
         ClassicBluetoothPro1Candidate? selectedUnpairedPro1 = null;
         JoyCon2ConnectTarget? selectedJoyCon2 = null;
+        ControllerKind? preferredControllerKind = _selectedGuideModel == PairingControllerModel.Switch1Pro
+            ? ControllerKind.Switch1Pro
+            : null;
         if (_settings.ConnectionMode != ConnectionModePreference.Usb)
         {
             DeviceComboItem? selected = BleDeviceCombo.SelectedItem as DeviceComboItem;
@@ -1403,11 +1409,13 @@ public partial class MainWindow : Window
             selectedUnpairedPro1 = selected?.UnpairedPro1;
             selectedJoyCon2 = selected?.JoyCon2Target;
 
-            if (selectedJoyCon2 is null &&
-                selectedAddr is null &&
-                selectedPro1Path is null &&
-                selectedUnpairedPro1 is null &&
-                _selectedGuideModel == PairingControllerModel.JoyCon2)
+            if (selectedJoyCon2 is not null || selectedAddr is not null)
+            {
+                preferredControllerKind = null;
+            }
+            else if (selectedPro1Path is null &&
+                     selectedUnpairedPro1 is null &&
+                     _selectedGuideModel == PairingControllerModel.JoyCon2)
             {
                 selectedJoyCon2 = new JoyCon2ConnectTarget(
                     LeftAddress: null,
@@ -1422,10 +1430,11 @@ public partial class MainWindow : Window
             explicitBleAddress: selectedAddr,
             ct: _connectCts.Token,
             explicitPro1HidPath: selectedPro1Path,
-            allowPro1ToPro1: _userOverrodePro1Output && _settings.OutputProfile == VirtualOutputProfile.SwitchPro1,
+            allowPro1ToPro1: true,
             explicitUnpairedPro1: selectedUnpairedPro1,
             explicitJoyCon2: selectedJoyCon2,
-            addressesFromFreshScan: fromFreshScan);
+            addressesFromFreshScan: fromFreshScan,
+            preferredControllerKind: preferredControllerKind);
     }
 
     private bool IsSelectionFromFreshScan(string? selectedBleAddress, JoyCon2ConnectTarget? selectedJoyCon2)
@@ -1488,7 +1497,7 @@ public partial class MainWindow : Window
             BridgeStatusSnapshot snap = _screenshotConnectedPreview ?? _service.GetSnapshot();
             if (snap.Lifecycle == BridgeLifecycleState.Connected &&
                 snap.ActiveControllerKind == ControllerKind.Switch1Pro &&
-                snap.ActiveOutputProfile == VirtualOutputProfile.Xbox360)
+                !snap.IsDevVirtualUsbip)
             {
                 IReadOnlyList<string> apps = EnvironmentGuard.FindConflictingInputApps(runningProcesses);
                 if (!apps.SequenceEqual(_conflictingInputApps, StringComparer.OrdinalIgnoreCase))
@@ -1850,8 +1859,8 @@ public partial class MainWindow : Window
                 scanDuration,
                 btScanCts.Token);
 
-            // Never let Classic Bluetooth prematurely abort BLE scanning: Switch 2 Pro / Joy-Con 2 BLE discovery
-            // must always get its full window unless BLE itself already matched or failed.
+            // Never let Classic Bluetooth prematurely abort BLE scanning unless the user explicitly targeted Switch Pro;
+            // Switch 2 Pro / Joy-Con 2 BLE discovery otherwise gets its full window.
             Task firstDone = await Task.WhenAny(bleTask, btTask);
             if (firstDone == bleTask)
             {
@@ -1869,6 +1878,13 @@ public partial class MainWindow : Window
                 {
                     btScanCts.Cancel();
                 }
+            }
+            else if (firstDone == btTask &&
+                     _selectedGuideModel == PairingControllerModel.Switch1Pro &&
+                     btTask.IsCompletedSuccessfully &&
+                     btTask.Result.Count > 0)
+            {
+                bleScanCts.Cancel();
             }
 
             IReadOnlyList<BleScanCandidate> bleFound = [];
@@ -2038,7 +2054,6 @@ public partial class MainWindow : Window
         _detectedUsbDevices = _service.GetConnectedUsbDevices();
         _detectedPro1Devices = _service.GetConnectedPro1Devices();
 
-        _userOverrodePro1Output = false;
         _settings = _settings with { ConnectionMode = mode };
         RebuildDeviceListPreservingSelection();
         SaveSettingsSafe();
@@ -2052,12 +2067,6 @@ public partial class MainWindow : Window
 
         BridgeStatusSnapshot snap = _screenshotConnectedPreview ?? _service.GetSnapshot();
         bool isConnected = snap.Lifecycle == BridgeLifecycleState.Connected;
-
-        bool showWiredRow = _settings.ConnectionMode == ConnectionModePreference.Usb;
-        bool isPro1Targeted = isConnected
-            ? snap.ActiveControllerKind == ControllerKind.Switch1Pro
-            : IsDisconnectedPro1Targeted(showWiredRow, BleDeviceCombo.SelectedItem as DeviceComboItem);
-        _userOverrodePro1Output = isPro1Targeted && choice.Profile == VirtualOutputProfile.SwitchPro1;
 
         _settings = _settings with { OutputProfile = choice.Profile };
         SaveSettingsSafe();
@@ -2196,13 +2205,10 @@ public partial class MainWindow : Window
         {
             if (item.IsPro1)
             {
-                // Visually default Switch 1 Pro selections to Xbox 360 via RefreshFromService()
-                // without overwriting the user's saved Switch 2 Pro preference on disk.
-                _userOverrodePro1Output = false;
+                // Preserve saved Switch 2 / Joy-Con 2 remembered addresses while targeting Switch 1 Pro.
             }
             else if (item.IsJoyCon2)
             {
-                _userOverrodePro1Output = false;
                 BridgeSettings updated = _settings;
                 if (!string.IsNullOrWhiteSpace(item.JoyCon2Target?.LeftAddress))
                 {
@@ -2224,7 +2230,6 @@ public partial class MainWindow : Window
             }
             else if (!string.IsNullOrWhiteSpace(item.BleAddress))
             {
-                _userOverrodePro1Output = false;
                 _settings = _settings with
                 {
                     LastBleAddress = item.BleAddress,
@@ -2237,7 +2242,6 @@ public partial class MainWindow : Window
             {
                 // User explicitly chose "Auto-discover nearby": clear all remembered wireless MACs
                 // (both Switch 2 Pro and Joy-Con 2) so old addresses can be forgotten cleanly.
-                _userOverrodePro1Output = false;
                 _settings = _settings.ClearRememberedWirelessDevices();
                 SaveSettingsSafe();
                 RebuildDeviceList(_lastBleCandidates);

@@ -58,7 +58,7 @@ internal static class Program
               --ble                    Connect wirelessly only (Switch 2 Pro / Joy-Con 2 BLE or paired Switch Pro BT)
               --usb                    Connect via wired USB-C only
               --controller <type>      Physical controller: auto | pro2 | pro1 | joycon2 (default: auto)
-              --output <profile>       Virtual output: xbox360 | pro1 (default: pro1 for Pro 2/Joy-Con 2, xbox360 for Pro 1)
+              --output <profile>       Virtual output: xbox360 | pro1 (default: pro1)
               --abxy <layout>          Xbox 360 face buttons: xbox (positional B->A, default) | nintendo (literal)
               --virtual-only           Attach virtual controller without a physical controller (driver test)
               --address <MAC>          Connect directly to a known Switch 2 Pro BLE MAC (e.g. AA:BB:CC:DD:EE:FF)
@@ -415,17 +415,15 @@ internal static class Program
                 Console.WriteLine("[MAIN] Running in --virtual-only mode (no physical controller required).");
             }
 
-            VirtualOutputProfile targetOutput = explicitOutput ?? (
-                transport?.ControllerKind == ControllerKind.Switch1Pro
-                    ? VirtualOutputProfile.Xbox360
-                    : VirtualOutputProfile.SwitchPro1);
+            VirtualOutputProfile targetOutput = explicitOutput ?? VirtualOutputProfile.SwitchPro1;
 
-            if (transport is not null && explicitOutput is null)
+            if (transport is not null)
             {
+                bool allowPro1ToPro1 = !(transport is Pro1HidTransport pro1 && pro1.IsDevVirtualUsbip);
                 targetOutput = BridgeControllerService.ResolveEffectiveOutputProfile(
                     transport.ControllerKind,
                     targetOutput,
-                    allowPro1ToPro1: false);
+                    allowPro1ToPro1: allowPro1ToPro1);
             }
 
             const string busId = "1-1";
@@ -586,6 +584,7 @@ internal static class Program
             }
             catch
             {
+                pro1.DisconnectBluetoothOnDispose = false;
                 await pro1.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
@@ -625,6 +624,7 @@ internal static class Program
                     }
                     catch
                     {
+                        pro1.DisconnectBluetoothOnDispose = false;
                         await pro1.DisposeAsync().ConfigureAwait(false);
                         throw;
                     }
@@ -652,6 +652,7 @@ internal static class Program
                 }
                 catch
                 {
+                    pro1.DisconnectBluetoothOnDispose = false;
                     await pro1.DisposeAsync().ConfigureAwait(false);
                     throw;
                 }

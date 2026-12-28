@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gamepadly.Desktop.Core\Gamepadly.Desktop.Core.csproj" />
+    <InternalsVisibleTo Include="Gamepadly.Desktop.Windows.Tests" />
   </ItemGroup>
 
 </Project>
