@@ -5,7 +5,7 @@ namespace Gamepadly.Desktop.Core.JoyCon2;
 
 /// <summary>
 /// Thread-safe state combiner that merges Left (057E:2067) and Right (057E:2066) Joy-Con 2 frames
-/// into a single unified <see cref="ControllerState"/> for virtual Xbox 360 or Switch Pro output.
+/// into a single <see cref="ControllerState"/> for Switch 2 Pro, Switch Pro or Xbox 360 output.
 /// Supports both paired (L + R) mode and single-side horizontal (sideways) mode with +/-90 deg stick rotation.
 /// </summary>
 public sealed class JoyCon2PairCombiner
@@ -27,6 +27,7 @@ public sealed class JoyCon2PairCombiner
     private bool _leftMouseSuppressed;
     private bool _rightMouseSuppressed;
     private bool _singleSideHorizontalMode = true;
+    private VirtualOutputProfile _outputProfile = VirtualOutputProfile.SwitchPro1;
     private ulong _sequence;
 
     public bool SingleSideHorizontalMode
@@ -38,14 +39,16 @@ public sealed class JoyCon2PairCombiner
     public bool LeftConnected { get { lock (_gate) return _leftConnected; } }
     public bool RightConnected { get { lock (_gate) return _rightConnected; } }
 
-    public bool IsSingleSideHorizontalActive
+    private bool UseSideways => !_outputProfile.IsSplit() && _singleSideHorizontalMode && (_leftConnected ^ _rightConnected);
+
+    public bool IsSingleSideHorizontalActive { get { lock (_gate) return UseSideways; } }
+
+    public ControllerState SetOutputProfile(VirtualOutputProfile profile)
     {
-        get
+        lock (_gate)
         {
-            lock (_gate)
-            {
-                return _singleSideHorizontalMode && (_leftConnected ^ _rightConnected);
-            }
+            _outputProfile = profile;
+            return BuildCombinedLocked(Stopwatch.GetTimestamp());
         }
     }
 
@@ -119,11 +122,35 @@ public sealed class JoyCon2PairCombiner
         }
     }
 
+    /// <summary>Preserve the vertical single-side controls and IMU regardless of companion presence.</summary>
+    public static ControllerState BuildSideState(JoyCon2SideFrame frame, bool suppressMouseActionButtons)
+    {
+        bool right = frame.Side == JoyCon2Side.Right;
+        var suppressed = right ? RightMouseActionButtons : LeftMouseActionButtons;
+        ushort center = ControllerState.AxisCenter;
+        return new ControllerState
+        {
+            Buttons = suppressMouseActionButtons ? frame.Buttons & ~suppressed : frame.Buttons,
+            LeftX = right || suppressMouseActionButtons ? center : frame.StickX,
+            LeftY = right || suppressMouseActionButtons ? center : frame.StickY,
+            RightX = !right || suppressMouseActionButtons ? center : frame.StickX,
+            RightY = !right || suppressMouseActionButtons ? center : frame.StickY,
+            RawSticks = right ? new(center, center, frame.RawStickX, frame.RawStickY)
+                              : new(frame.RawStickX, frame.RawStickY, center, center),
+            ImuValid = frame.ImuValid,
+            Imu = frame.Imu,
+            MotionTimestampUs = frame.MotionTimestampUs,
+            Optical = frame.Optical,
+            Battery = frame.Battery,
+            ReceivedTicks = frame.ReceivedTicks
+        };
+    }
+
     private ControllerState BuildCombinedLocked(long nowTicks)
     {
         ulong seq = ++_sequence;
 
-        if (_singleSideHorizontalMode && (_leftConnected ^ _rightConnected))
+        if (UseSideways)
         {
             if (_leftConnected && _hasLeftFrame)
             {
@@ -257,7 +284,7 @@ public sealed class JoyCon2PairCombiner
         };
     }
 
-    private static ControllerState BuildRightSideways(JoyCon2SideFrame f, bool mouseSuppressed, ulong seq)
+    private ControllerState BuildRightSideways(JoyCon2SideFrame f, bool mouseSuppressed, ulong seq)
     {
         // Holding Right Joy-Con 2 horizontally (magnetic rail on top, 90 deg CW):
         // Physical +Y (toward R/ZR) -> sideways +X (Right)
@@ -280,7 +307,8 @@ public sealed class JoyCon2PairCombiner
 
         if ((src & ControllerButtons.Plus) != 0) mapped |= ControllerButtons.Plus;
         if ((src & ControllerButtons.Home) != 0) mapped |= ControllerButtons.Home;
-        if ((src & ControllerButtons.C) != 0) mapped |= ControllerButtons.Minus;
+        if ((src & ControllerButtons.C) != 0)
+            mapped |= _outputProfile == VirtualOutputProfile.Switch2Pro ? ControllerButtons.C : ControllerButtons.Minus;
         if ((src & ControllerButtons.RightStick) != 0) mapped |= ControllerButtons.LeftStick;
 
         return new ControllerState

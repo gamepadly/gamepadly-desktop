@@ -128,6 +128,7 @@ public sealed class ControllerState
     public uint MotionTimestampUs { get; set; }
 
     public BatteryInfo Battery { get; set; } = BatteryInfo.Empty;
+    public OpticalMouseSample Optical { get; set; } = OpticalMouseSample.Empty;
     public bool HeadsetPresent { get; set; }
 
     public long ReceivedTicks { get; set; } = Stopwatch.GetTimestamp();

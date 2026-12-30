@@ -502,7 +502,7 @@ public sealed class WindowsRuntimeTests
             File.WriteAllText(path, """{"OutputProfile":"SwitchPro1","CButtonTarget":"R3"}""");
             var settings = BridgeSettingsStore.Load(path);
             Assert.Equal(VirtualOutputProfile.Switch2Pro, settings.GetOutputProfile(ControllerKind.Switch2Pro));
-            foreach (var profile in Enum.GetValues<VirtualOutputProfile>())
+            foreach (var profile in new[] { VirtualOutputProfile.Switch2Pro, VirtualOutputProfile.SwitchPro1, VirtualOutputProfile.Xbox360 })
             {
                 settings = settings.WithOutputProfile(ControllerKind.Switch2Pro, profile);
                 BridgeSettingsStore.Save(settings, path);
@@ -511,7 +511,7 @@ public sealed class WindowsRuntimeTests
                 Assert.Equal(profile, BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.Switch2Pro, profile));
                 Assert.Equal(BackButtonTarget.R3, restored.CButtonTarget);
                 Assert.Equal(VirtualOutputProfile.SwitchPro1, restored.GetOutputProfile(ControllerKind.Switch1Pro));
-                Assert.Equal(VirtualOutputProfile.SwitchPro1, restored.GetOutputProfile(ControllerKind.JoyCon2Pair));
+                Assert.Equal(VirtualOutputProfile.JoyCon2, restored.GetOutputProfile(ControllerKind.JoyCon2Pair));
             }
             File.WriteAllText(path, """{"OutputProfile":"Xbox360"}""");
             var xbox = BridgeSettingsStore.Load(path);
@@ -520,8 +520,8 @@ public sealed class WindowsRuntimeTests
             var native = BridgeSettingsStore.Load(path);
             Assert.Equal(VirtualOutputProfile.Switch2Pro, native.GetOutputProfile(ControllerKind.Switch2Pro));
             Assert.Equal(VirtualOutputProfile.Xbox360, native.GetOutputProfile(ControllerKind.Switch1Pro));
-            foreach (var kind in new[] { ControllerKind.Switch1Pro, ControllerKind.JoyCon2Pair })
-                Assert.Equal(VirtualOutputProfile.SwitchPro1, BridgeControllerService.ResolveEffectiveOutputProfile(kind, VirtualOutputProfile.Switch2Pro));
+            Assert.Equal(VirtualOutputProfile.SwitchPro1, BridgeControllerService.ResolveEffectiveOutputProfile(
+                ControllerKind.Switch1Pro, VirtualOutputProfile.Switch2Pro));
             Assert.Equal(VirtualOutputProfile.Xbox360, BridgeControllerService.ResolveEffectiveOutputProfile(
                 ControllerKind.Switch1Pro, VirtualOutputProfile.Switch2Pro, allowPro1ToPro1: false));
         }

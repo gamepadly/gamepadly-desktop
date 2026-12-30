@@ -10,13 +10,19 @@ using Windows.Foundation;
 
 namespace Gamepadly.Desktop.Windows.Transport;
 
+internal interface IJoyCon2Pair : IControllerTransport
+{
+    IControllerTransport? GetSide(JoyCon2Side side);
+    event Action<string?, string?>? PairMembershipChanged;
+}
+
 /// <summary>
 /// Dual-BLE WinRT transport for Nintendo Switch 2 Joy-Con 2 (Left 057E:2067 + Right 057E:2066).
-/// Combines both sides into a single virtual controller, supports seamless single-side sideways mode,
+/// Exposes each side separately or combines them with optional single-side sideways mode,
 /// independent Left/Right HD Rumble 2, background companion hot-join/reconnection,
 /// and double-locked optical mouse output via pure user-mode SendInput.
 /// </summary>
-public sealed class JoyCon2PairBleTransport : IControllerTransport
+public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
 {
     private readonly JoyCon2ReportParser _leftParser;
     private readonly JoyCon2ReportParser _rightParser;
@@ -64,6 +70,11 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
     public string TransportName => "BLE (WinRT)";
     public bool IsConnected => Volatile.Read(ref _isConnected);
 
+    IControllerTransport? IJoyCon2Pair.GetSide(JoyCon2Side side)
+    {
+        lock (_gate) return side == JoyCon2Side.Left ? _leftLink : _rightLink;
+    }
+
     public bool LeftConnected => _combiner.LeftConnected;
     public bool RightConnected => _combiner.RightConnected;
     public string? LeftAddress { get; private set; }
@@ -71,6 +82,8 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
     public BatteryInfo? LeftBattery => _combiner.LeftBattery;
     public BatteryInfo? RightBattery => _combiner.RightBattery;
     public bool IsMouseActiveOnSurface => _mouseEngine.IsAnySideActiveOnSurface;
+    private volatile ControllerState _currentState = ControllerState.Neutral();
+    internal ControllerState CurrentState => _currentState;
     public bool IsSingleSideHorizontalActive => _combiner.IsSingleSideHorizontalActive;
 
     public string DeviceDescription
@@ -124,7 +137,15 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
     public double RumbleGain
     {
         get => Volatile.Read(ref _rumbleGain);
-        set => Volatile.Write(ref _rumbleGain, double.IsFinite(value) ? Math.Clamp(value, 0.0, 2.0) : 1.0);
+        set
+        {
+            lock (_gate)
+            {
+                Volatile.Write(ref _rumbleGain, double.IsFinite(value) ? Math.Clamp(value, 0.0, 2.0) : 1.0);
+                if (_leftLink is not null) _leftLink.RumbleGain = _rumbleGain;
+                if (_rightLink is not null) _rightLink.RumbleGain = _rumbleGain;
+            }
+        }
     }
 
     public bool OpticalMouseEnabled
@@ -155,6 +176,8 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
         set => _mouseEngine.Sensitivity = value;
     }
 
+    internal void SetOutputProfile(VirtualOutputProfile profile) => PublishCombined(_combiner.SetOutputProfile(profile));
+
     public bool SingleSideHorizontalMode
     {
         get => _combiner.SingleSideHorizontalMode;
@@ -163,7 +186,7 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
             _combiner.SingleSideHorizontalMode = value;
             if (IsConnected)
             {
-                StateReceived?.Invoke(_combiner.GetCurrentCombinedState());
+                PublishCombined(_combiner.GetCurrentCombinedState());
             }
         }
     }
@@ -442,23 +465,24 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
     private bool AttachSideLink(JoyCon2Side side, JoyCon2SideBleLink link, bool requireConnectedSession)
     {
         link.FrameReceived += OnSideFrameReceived;
-        link.Disconnected += OnSideDisconnected;
+        link.LinkDisconnected += OnSideDisconnected;
 
         lock (_gate)
         {
             if (_disposed || (requireConnectedSession && !_isConnected) || !link.IsConnected)
             {
                 link.FrameReceived -= OnSideFrameReceived;
-                link.Disconnected -= OnSideDisconnected;
+                link.LinkDisconnected -= OnSideDisconnected;
                 return false;
             }
 
+            link.RumbleGain = RumbleGain;
             if (side == JoyCon2Side.Left)
             {
                 if (_leftLink is not null)
                 {
                     link.FrameReceived -= OnSideFrameReceived;
-                    link.Disconnected -= OnSideDisconnected;
+                    link.LinkDisconnected -= OnSideDisconnected;
                     return false;
                 }
                 _leftLink = link;
@@ -470,7 +494,7 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
                 if (_rightLink is not null)
                 {
                     link.FrameReceived -= OnSideFrameReceived;
-                    link.Disconnected -= OnSideDisconnected;
+                    link.LinkDisconnected -= OnSideDisconnected;
                     return false;
                 }
                 _rightLink = link;
@@ -494,7 +518,7 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
         return true;
     }
 
-    private void OnSideFrameReceived(JoyCon2SideFrame frame)
+    private void OnSideFrameReceived(JoyCon2SideBleLink link, JoyCon2SideFrame frame)
     {
         bool sideActiveOnSurface;
         bool shouldSignalMousePump = false;
@@ -554,8 +578,14 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
             SignalMousePump();
         }
 
-        ControllerState combined = _combiner.UpdateSideFrame(frame, suppressMouseActionButtons: sideActiveOnSurface);
-        StateReceived?.Invoke(combined);
+        link.PublishSideState(frame, sideActiveOnSurface);
+        PublishCombined(_combiner.UpdateSideFrame(frame, suppressMouseActionButtons: sideActiveOnSurface));
+    }
+
+    private void PublishCombined(ControllerState state)
+    {
+        _currentState = state;
+        StateReceived?.Invoke(state);
     }
 
     private void SignalMousePump()
@@ -645,26 +675,17 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
         }
     }
 
-    private void OnSideDisconnected(JoyCon2Side side, string reason)
+    private void OnSideDisconnected(JoyCon2SideBleLink dropped, string reason)
     {
-        JoyCon2SideBleLink? dropped;
+        JoyCon2Side side = dropped.Side;
         bool otherSideAlive;
         bool shouldNotifyAllDisconnected = false;
 
         lock (_gate)
         {
-            if (_disposed) return;
-
-            if (side == JoyCon2Side.Left)
-            {
-                dropped = _leftLink;
-                _leftLink = null;
-            }
-            else
-            {
-                dropped = _rightLink;
-                _rightLink = null;
-            }
+            if (_disposed || (side == JoyCon2Side.Left ? _leftLink : _rightLink) != dropped) return;
+            if (side == JoyCon2Side.Left) _leftLink = null;
+            else _rightLink = null;
 
             otherSideAlive = (_leftLink is not null && _leftLink.IsConnected) ||
                              (_rightLink is not null && _rightLink.IsConnected);
@@ -675,16 +696,13 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
             }
         }
 
-        if (dropped is not null)
+        Interlocked.Add(ref _archivedRumblePacketsSent, dropped.RumblePacketsSent);
+        dropped.FrameReceived -= OnSideFrameReceived;
+        dropped.LinkDisconnected -= OnSideDisconnected;
+        _ = Task.Run(async () =>
         {
-            Interlocked.Add(ref _archivedRumblePacketsSent, dropped.RumblePacketsSent);
-            dropped.FrameReceived -= OnSideFrameReceived;
-            dropped.Disconnected -= OnSideDisconnected;
-            _ = Task.Run(async () =>
-            {
-                try { await dropped.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
-            });
-        }
+            try { await dropped.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
+        });
 
         // Release any mouse buttons that were held by the dropped side under _mouseGate so the cursor never sticks.
         lock (_mouseGate)
@@ -715,8 +733,7 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
             }
         }
 
-        ControllerState updatedState = _combiner.SetSideConnected(side, false);
-        StateReceived?.Invoke(updatedState);
+        PublishCombined(_combiner.SetSideConnected(side, false));
 
         if (otherSideAlive)
         {
@@ -1003,6 +1020,10 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
                 }
                 return ValueTask.CompletedTask;
 
+            case RumbleCommandKind.Pro2RawHdRumble:
+                EnqueueHdRumble(command.Pro2HdRumble.Span);
+                return ValueTask.CompletedTask;
+
             case RumbleCommandKind.Pro1RawHdRumble:
                 byte[] pro1Raw02;
                 lock (_gate)
@@ -1013,27 +1034,25 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
                     }
                 }
 
-                if (left is not null && right is not null)
-                {
-                    left.EnqueueRaw02Rumble(pro1Raw02, gain);
-                    right.EnqueueRaw02Rumble(pro1Raw02, gain);
-                }
-                else if (left is not null)
-                {
-                    bool leftHasEffect = Pro2RumbleEncoder.HasActiveEffectInBlock(pro1Raw02.AsSpan(1, Pro2RumbleEncoder.SingleSideBlockSize));
-                    bool rightHasEffect = Pro2RumbleEncoder.HasActiveEffectInBlock(pro1Raw02.AsSpan(17, Pro2RumbleEncoder.SingleSideBlockSize));
-                    left.EnqueueRaw02Rumble(pro1Raw02, gain, sourceRightBlockOverride: !leftHasEffect && rightHasEffect ? true : null);
-                }
-                else if (right is not null)
-                {
-                    bool leftHasEffect = Pro2RumbleEncoder.HasActiveEffectInBlock(pro1Raw02.AsSpan(1, Pro2RumbleEncoder.SingleSideBlockSize));
-                    bool rightHasEffect = Pro2RumbleEncoder.HasActiveEffectInBlock(pro1Raw02.AsSpan(17, Pro2RumbleEncoder.SingleSideBlockSize));
-                    right.EnqueueRaw02Rumble(pro1Raw02, gain, sourceRightBlockOverride: !rightHasEffect && leftHasEffect ? false : null);
-                }
+                EnqueueHdRumble(pro1Raw02);
                 return ValueTask.CompletedTask;
 
             default:
                 return ValueTask.CompletedTask;
+        }
+
+        void EnqueueHdRumble(ReadOnlySpan<byte> packet)
+        {
+            // With one side connected, retain a cue addressed only to its missing companion.
+            bool? sourceRight = null;
+            if ((left is null) != (right is null))
+            {
+                bool l = Pro2RumbleEncoder.HasActiveEffectInBlock(packet.Slice(1, Pro2RumbleEncoder.SingleSideBlockSize));
+                bool r = Pro2RumbleEncoder.HasActiveEffectInBlock(packet.Slice(17, Pro2RumbleEncoder.SingleSideBlockSize));
+                if (l != r) sourceRight = r;
+            }
+            left?.EnqueueRaw02Rumble(packet, gain, sourceRight);
+            right?.EnqueueRaw02Rumble(packet, gain, sourceRight);
         }
     }
 
@@ -1125,12 +1144,12 @@ public sealed class JoyCon2PairBleTransport : IControllerTransport
         if (left is not null)
         {
             left.FrameReceived -= OnSideFrameReceived;
-            left.Disconnected -= OnSideDisconnected;
+            left.LinkDisconnected -= OnSideDisconnected;
         }
         if (right is not null)
         {
             right.FrameReceived -= OnSideFrameReceived;
-            right.Disconnected -= OnSideDisconnected;
+            right.LinkDisconnected -= OnSideDisconnected;
         }
 
         var cleanupTasks = new List<Task>(5);

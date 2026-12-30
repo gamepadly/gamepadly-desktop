@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Rumble;
 using Gamepadly.Desktop.Core.Usbip;
 
@@ -25,15 +26,21 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
     private const int StandardReportPeriodMs = 50;
     private const int SimpleReportKeepalivePeriodMs = 100; // 10Hz keepalive in configured 0x3F mode so DirectInput focus re-acquire stays centered
 
-    private const ControllerButtons SimpleReportButtonMask =
+    private ControllerButtons SimpleReportButtonMask =>
         ControllerButtons.B | ControllerButtons.A | ControllerButtons.Y | ControllerButtons.X |
         ControllerButtons.L | ControllerButtons.R | ControllerButtons.ZL | ControllerButtons.ZR |
         ControllerButtons.Minus | ControllerButtons.Plus |
         ControllerButtons.LeftStick | ControllerButtons.RightStick |
         ControllerButtons.Home | ControllerButtons.Capture |
-        ControllerButtons.DPadUp | ControllerButtons.DPadDown | ControllerButtons.DPadLeft | ControllerButtons.DPadRight;
+        ControllerButtons.DPadUp | ControllerButtons.DPadDown | ControllerButtons.DPadLeft | ControllerButtons.DPadRight |
+        (_side.HasValue ? ControllerButtons.LeftSL | ControllerButtons.LeftSR | ControllerButtons.RightSL |
+            ControllerButtons.RightSR : ControllerButtons.None);
 
-    private static readonly byte[] VirtualMacAddress = [0x98, 0xB6, 0xE9, 0x02, 0x00, 0x01];
+    private readonly JoyCon2Side? _side;
+    private readonly byte[] _deviceDescriptor = (byte[])SwitchPro1Descriptors.DeviceDescriptor.Clone();
+    private readonly string _product = SwitchPro1Descriptors.ProductString;
+    private readonly string _serial = SwitchPro1Descriptors.SerialNumberString;
+    private readonly byte[] _macAddress = [0x98, 0xB6, 0xE9, 0x02, 0x00, 0x01];
     private static readonly byte[] ConfigDescriptor = SwitchPro1Descriptors.BuildConfigurationDescriptor();
     private static readonly byte[] HidDescriptor = SwitchPro1Descriptors.BuildHidDescriptor();
 
@@ -67,8 +74,9 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
         (ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter, ControllerState.AxisCenter);
 
     public UsbipDeviceInfo Info { get; }
-    public VirtualOutputProfile OutputProfile => VirtualOutputProfile.SwitchPro1;
-    public string DeviceDisplayName => "Switch Pro (057E:2009)";
+    private byte ControllerType => _side switch { JoyCon2Side.Left => 1, JoyCon2Side.Right => 2, _ => 3 };
+    public VirtualOutputProfile OutputProfile => _side.HasValue ? VirtualOutputProfile.JoyCon1 : VirtualOutputProfile.SwitchPro1;
+    public string DeviceDisplayName => _side.HasValue ? _product : "Switch Pro (057E:2009)";
     public byte StatusCode => ReportMode;
 
     public byte ReportMode { get { lock (_stateGate) return _reportMode; } }
@@ -82,9 +90,21 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
     public event Action<byte>? PlayerLedChanged;
     public event Action<bool>? HostAttachmentChanged;
 
-    public VirtualSwitchPro1Device(string busId = "1-1", uint devNum = 1, Action<string>? log = null)
+    public VirtualSwitchPro1Device(string busId = "1-1", uint devNum = 1, Action<string>? log = null,
+        JoyCon2Side? side = null)
     {
         _log = log ?? (_ => { });
+        _side = side;
+        ushort productId = SwitchPro1Descriptors.ProductId;
+        if (side.HasValue)
+        {
+            bool right = side == JoyCon2Side.Right;
+            productId = (ushort)(right ? 0x2007 : 0x2006);
+            BinaryPrimitives.WriteUInt16LittleEndian(_deviceDescriptor.AsSpan(10), productId);
+            _product = right ? "Joy-Con (R)" : "Joy-Con (L)";
+            _serial = right ? "GPDR00000001" : "GPDL00000001";
+            _macAddress[5] = (byte)(right ? 3 : 2);
+        }
         Info = new UsbipDeviceInfo(
             Path: $"/sys/devices/gamepadly-desktop/{busId}",
             BusId: busId,
@@ -92,7 +112,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
             DevNum: devNum,
             Speed: UsbipProtocol.UsbSpeedFull,
             VendorId: SwitchPro1Descriptors.VendorId,
-            ProductId: SwitchPro1Descriptors.ProductId,
+            ProductId: productId,
             BcdDevice: SwitchPro1Descriptors.BcdDevice,
             DeviceClass: 0x00,
             DeviceSubClass: 0x00,
@@ -373,13 +393,13 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
         switch (descType)
         {
             case 0x01: // DEVICE
-                return UsbControlResult.Ok(SwitchPro1Descriptors.DeviceDescriptor);
+                return UsbControlResult.Ok(_deviceDescriptor);
 
             case 0x02: // CONFIGURATION
                 return UsbControlResult.Ok(ConfigDescriptor);
 
             case 0x03: // STRING
-                byte[]? str = SwitchPro1Descriptors.BuildStringDescriptor(descIndex);
+                byte[]? str = SwitchPro1Descriptors.BuildStringDescriptor(descIndex, _product, _serial);
                 return str is not null ? UsbControlResult.Ok(str) : UsbControlResult.Stall();
 
             case 0x21: // HID
@@ -427,11 +447,11 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                 reply[0] = 0x81;
                 reply[1] = 0x01;
                 reply[2] = 0x00;
-                reply[3] = 0x03; // Pro Controller
+                reply[3] = ControllerType;
                 // Switch Pro USB sends MAC bytes reversed in 0x81 0x01 reply
                 for (int i = 0; i < 6; i++)
                 {
-                    reply[4 + i] = VirtualMacAddress[5 - i];
+                    reply[4 + i] = _macAddress[5 - i];
                 }
                 EnqueuePriorityReply(reply);
                 _log("[PRO1] Host requested MAC/type (0x80 0x01)");
@@ -502,7 +522,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
             snapshot = _currentState.Clone();
             timer = NextTimerLocked();
         }
-        SwitchPro1HidReport.WriteStandardHeader(reply, 0x21, timer, snapshot);
+        SwitchPro1HidReport.WriteStandardHeader(reply, 0x21, timer, snapshot, _side);
         reply[13] = 0x80; // Default positive ACK without data payload
         reply[14] = subcmd;
 
@@ -521,9 +541,9 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                 reply[13] = 0x82;
                 reply[15] = 0x04; // Firmware major 4.00
                 reply[16] = 0x00; // Firmware minor
-                reply[17] = 0x03; // Pro Controller
+                reply[17] = ControllerType;
                 reply[18] = 0x02; // Unknown constant (always 0x02)
-                VirtualMacAddress.CopyTo(reply.AsSpan(19, 6));
+                _macAddress.CopyTo(reply.AsSpan(19, 6));
                 reply[25] = 0x01; // Unknown constant
                 reply[26] = 0x02; // Use SPI colors
                 break;
@@ -565,6 +585,12 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                     BinaryPrimitives.WriteUInt32LittleEndian(reply.AsSpan(15, 4), address);
                     reply[19] = length;
                     ReadVirtualSpiFlash(address, reply.AsSpan(20, length));
+                    if (_side.HasValue)
+                    {
+                        Span<byte> region = reply.AsSpan(20, length);
+                        CopyRegion(address, region, 0x6000, System.Text.Encoding.ASCII.GetBytes(_serial.PadRight(16, '0')));
+                        CopyRegion(address, region, 0x6012, [ControllerType]);
+                    }
                 }
                 break;
 
@@ -807,7 +833,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                     NextTimerLocked(),
                     _currentState,
                     _imuEnabled,
-                    _recentImu);
+                    _recentImu, _side);
             }
 
             if (_reportMode == 0x3F &&
@@ -831,14 +857,14 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                              (requestedReportId == 0x00 && !IsStandardStreamingLocked() && _reportMode == 0x3F);
             if (useSimple)
             {
-                return SwitchPro1HidReport.BuildSimpleReport(_currentState);
+                return SwitchPro1HidReport.BuildSimpleReport(_currentState, _side);
             }
 
             return SwitchPro1HidReport.BuildStandardReport(
                 NextTimerLocked(),
                 _currentState,
                 _imuEnabled,
-                _recentImu);
+                _recentImu, _side);
         }
     }
 
@@ -861,7 +887,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
                 NextTimerLocked(),
                 _currentState,
                 _imuEnabled,
-                _recentImu);
+                _recentImu, _side);
         }
     }
 
@@ -920,7 +946,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
         _lastSimpleAxes = (state.LeftX, state.LeftY, state.RightX, state.RightY);
         _simpleReportHasNonNeutralState = IsNonNeutralSimpleState(state);
         _simpleReportDeliveredSinceConfig = true;
-        return SwitchPro1HidReport.BuildSimpleReport(state);
+        return SwitchPro1HidReport.BuildSimpleReport(state, _side);
     }
 
     private static bool IsStandardReportMode(byte mode) =>
@@ -942,7 +968,7 @@ public sealed class VirtualSwitchPro1Device : IVirtualControllerDevice
         Math.Abs(current - last) >= 16 ||
         (current == ControllerState.AxisCenter && last != ControllerState.AxisCenter);
 
-    private static bool IsNonNeutralSimpleState(ControllerState s) =>
+    private bool IsNonNeutralSimpleState(ControllerState s) =>
         (s.Buttons & SimpleReportButtonMask) != ControllerButtons.None ||
         s.LeftX != ControllerState.AxisCenter ||
         s.LeftY != ControllerState.AxisCenter ||

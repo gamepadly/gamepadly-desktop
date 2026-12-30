@@ -276,6 +276,15 @@ public class JoyCon2Tests
         Assert.Equal((ushort)4095, rs.LeftY);
         Assert.Equal(ControllerButtons.X | ControllerButtons.R | ControllerButtons.Plus, rs.Buttons);
 
+        combiner.UpdateSideFrame(rightSideways with { Buttons = ControllerButtons.C });
+        Assert.Equal(ControllerButtons.C, combiner.SetOutputProfile(VirtualOutputProfile.Switch2Pro).Buttons);
+        Assert.True(combiner.IsSingleSideHorizontalActive);
+        var split = combiner.SetOutputProfile(VirtualOutputProfile.JoyCon2);
+        Assert.False(combiner.IsSingleSideHorizontalActive);
+        Assert.Equal(rightSideways.StickX, split.RightX);
+        Assert.Equal(ControllerButtons.Minus, combiner.SetOutputProfile(VirtualOutputProfile.SwitchPro1).Buttons);
+        Assert.Equal(ControllerButtons.Minus, combiner.SetOutputProfile(VirtualOutputProfile.Xbox360).Buttons);
+
         // Resting center (2048, 2048) must stay exact 2048 after sideways inversion (zero -16 XInput drift)
         var restingRight = rightSideways with { StickX = ControllerState.AxisCenter, StickY = ControllerState.AxisCenter };
         ControllerState rsRest = combiner.UpdateSideFrame(restingRight);

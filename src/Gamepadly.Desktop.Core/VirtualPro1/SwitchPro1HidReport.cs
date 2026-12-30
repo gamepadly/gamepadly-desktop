@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.JoyCon2;
 
 namespace Gamepadly.Desktop.Core.VirtualPro1;
 
@@ -15,7 +16,8 @@ public static class SwitchPro1HidReport
         Span<byte> report,
         byte reportId,
         byte timer,
-        ControllerState state)
+        ControllerState state,
+        JoyCon2Side? side = null)
     {
         report.Clear();
         report[0] = reportId;
@@ -24,6 +26,13 @@ public static class SwitchPro1HidReport
         report[2] = (byte)((state.Battery.ToPro1BatteryNibble() << 4) | 0x01);
 
         WriteStandardButtons(report.Slice(3, 3), state.Buttons);
+        if (side.HasValue)
+        {
+            bool right = side == JoyCon2Side.Right;
+            int bank = right ? 3 : 5;
+            if (state.IsPressed(right ? ControllerButtons.RightSR : ControllerButtons.LeftSR)) report[bank] |= 0x10;
+            if (state.IsPressed(right ? ControllerButtons.RightSL : ControllerButtons.LeftSL)) report[bank] |= 0x20;
+        }
         Pack12BitPair(report.Slice(6, 3), state.LeftX, state.LeftY);
         Pack12BitPair(report.Slice(9, 3), state.RightX, state.RightY);
         report[12] = 0x00; // Vibrator input report
@@ -33,24 +42,25 @@ public static class SwitchPro1HidReport
         byte timer,
         ControllerState state,
         bool imuEnabled,
-        ReadOnlySpan<ImuSample> recentImuSamples)
+        ReadOnlySpan<ImuSample> recentImuSamples,
+        JoyCon2Side? side = null)
     {
         byte[] report = new byte[StandardReportLength];
-        WriteStandardHeader(report, 0x30, timer, state);
+        WriteStandardHeader(report, 0x30, timer, state, side);
 
         if (imuEnabled && state.ImuValid)
         {
             for (int i = 0; i < 3; i++)
             {
                 ImuSample sample = i < recentImuSamples.Length ? recentImuSamples[i] : state.Imu;
-                WriteImuSample(report.AsSpan(13 + i * 12, 12), sample);
+                WriteImuSample(report.AsSpan(13 + i * 12, 12), sample, side == JoyCon2Side.Right);
             }
         }
 
         return report;
     }
 
-    public static byte[] BuildSimpleReport(ControllerState state)
+    public static byte[] BuildSimpleReport(ControllerState state, JoyCon2Side? side = null)
     {
         byte[] report = new byte[SimpleReportLength];
         report[0] = 0x3F;
@@ -71,6 +81,12 @@ public static class SwitchPro1HidReport
         if (state.IsPressed(ControllerButtons.Home)) buttons |= 1 << 12;
         if (state.IsPressed(ControllerButtons.Capture)) buttons |= 1 << 13;
 
+        if (side.HasValue)
+        {
+            bool right = side == JoyCon2Side.Right;
+            if (state.IsPressed(right ? ControllerButtons.RightSL : ControllerButtons.LeftSL)) buttons |= 1 << 14;
+            if (state.IsPressed(right ? ControllerButtons.RightSR : ControllerButtons.LeftSR)) buttons |= 1 << 15;
+        }
         BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(1, 2), buttons);
         report[3] = EncodeHat(state.Buttons);
 
@@ -138,9 +154,12 @@ public static class SwitchPro1HidReport
         GyroY: SafeNegate(body.GyroX),
         GyroZ: body.GyroZ);
 
-    private static void WriteImuSample(Span<byte> dest, ImuSample s)
+    private static void WriteImuSample(Span<byte> dest, ImuSample s, bool rightJoyCon)
     {
-        ImuSample pro1 = ToPro1ImuFrame(s);
+        // The original right Joy-Con sensor is mounted with Y and Z reversed.
+        ImuSample pro1 = rightJoyCon
+            ? new(s.AccelY, s.AccelX, SafeNegate(s.AccelZ), s.GyroY, s.GyroX, SafeNegate(s.GyroZ))
+            : ToPro1ImuFrame(s);
         BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(0, 2), pro1.AccelX);
         BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(2, 2), pro1.AccelY);
         BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(4, 2), pro1.AccelZ);

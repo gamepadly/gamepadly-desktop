@@ -11,6 +11,7 @@ internal sealed class Switch2ProReport
 {
     private uint _frame;
     private int _sample;
+    private OpticalMouseSample _lastOptical;
     private Quaternion _orientation = Quaternion.Identity;
 
     public byte[] Build(ControllerState state, byte id, byte features, bool advance)
@@ -24,10 +25,18 @@ internal sealed class Switch2ProReport
         if (id == 0x05)
         {
             BinaryPrimitives.WriteUInt32LittleEndian(report.AsSpan(1), _frame * 4);
-            report[5] = Bits(b, Y, X, B, A, None, None, R, ZR);
+            report[5] = Bits(b, Y, X, B, A, RightSR, RightSL, R, ZR);
             report[6] = Bits(b, Minus, Plus, RightStick, LeftStick, Home, Capture, C);
-            report[7] = Bits(b, DPadDown, DPadUp, DPadRight, DPadLeft, None, None, L, ZL);
+            report[7] = Bits(b, DPadDown, DPadUp, DPadRight, DPadLeft, LeftSR, LeftSL, L, ZL);
             report[8] = Bits(b, GripRight, GripLeft);
+            if ((features & 0x10) != 0 && state.Optical.Valid)
+            {
+                var o = state.Optical;
+                BinaryPrimitives.WriteInt16LittleEndian(report.AsSpan(17), o.RawX);
+                BinaryPrimitives.WriteInt16LittleEndian(report.AsSpan(19), o.RawY);
+                BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(21), o.Quality);
+                BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(23), o.Distance);
+            }
             BinaryPrimitives.WriteUInt16LittleEndian(report.AsSpan(32), battery.VoltageMillivolts);
             report[34] = (byte)(battery.Charging ? 0x30 : battery.ExternalPower ? 0x20 : 0);
             if (motion)
@@ -45,6 +54,29 @@ internal sealed class Switch2ProReport
             report[1] = (byte)_frame;
             report[2] = (byte)(((battery.HasLevel ? battery.LevelNineScale : 9) << 2) |
                 (battery.Charging ? 2 : 0) | (battery.ExternalPower ? 1 : 0));
+            if (id is 7 or 8)
+            {
+                bool right = id == 8;
+                report[3] = right
+                    ? Bits(b, B, A, Y, X, R, ZR, Plus, RightStick)
+                    : Bits(b, DPadDown, DPadRight, DPadLeft, DPadUp, L, ZL, Minus, LeftStick);
+                report[4] = right
+                    ? Bits(b, Home, None, None, None, C, None, RightSR, RightSL)
+                    : Bits(b, Capture, None, None, None, None, None, LeftSR, LeftSL);
+                report[5] = 7;
+                SwitchPro1HidReport.Pack12BitPair(report.AsSpan(6),
+                    right ? state.RightX : state.LeftX, right ? state.RightY : state.LeftY);
+                report[9] = (byte)((features & 0x20) != 0 ? 0x38 : 0x30);
+                WriteRelativeMouse(report.AsSpan(10), state.Optical, features, advance);
+                if (motion)
+                {
+                    // The right side reserves an extra byte for NFC status.
+                    int lengthOffset = right ? 16 : 15;
+                    report[lengthOffset] = 30;
+                    WriteMotion(report.AsSpan(lengthOffset + 1, 30), state.Imu, advance);
+                }
+                return report;
+            }
             report[3] = Bits(b, B, A, Y, X, R, ZR, Plus, RightStick);
             report[4] = Bits(b, DPadDown, DPadRight, DPadLeft, DPadUp, L, ZL, Minus, LeftStick);
             report[5] = Bits(b, Home, Capture, GripRight, GripLeft, C);
@@ -62,6 +94,22 @@ internal sealed class Switch2ProReport
         return report;
     }
 
+    private void WriteRelativeMouse(Span<byte> data, OpticalMouseSample sample, byte features, bool advance)
+    {
+        if ((features & 0x10) == 0 || !sample.Valid)
+        {
+            if (advance) _lastOptical = default;
+            return;
+        }
+        if (_lastOptical.Valid)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(data, unchecked((short)(sample.RawX - _lastOptical.RawX)));
+            BinaryPrimitives.WriteInt16LittleEndian(data[2..], unchecked((short)(sample.RawY - _lastOptical.RawY)));
+        }
+        data[4] = (byte)Math.Min((int)sample.Distance, 255);
+        if (advance) _lastOptical = sample;
+    }
+
     private static byte Bits(ControllerButtons buttons, params ReadOnlySpan<ControllerButtons> order)
     {
         byte value = 0;
@@ -70,7 +118,7 @@ internal sealed class Switch2ProReport
         return value;
     }
 
-    // Report 0x09 carries orientation instead of gyro counts. The host recovers angular
+    // The model-specific report carries orientation instead of gyro counts. The host recovers angular
     // velocity from successive rotations at 800 sensor samples per 250 USB reports.
     private void WriteMotion(Span<byte> data, ImuSample m, bool advance)
     {

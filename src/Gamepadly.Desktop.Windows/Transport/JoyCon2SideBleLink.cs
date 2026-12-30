@@ -4,6 +4,8 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
+using Gamepadly.Desktop.Core.Rumble;
+using Gamepadly.Desktop.Core.Transport;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 
@@ -15,7 +17,7 @@ namespace Gamepadly.Desktop.Windows.Transport;
 /// subscribes to 63-byte FD2 notifications, and drives the side-specific HD Rumble 2 characteristic
 /// (Left 289326cb 21B, Right fa19b0fb 17B) on a serialized background writer loop.
 /// </summary>
-internal sealed class JoyCon2SideBleLink : IAsyncDisposable
+internal sealed class JoyCon2SideBleLink : IControllerTransport
 {
     private readonly JoyCon2Side _side;
     private readonly JoyCon2ReportParser _parser;
@@ -71,8 +73,16 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
     public double InputRateHz => Volatile.Read(ref _inputRateHz);
     public long RumblePacketsSent => Interlocked.Read(ref _rumblePacketsSent);
 
-    public event Action<JoyCon2SideFrame>? FrameReceived;
-    public event Action<JoyCon2Side, string>? Disconnected;
+    public ControllerKind ControllerKind => ControllerKind.JoyCon2Pair;
+    public ControllerCapabilities Capabilities => ControllerCapabilities.JoyCon2Pair;
+    public string TransportName => "BLE (WinRT)";
+    public string DeviceDescription => _side == JoyCon2Side.Left ? "Joy-Con 2 (L)" : "Joy-Con 2 (R)";
+    public double RumbleGain { get; set; } = 1;
+    private readonly Switch1ToPro2RumbleTranslator _translator = new();
+    public event Action<ControllerState>? StateReceived;
+    public event Action<string>? Disconnected;
+    public event Action<JoyCon2SideBleLink, JoyCon2SideFrame>? FrameReceived;
+    public event Action<JoyCon2SideBleLink, string>? LinkDisconnected;
 
     public JoyCon2SideBleLink(JoyCon2Side side, JoyCon2ReportParser parser, Action<string>? log = null)
     {
@@ -588,7 +598,7 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
         {
             _log($"[{Tag}] First-second telemetry: rate={InputRateHz:F1}Hz, fd2Len={payload.Length}, rawStick=({frame.RawStickX},{frame.RawStickY}), imuValid={frame.ImuValid}, accel=({frame.Imu.AccelX},{frame.Imu.AccelY},{frame.Imu.AccelZ}), optValid={frame.Optical.Valid}, optDist={frame.Optical.Distance}, optQual={frame.Optical.Quality}, bat={frame.Battery.ApproximatePercent}%({frame.Battery.VoltageMillivolts}mV)");
         }
-        FrameReceived?.Invoke(frame);
+        FrameReceived?.Invoke(this, frame);
     }
 
     private async Task RunSilentLinkWatchdogAsync(CancellationToken ct)
@@ -609,7 +619,7 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
                         Volatile.Write(ref _isConnected, false);
                         Volatile.Write(ref _inputRateHz, 0.0);
                         _log($"[{Tag}] FD2 stream silent for {silentSec:F1}s; treating BLE link as disconnected.");
-                        Disconnected?.Invoke(_side, $"{Tag} BLE stream timed out");
+                        NotifyDisconnected($"{Tag} BLE stream timed out");
                     }
                     break;
                 }
@@ -644,8 +654,52 @@ internal sealed class JoyCon2SideBleLink : IAsyncDisposable
             Volatile.Write(ref _isConnected, false);
             Volatile.Write(ref _inputRateHz, 0.0);
             _log($"[{Tag}] Link disconnected.");
-            Disconnected?.Invoke(_side, $"{Tag} BLE link disconnected");
+            NotifyDisconnected($"{Tag} BLE link disconnected");
         }
+    }
+
+    private void NotifyDisconnected(string reason)
+    {
+        StateReceived?.Invoke(ControllerState.Neutral());
+        Disconnected?.Invoke(reason);
+        LinkDisconnected?.Invoke(this, reason);
+    }
+
+    public void PublishSideState(JoyCon2SideFrame frame, bool mouseActive) =>
+        StateReceived?.Invoke(JoyCon2PairCombiner.BuildSideState(frame, mouseActive));
+
+    public void ResetRumbleState()
+    {
+        lock (_translator) _translator.Reset();
+    }
+
+    public ValueTask SendNeutralRumbleAsync(CancellationToken ct) => SendNeutralRumbleDirectAsync(ct);
+
+    public ValueTask SendRumbleAsync(RumbleCommand command, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        switch (command.Kind)
+        {
+            case RumbleCommandKind.Neutral:
+                EnqueueNeutralRumble();
+                break;
+            case RumbleCommandKind.Pro2RawHdRumble:
+                EnqueueRaw02Rumble(command.Pro2HdRumble.Span, RumbleGain);
+                break;
+            case RumbleCommandKind.Pro1RawHdRumble:
+                byte[] packet;
+                lock (_translator)
+                {
+                    if (!_translator.TryTranslate(command.Pro1HdRumble8.Span, out packet, out _))
+                        break;
+                }
+                // A standalone host can address either block. Route it only to this physical side.
+                bool left = Pro2RumbleEncoder.HasActiveEffectInBlock(packet.AsSpan(1, 16));
+                bool right = Pro2RumbleEncoder.HasActiveEffectInBlock(packet.AsSpan(17, 16));
+                EnqueueRaw02Rumble(packet, RumbleGain, left != right ? right : null);
+                break;
+        }
+        return ValueTask.CompletedTask;
     }
 
     public void EnqueueRaw02Rumble(ReadOnlySpan<byte> raw02Report, double gain, bool? sourceRightBlockOverride = null)

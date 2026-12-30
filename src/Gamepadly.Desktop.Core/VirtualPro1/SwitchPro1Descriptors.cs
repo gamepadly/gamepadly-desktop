@@ -219,12 +219,12 @@ public static class SwitchPro1Descriptors
         return desc;
     }
 
-    public static byte[]? BuildStringDescriptor(byte index) => index switch
+    public static byte[]? BuildStringDescriptor(byte index, string product = ProductString, string serial = SerialNumberString) => index switch
     {
         0 => [4, 0x03, 0x09, 0x04], // en-US (0x0409)
         1 => EncodeUsbString(ManufacturerString),
-        2 => EncodeUsbString(ProductString),
-        3 => EncodeUsbString(SerialNumberString),
+        2 => EncodeUsbString(product),
+        3 => EncodeUsbString(serial),
         _ => null
     };
 

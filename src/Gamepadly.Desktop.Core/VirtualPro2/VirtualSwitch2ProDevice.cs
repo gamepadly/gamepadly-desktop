@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Rumble;
 using Gamepadly.Desktop.Core.Usbip;
@@ -13,7 +14,8 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
     private const int NativeStartupGraceMs = 350;
     private readonly object _gate = new();
     private ControllerState _state = ControllerState.Neutral();
-    private Switch2ProCommands _commands = new();
+    private readonly Switch2ProDescriptors _model;
+    private Switch2ProCommands _commands;
     private Switch2ProReport _reports = new();
     private Channel<byte[]> _replies = NewReplyQueue();
     private ReadOnlyMemory<byte> _tail;
@@ -25,8 +27,8 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
     private bool _disposed;
 
     public UsbipDeviceInfo Info { get; }
-    public VirtualOutputProfile OutputProfile => VirtualOutputProfile.Switch2Pro;
-    public string DeviceDisplayName => "Switch 2 Pro (057E:2069)";
+    public VirtualOutputProfile OutputProfile => _model.Side.HasValue ? VirtualOutputProfile.JoyCon2 : VirtualOutputProfile.Switch2Pro;
+    public string DeviceDisplayName => _model.Side.HasValue ? _model.Product : "Switch 2 Pro (057E:2069)";
     public byte StatusCode { get { lock (_gate) return _commands.ReportId; } }
     public bool ImuEnabled { get { lock (_gate) return (_commands.Features & 4) != 0; } }
     public byte PlayerLedMask { get { lock (_gate) return _commands.PlayerLeds; } }
@@ -35,11 +37,18 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
     public event Action<byte>? PlayerLedChanged;
     public event Action<bool>? HostAttachmentChanged;
 
-    public VirtualSwitch2ProDevice(string busId = "1-1", uint devNum = 1)
+    public VirtualSwitch2ProDevice(string busId = "1-1", uint devNum = 1, JoyCon2Side? side = null)
     {
+        _model = side switch
+        {
+            JoyCon2Side.Left => Switch2ProDescriptors.Left,
+            JoyCon2Side.Right => Switch2ProDescriptors.Right,
+            _ => Switch2ProDescriptors.Pro
+        };
+        _commands = new(_model);
         Info = new UsbipDeviceInfo($"/sys/devices/gamepadly-desktop/{busId}", busId, 1, devNum,
-            UsbipProtocol.UsbSpeedFull, Pro2ProtocolConstants.VendorId, Pro2ProtocolConstants.ProductId,
-            Switch2ProDescriptors.Revision, 0xEF, 2, 1, 1, 1, 2, [(3, 0, 0), (0xFF, 0, 0)]);
+            UsbipProtocol.UsbSpeedFull, Pro2ProtocolConstants.VendorId, _model.ProductId,
+            _model.Revision, 0xEF, 2, 1, 1, 1, 2, [(3, 0, 0), (0xFF, 0, 0)]);
     }
 
     public void UpdateInputState(ControllerState state)
@@ -59,11 +68,11 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
                     (0, 0) => [(byte)(setup.Recipient == 0 ? 1 : 0), 0], // GET_STATUS
                     (0, 8) => [_configuration],
                     (0, 10) => [0],
-                    (1, 1) when setup.ValueLow is 0 or 5 or 9 => _reports.Build(_state,
+                    (1, 1) when setup.ValueLow is 0 or 5 || setup.ValueLow == _model.InputId => _reports.Build(_state,
                         setup.ValueLow == 0 ? _commands.ReportId : setup.ValueLow, _commands.Features, advance: false),
                     (1, 2) => [_idle],
                     (1, 3) => [1],
-                    _ => Switch2ProDescriptors.Get(setup)
+                    _ => _model.Get(setup)
                 };
             }
             return bytes is null ? UsbControlResult.Stall() :
@@ -85,8 +94,9 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
             case (1, 10):
                 lock (_gate) _idle = setup.ValueHigh;
                 break;
-            case (1, 9) when setup.ValueLow == 2:
-                if (outData.Length is 32 or 63) HandleEndpointOut(1, [2, .. outData]);
+            case (1, 9) when setup.ValueLow == _model.OutputId:
+                if (outData.Length == 63 || outData.Length == (_model.Side.HasValue ? 16 : 32))
+                    HandleEndpointOut(1, [_model.OutputId, .. outData]);
                 else HandleEndpointOut(1, outData);
                 break;
             default:
@@ -99,7 +109,16 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
     {
         if (endpointNumber == 1)
         {
-            if (Pro2RumbleEncoder.HasKnownBlocks(data) && data[0] == 2)
+            if (_model.Side is { } side)
+            {
+                if (data.Length >= 17 && data[0] == 1 && Pro2RumbleEncoder.IsKnownBlockHeader(data[1]))
+                {
+                    byte[] pair = Pro2RumbleEncoder.BuildNeutralUsbReport(0);
+                    data.Slice(1, 16).CopyTo(pair.AsSpan(side == JoyCon2Side.Right ? 17 : 1));
+                    RumbleCommandReceived?.Invoke(RumbleCommand.FromPro2HdRumble(pair));
+                }
+            }
+            else if (Pro2RumbleEncoder.HasKnownBlocks(data) && data[0] == 2)
                 RumbleCommandReceived?.Invoke(RumbleCommand.FromPro2HdRumble(data));
             return 0;
         }
@@ -162,7 +181,7 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
                 started = _started.Task;
                 allowHidStart = _configuration == 1 && _commands.Streaming is null;
             }
-            // Give native clients first choice of report format. Starting 0x09 immediately
+            // Give native clients first choice of report format. Starting HID immediately
             // can queue stale packets in Windows before a WinUSB client selects 0x05.
             if (allowHidStart && await Task.WhenAny(started,
                     Task.Delay(NativeStartupGraceMs, cancellationToken)).ConfigureAwait(false) != started)
@@ -230,7 +249,7 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
         _started = NewStartSignal();
         _replies = NewReplyQueue();
         _reports = new();
-        _commands = new();
+        _commands = new(_model);
         _configuration = _idle = 0;
     }
 

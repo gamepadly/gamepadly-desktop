@@ -1161,17 +1161,26 @@ public partial class MainWindow : Window
             bool isXbox360 = displayedOutput == VirtualOutputProfile.Xbox360;
             string virtualTag = displayedOutput switch
             {
+                VirtualOutputProfile.JoyCon2 => "JC2",
+                VirtualOutputProfile.JoyCon1 => "JC1",
                 VirtualOutputProfile.Switch2Pro => "Pro 2",
                 VirtualOutputProfile.Xbox360 => "Xbox 360",
                 _ => "Pro 1"
             };
-            MetricVirtualValue.Text = _switchingOutputProfile
-                ? "…"
-                : snap.VirtualVhciPort.HasValue
-                    ? $"{virtualTag} #{snap.VirtualVhciPort.Value}"
-                    : isXbox360
-                        ? virtualTag
-                        : $"{virtualTag} · 0x{snap.VirtualReportMode:X2}";
+            MetricVirtualValue.Text = displayedOutput switch
+            {
+                _ when _switchingOutputProfile => "…",
+                _ when displayedOutput.IsSplit() => (snap.JoyCon2LeftOutput, snap.JoyCon2RightOutput) switch
+                {
+                    (true, true) => $"{virtualTag} × 2",
+                    (true, false) => $"{virtualTag} L",
+                    (false, true) => $"{virtualTag} R",
+                    _ => "…"
+                },
+                _ when snap.VirtualVhciPort is int port => $"{virtualTag} #{port}",
+                _ when isXbox360 => virtualTag,
+                _ => $"{virtualTag} · 0x{snap.VirtualReportMode:X2}"
+            };
             MetricGyroValue.Text = isXbox360
                 ? "—"
                 : snap.ImuEnabled ? UiText.GyroOn : UiText.GyroIdle;
@@ -1325,7 +1334,7 @@ public partial class MainWindow : Window
         JoyCon2MouseActiveBadge.Visibility = showJoyCon2 && snap.JoyCon2MouseActive
             ? Visibility.Visible
             : Visibility.Collapsed;
-        JoyCon2SidewaysRow.Visibility = showJoyCon2 && (snap.JoyCon2LeftConnected ^ snap.JoyCon2RightConnected)
+        JoyCon2SidewaysRow.Visibility = showJoyCon2 && !displayedOutput.IsSplit() && (snap.JoyCon2LeftConnected ^ snap.JoyCon2RightConnected)
             ? Visibility.Visible
             : Visibility.Collapsed;
         JoyCon2MouseSpeedRow.Visibility = showJoyCon2 ? Visibility.Visible : Visibility.Collapsed;
@@ -2038,6 +2047,7 @@ public partial class MainWindow : Window
             return;
         }
         _settings = _settings with { AntiCheatAutoPause = AntiCheatAutoPauseCheck.IsChecked == true };
+        _service.SetAutoPause(_settings.AntiCheatAutoPause);
         SaveSettingsSafe();
     }
 

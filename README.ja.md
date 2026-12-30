@@ -60,7 +60,9 @@
    - **Switch 2 Pro（無線 BLE / USB-C）**：上部の **シンクロボタン** を上部ランプが点滅するまで長押しし、アプリで **接続**（または **スキャン**）をクリックします。Windows の標準 Bluetooth 設定からペアリングする必要がなく、Switch 2 本体とのペアリング情報も上書きされません。USB-C 接続時は、Steam がインターフェースを占有しないよう事前に Steam を終了してください。
    - **Joy-Con 2（無線 BLE 専用：L + R 合体 / 横持ちモード / 光学マウス）**：L・R を本体から外し、**側面シンクロボタン** を順次または同時に長押しして **接続** をクリックします。2 本合体、片手の **横持ちモード**、片側の途中参加・再接続に加え、アプリ内の **光学マウス** トグルでマウス操作を切り替えられます。
    - **Switch Pro（初代・クラシック Bluetooth / USB-C）**：初めてペアリングするときは、上部の **シンクロボタン** を長押しして **接続** をクリックします。Windows でペアリングし直すときは、シンクロボタンを長押しして **スキャン** をクリックし、**SYNC** と表示された対象のコントローラーを選んで **接続** をクリックします。ゲーム機とのペアリングを維持するには USB-C で接続してください。古い Bluetooth 検出情報は除外され、SPI の補正データは読み取り専用で使用されます。
-4. **出力モードを選ぶ**。このブランチからビルドしたアプリでは、Switch 2 Pro を接続すると、初期設定では **Switch 2 Pro** として出力されます。**Switch Pro** と **Xbox 360（XInput）** にも切り替えられます。初代 Switch Pro と Joy-Con 2 では、この 2 種類から選べます。入力の確認には **[gamepadly.com/ja](https://gamepadly.com/ja)** をご利用ください。
+4. **出力モードを選ぶ**。このブランチからビルドしたアプリでは、機種ごとに出力設定を保存します。Switch 2 Pro と初代 Switch Pro はそれぞれ同じ機種として出力されます。どの機種でも **Switch Pro** と **Xbox 360（XInput）** を選べます。入力の確認には [gamepadly.com/ja](https://gamepadly.com/ja) をご利用ください。
+
+**Joy-Con 2** の初期設定は **Joy-Con 2 (L / R)** です。左右が別々のデバイスとして認識され、片方だけでも使えます。初代にのみ対応するエミュレーターでは **Joy-Con (L / R)** を選んでください。どちらもスティック、SL・SR ボタン、モーション操作、振動が左右で独立しています。左右を 1 台のコントローラーとして使うには、**Switch 2 Pro**、**Switch Pro**、**Xbox 360** のいずれかを選びます。いずれも片方だけ接続すると横持ちに切り替えられます。右の C ボタンは、Joy-Con 2 または Switch 2 Pro で出力すると独立したボタンとして使えます。
 
 ## 主な機能
 
@@ -70,7 +72,7 @@
 | **Joy-Con 2（L + R・光学マウス）** | 無線 BLE 左右同時ペアリング、片手の横持ちモード、片側接続ステータス表示と途中参加；約 67Hz の BLE 光学デルタを約 200Hz（5ms）のゼロ慣性サブフレームへ補間出力する左右独立光学マウス（近接＋レール重力二重判定による誤動作防止付き） |
 | **Switch Pro 初代（Bluetooth / USB-C）** | アプリ内クラシック Bluetooth 検索・ペアリング（古い Windows キャッシュを除外）および USB-C HID 接続、読み取り専用 SPI スティック・IMU 補正 |
 | **ペアリングガイドアニメーション** | Switch 2 Pro（無線・USB-C）・Switch Pro（無線・USB-C）・Joy-Con 2（無線）の操作手順をメイン画面内にベクターアニメーションで常時ガイド |
-| **接続中の出力切り替え** | Switch 2 Pro の出力設定は他の機種と分けて保存されます。Xbox 360 モードでは ABXY の配置を位置またはボタンの表記に合わせられます |
+| **接続中の出力切り替え** | コントローラーを接続したまま切り替えられます。Xbox 360 モードでは ABXY の配置を位置またはボタンの表記に合わせられます |
 | **6軸モーション &amp; HD振動** | 2 秒静止のジャイロゼロ点補正、Switch Pro から Switch 2 / Joy-Con 2 へのリアルタイム HD振動変換、XInput 振動合成（安全振幅上限および終了・スリープ時の無振動停止パケット送信付き） |
 | **アンチチート自動解除** | VALORANT や League of Legends などの厳格なカーネルアンチチート搭載タイトルの起動を検知すると、仮想 USB コントローラーを自動切断・解放し、起動中の再接続を防止 |
 | **10 言語 UI・診断ログ・自動更新** | 日本語を含む 10 言語 UI、PC スリープ時の自動切断保護、ローカルローテーションログ（`%LocalAppData%\GamepadlyDesktop\desktop.log`）、SHA-256 検証付きアップデート |
@@ -92,7 +94,9 @@
 Switch 1 Pro / Switch 2 Pro / Joy-Con 2 (WinRT BLE / Classic BT / USB-C)
   └─► Gamepadly Desktop (単一トレイ常駐プロセス、127.0.0.1 USB/IP v1.1.1 サーバー)
         ├─► usbip-win2 (Microsoft WHQL 署名、BSD-2-Clause 仮想 USB ドライバ)
-        │     ├─► 仮想 Switch 2 Pro (057E:2069、Switch 2 Pro 接続時のみ)
+        │     ├─► 仮想 Switch 2 Pro (057E:2069、Switch 2 Pro または左右の Joy-Con 2 を 1 台として使用)
+        │     ├─► 仮想 Joy-Con 2 (L 057E:2067 / R 057E:2066)
+        │     ├─► 仮想 Joy-Con   (L 057E:2006 / R 057E:2007)
         │     ├─► 仮想 Xbox 360 (045E:028E -> Windows xusb22.sys / XInput)
         │     └─► 仮想 Switch Pro (057E:2009 -> Steam・SDL・エミュレーター・WebHID)
         └─► Joy-Con 2 光学マウス (約 67Hz BLE -> 約 200Hz / 5ms ゼロ慣性 Windows マウス入力)
@@ -119,6 +123,8 @@ dotnet test
 # デスクトップアプリまたは CLI を起動
 dotnet run --project src/Gamepadly.Desktop.App
 dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller pro2 --output pro1 --gl l3 --gr r3 --c plus
+dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller joycon2 --output joycon1
+dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller joycon2 --output pro2
 
 # 単一ファイル EXE をビルド（-SkipInstaller を外すと Inno Setup 6 でインストーラーも生成）
 .\installer\build-installer.ps1 -Version <version> -SkipInstaller

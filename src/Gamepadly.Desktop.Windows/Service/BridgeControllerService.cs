@@ -50,6 +50,8 @@ public sealed record BridgeStatusSnapshot(
     Pro1ConnectionBus? ActivePro1Bus = null,
     string? PausedForProcess = null,
     bool IsDevVirtualUsbip = false,
+    bool JoyCon2LeftOutput = false,
+    bool JoyCon2RightOutput = false,
     bool JoyCon2LeftConnected = false,
     bool JoyCon2RightConnected = false,
     BatteryInfo? JoyCon2LeftBattery = null,
@@ -61,13 +63,10 @@ public sealed record BridgeStatusSnapshot(
 
 /// <summary>
 /// Thread-safe session controller shared by desktop UI hosts to connect, monitor, tune, and cleanly disconnect
-/// a physical Switch 2 Pro or Switch 1 Pro controller bridged to a virtual Xbox 360 (045E:028E) or
-/// Switch Pro 1 (057E:2009) controller via usbip-win2.
+/// physical controllers bridged to one or two virtual devices via usbip-win2.
 /// </summary>
 public sealed class BridgeControllerService : IAsyncDisposable
 {
-    private const string VirtualBusId = "1-1";
-
     private readonly SemaphoreSlim _opGate = new(1, 1);
     private readonly object _snapshotGate = new();
     private readonly Func<IBridgeUsbipDriver?> _locateDriver;
@@ -91,11 +90,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
     private IControllerTransport? _transport;
     private Action<string>? _transportDisconnectHandler;
     private Action<string?, string?>? _joyCon2MembershipHandler;
-    private IVirtualControllerDevice? _virtualDevice;
-    private ControllerBridgePipeline? _pipeline;
-    private UsbipLocalServer? _server;
+    private volatile BridgeOutputs? _outputs;
+    private volatile bool _autoPause;
     private IBridgeUsbipDriver? _usbip;
-    private int? _attachedVhciPort;
     private int _activeTcpPort = UsbipLocalServer.DefaultPort;
     private double _deadzonePercent = StickDeadzoneConfig.DefaultPercent;
     private double _rumbleGain = 1.0;
@@ -130,7 +127,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
     /// <summary>
     /// Resolves the safe effective virtual output profile for a physical controller.
-    /// Only a physical Switch 2 Pro can supply its native profile. Simulated Switch 1 Pro inputs pass
+    /// Switch 2 Pro output accepts a physical Pro 2 or merged Joy-Con 2. Simulated Switch 1 Pro inputs pass
     /// <paramref name="allowPro1ToPro1"/> = false to force Xbox 360 and avoid dev-harness loops.
     /// </summary>
     public static VirtualOutputProfile ResolveEffectiveOutputProfile(
@@ -139,7 +136,8 @@ public sealed class BridgeControllerService : IAsyncDisposable
         bool allowPro1ToPro1 = true)
     {
         VirtualOutputProfile clean = ControllerProfileParser.SanitizeOutputProfile(requested);
-        if (clean == VirtualOutputProfile.Switch2Pro && controllerKind != ControllerKind.Switch2Pro)
+        if ((clean == VirtualOutputProfile.Switch2Pro && controllerKind is not (ControllerKind.Switch2Pro or ControllerKind.JoyCon2Pair)) ||
+            (clean.IsSplit() && controllerKind != ControllerKind.JoyCon2Pair))
         {
             clean = VirtualOutputProfile.SwitchPro1;
         }
@@ -219,6 +217,8 @@ public sealed class BridgeControllerService : IAsyncDisposable
         StateChanged?.Invoke();
     }
 
+    public void SetAutoPause(bool enabled) => _autoPause = enabled;
+
     public void ApplyTuning(double deadzonePercent, double rumbleGain)
     {
         var dz = new StickDeadzoneConfig(deadzonePercent, deadzonePercent).Normalize();
@@ -264,7 +264,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             _backButtonMapping = clean;
         }
 
-        ControllerBridgePipeline? activePipeline = _pipeline;
+        var activePipeline = _outputs?.Slots.FirstOrDefault()?.Pipeline;
         activePipeline?.SetBackButtonMapping(clean);
     }
 
@@ -276,7 +276,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             _faceButtonLayout = clean;
         }
 
-        ControllerBridgePipeline? activePipeline = _pipeline;
+        var activePipeline = _outputs?.Slots.FirstOrDefault()?.Pipeline;
         activePipeline?.SetFaceButtonLayout(clean);
     }
 
@@ -392,10 +392,11 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 {
                     throw new IOException("Physical controller disconnected before virtual bridge could attach.");
                 }
-                if (transport is JoyCon2PairBleTransport jc2Transport)
+                if (transport is IJoyCon2Pair jc2Transport)
                 {
                     Action<string?, string?> membershipHandler = (lAddr, rAddr) =>
                     {
+                        _ = SyncJoyConOutputsAsync(jc2Transport);
                         JoyCon2Connected?.Invoke(lAddr, rAddr);
                         StateChanged?.Invoke();
                     };
@@ -412,6 +413,8 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
                 string targetVirtualName = effectiveOutput switch
                 {
+                    VirtualOutputProfile.JoyCon2 => "Joy-Con 2",
+                    VirtualOutputProfile.JoyCon1 => "Joy-Con",
                     VirtualOutputProfile.Switch2Pro => "Switch 2 Pro",
                     VirtualOutputProfile.Xbox360 => "Xbox 360",
                     _ => "Switch Pro"
@@ -454,7 +457,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Hot-swaps the virtual USB output device (Xbox 360 <-> Switch Pro) without dropping
+    /// Hot-swaps virtual USB outputs without dropping
     /// the physical controller transport or losing stick/gyro calibration.
     /// </summary>
     public async Task<bool> SwitchOutputProfileAsync(
@@ -483,7 +486,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 requestedProfile,
                 allowLoopOutput);
 
-            VirtualOutputProfile? previousOutput = _virtualDevice?.OutputProfile;
+            VirtualOutputProfile? previousOutput = _outputs?.Profile;
             if (previousOutput == effectiveOutput)
             {
                 return true;
@@ -585,7 +588,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
     private async Task DisconnectInternalAsync(string? pausedForProcess)
     {
-        // A switch holds the operation gate for the entire attach/rollback. Interrupt it
+        // A switch or hot-join holds the operation gate during attachment. Interrupt it
         // before waiting, but let this request choose whether the physical pad sleeps.
         CancellationTokenSource? stop = Volatile.Read(ref _switchStop);
         try { stop?.Cancel(); }
@@ -593,7 +596,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
         await _opGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_lifecycle == BridgeLifecycleState.Disconnected && _transport is null && _server is null)
+            if (_lifecycle == BridgeLifecycleState.Disconnected && _transport is null && _outputs is null)
             {
                 return;
             }
@@ -617,9 +620,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
     public BridgeStatusSnapshot GetSnapshot()
     {
         IControllerTransport? tr = _transport;
-        IVirtualControllerDevice? vd = _virtualDevice;
-        ControllerBridgePipeline? pipe = _pipeline;
-        UsbipLocalServer? srv = _server;
+        BridgeOutputs.Slot[] slots = _outputs?.Slots ?? [];
+        var first = slots.FirstOrDefault();
+        var vd = first?.Pipeline.VirtualDevice;
 
         BridgeLifecycleState lifecycle;
         string detail;
@@ -651,14 +654,14 @@ public sealed class BridgeControllerService : IAsyncDisposable
             DriverVersion: driverVersion,
             TransportName: tr?.TransportName,
             DeviceDescription: tr?.DeviceDescription,
-            VirtualHostAttached: srv?.IsHostAttached ?? false,
-            VirtualVhciPort: _attachedVhciPort,
+            VirtualHostAttached: slots.Length > 0 && slots.All(s => s.Server.IsHostAttached),
+            VirtualVhciPort: first?.Port,
             VirtualReportMode: vd?.StatusCode ?? 0x3F,
-            ImuEnabled: vd?.ImuEnabled ?? false,
+            ImuEnabled: slots.Any(s => s.Pipeline.VirtualDevice.ImuEnabled),
             PlayerLedMask: vd?.PlayerLedMask ?? 0x01,
             InputRateHz: tr?.InputRateHz ?? 0.0,
-            TranslatedRumbles: pipe?.TranslatedRumbles ?? 0,
-            LatestState: pipe?.LatestState ?? ControllerState.Neutral(),
+            TranslatedRumbles: slots.Sum(s => s.Pipeline.TranslatedRumbles),
+            LatestState: jc2Snap?.CurrentState ?? first?.Pipeline.LatestState ?? ControllerState.Neutral(),
             ErrorReason: errorReason,
             ActiveControllerKind: tr?.ControllerKind,
             ActiveOutputProfile: vd?.OutputProfile,
@@ -666,6 +669,8 @@ public sealed class BridgeControllerService : IAsyncDisposable
             ActivePro1HidPath: (tr as Pro1HidTransport)?.HidPath,
             PausedForProcess: pausedForProcess,
             IsDevVirtualUsbip: (tr as Pro1HidTransport)?.IsDevVirtualUsbip ?? false,
+            JoyCon2LeftOutput: slots.Any(s => s.Side == JoyCon2Side.Left),
+            JoyCon2RightOutput: slots.Any(s => s.Side == JoyCon2Side.Right),
             JoyCon2LeftConnected: jc2Snap?.LeftConnected ?? false,
             JoyCon2RightConnected: jc2Snap?.RightConnected ?? false,
             JoyCon2LeftBattery: jc2Snap?.LeftBattery,
@@ -1308,63 +1313,70 @@ public sealed class BridgeControllerService : IAsyncDisposable
             throw new IOException("Controller disconnected before virtual output could attach.");
         }
 
-        IBridgeUsbipDriver usbip = _usbip ?? throw new InvalidOperationException("USB/IP client is not initialized.");
-
-        foreach (int stalePort in await usbip.FindAttachedPortsForLocalServerAsync(_activeTcpPort, ct).ConfigureAwait(false))
-        {
-            await usbip.DetachPortAsync(stalePort, ct).ConfigureAwait(false);
-        }
-
-        BackButtonMapping activeBackButtons;
-        FaceButtonLayout activeFaceLayout;
+        var usbip = _usbip ?? throw new InvalidOperationException("USB/IP client is not initialized.");
+        BackButtonMapping mapping;
+        FaceButtonLayout layout;
         lock (_snapshotGate)
         {
-            activeBackButtons = _backButtonMapping;
-            activeFaceLayout = _faceButtonLayout;
+            mapping = _backButtonMapping;
+            layout = _faceButtonLayout;
         }
 
-        IVirtualControllerDevice virtualDev = VirtualControllerFactory.Create(effectiveOutput, VirtualBusId, activeFaceLayout, Log);
-
-        var pipeline = new ControllerBridgePipeline(
-            transport,
-            virtualDev,
-            Log,
-            activeBackButtons,
-            activeFaceLayout);
-
-        _virtualDevice = virtualDev;
-        _pipeline = pipeline;
-
-        var (server, boundPort) = await StartLocalServerWithFallbackAsync(virtualDev, _activeTcpPort, Log)
-            .ConfigureAwait(false);
-        _server = server;
-        _activeTcpPort = boundPort;
-
-        // Wireless discovery, pairing and stale-port cleanup may have taken several seconds.
-        // Check again at the actual hot-plug boundary, including rollback after a failed swap.
-        if (await PauseIfBlockedLockedAsync(checkAntiCheat, ct).ConfigureAwait(false))
-        {
+        _autoPause = checkAntiCheat;
+        var outputs = new BridgeOutputs(effectiveOutput, usbip, _activeTcpPort, Log);
+        _outputs = outputs;
+        if (!await outputs.AttachAsync(transport, mapping, layout, CheckBeforeAttachAsync, ct).ConfigureAwait(false))
             return false;
-        }
         if (_disposed || !transport.IsConnected)
-        {
-            throw new IOException("Controller disconnected before virtual output could attach.");
-        }
-
-        var (ok, vhciPort, output) = await usbip.AttachLocalAsync(_activeTcpPort, VirtualBusId, ct)
-            .ConfigureAwait(false);
-        if (!ok)
-        {
-            throw new IOException($"Failed to attach virtual {virtualDev.DeviceDisplayName} via usbip-win2: {output}");
-        }
-
-        _attachedVhciPort = vhciPort;
-        ct.ThrowIfCancellationRequested();
-        if (_disposed || !transport.IsConnected)
-        {
             throw new IOException("Controller disconnected while attaching virtual output.");
-        }
+        _activeTcpPort = outputs.Slots[0].Server.Port;
         return true;
+    }
+
+    private async Task<bool> CheckBeforeAttachAsync(CancellationToken ct)
+    {
+        if (await PauseIfBlockedLockedAsync(_autoPause, ct).ConfigureAwait(false)) return true;
+        if (_disposed || _transport?.IsConnected != true)
+            throw new IOException("Controller disconnected before virtual output could attach.");
+        return false;
+    }
+
+    private async Task SyncJoyConOutputsAsync(IJoyCon2Pair pair)
+    {
+        await _opGate.WaitAsync().ConfigureAwait(false);
+        using var stop = new CancellationTokenSource();
+        Volatile.Write(ref _switchStop, stop);
+        try
+        {
+            if (_disposed || _transport != pair || !pair.IsConnected ||
+                Lifecycle != BridgeLifecycleState.Connected || _outputs is not { } outputs ||
+                !outputs.Profile.IsSplit()) return;
+            try
+            {
+                if (await outputs.SyncSidesAsync(pair, CheckBeforeAttachAsync, stop.Token).ConfigureAwait(false))
+                    SetLifecycle(BridgeLifecycleState.Connected, pair.DeviceDescription, null);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                Log($"[JC2] Could not update virtual devices: {ex.Message}");
+                // A failed companion attachment must not interrupt a working side.
+                if (outputs.Slots.Length == 0)
+                {
+                    await TeardownLockedAsync(disconnectBluetooth: false).ConfigureAwait(false);
+                    SetLifecycle(BridgeLifecycleState.Error, "Joy-Con output failed", ex.Message);
+                }
+                else
+                {
+                    SetLifecycle(BridgeLifecycleState.Connected, pair.DeviceDescription, ex.Message);
+                }
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _switchStop, null);
+            _opGate.Release();
+        }
     }
 
     /// <summary>
@@ -1374,9 +1386,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
     public static async Task<(UsbipLocalServer Server, int BoundPort)> StartLocalServerWithFallbackAsync(
         IVirtualControllerDevice virtualDev,
         int preferredTcpPort,
-        Action<string>? log = null)
+        Action<string>? log = null, bool trace = false)
     {
-        var server = new UsbipLocalServer(virtualDev, preferredTcpPort, log);
+        var server = new UsbipLocalServer(virtualDev, preferredTcpPort, log, trace);
         try
         {
             server.Start();
@@ -1387,7 +1399,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             try { await server.DisposeAsync().ConfigureAwait(false); } catch { /* ignored */ }
             log?.Invoke($"[USBIP] TCP port {preferredTcpPort} is already in use; retrying on an ephemeral loopback port...");
 
-            var fallback = new UsbipLocalServer(virtualDev, 0, log);
+            var fallback = new UsbipLocalServer(virtualDev, 0, log, trace);
             try
             {
                 fallback.Start();
@@ -1408,44 +1420,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
     private async Task TeardownVirtualSideLockedAsync()
     {
-        if (_usbip is not null && _server is not null)
-        {
-            try
-            {
-                using var detachCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                if (_attachedVhciPort.HasValue)
-                {
-                    await _usbip.DetachPortAsync(_attachedVhciPort.Value, detachCts.Token).ConfigureAwait(false);
-                }
-                else
-                {
-                    foreach (int p in await _usbip.FindAttachedPortsForLocalServerAsync(_activeTcpPort, detachCts.Token).ConfigureAwait(false))
-                    {
-                        await _usbip.DetachPortAsync(p, detachCts.Token).ConfigureAwait(false);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log($"[USBIP] Detach cleanup warning: {ex.Message}");
-            }
-        }
-        _attachedVhciPort = null;
-
-        if (_pipeline is not null)
-        {
-            await _pipeline.DisposeAsync().ConfigureAwait(false);
-            _pipeline = null;
-        }
-
-        if (_server is not null)
-        {
-            await _server.DisposeAsync().ConfigureAwait(false);
-            _server = null;
-        }
-
-        _virtualDevice?.Dispose();
-        _virtualDevice = null;
+        var outputs = _outputs;
+        _outputs = null;
+        if (outputs is not null) await outputs.DisposeAsync().ConfigureAwait(false);
     }
 
     private async Task TeardownLockedAsync(bool disconnectBluetooth)
@@ -1460,7 +1437,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             _transport.Disconnected -= _transportDisconnectHandler;
             _transportDisconnectHandler = null;
         }
-        if (_transport is JoyCon2PairBleTransport jc2 && _joyCon2MembershipHandler is not null)
+        if (_transport is IJoyCon2Pair jc2 && _joyCon2MembershipHandler is not null)
         {
             jc2.PairMembershipChanged -= _joyCon2MembershipHandler;
             _joyCon2MembershipHandler = null;

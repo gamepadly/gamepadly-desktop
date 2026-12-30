@@ -1,4 +1,5 @@
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Rumble;
 using Gamepadly.Desktop.Core.VirtualPro1;
 using Gamepadly.Desktop.Core.VirtualPro2;
@@ -26,6 +27,19 @@ public interface IVirtualControllerDevice : IUsbipVirtualDevice, IDisposable
 
 public static class VirtualControllerFactory
 {
+    public static IVirtualControllerDevice CreateJoyCon(
+        VirtualOutputProfile profile, JoyCon2Side side, Action<string>? log = null)
+    {
+        // Keep side identities stable regardless of connection order or companion hot-plug.
+        var (bus, number) = side == JoyCon2Side.Left ? ("1-1", 1u) : ("1-2", 2u);
+        return profile switch
+        {
+            VirtualOutputProfile.JoyCon2 => new VirtualSwitch2ProDevice(bus, number, side),
+            VirtualOutputProfile.JoyCon1 => new VirtualSwitchPro1Device(bus, number, log, side),
+            _ => throw new ArgumentOutOfRangeException(nameof(profile))
+        };
+    }
+
     public static IVirtualControllerDevice Create(
         VirtualOutputProfile profile, string busId, FaceButtonLayout layout, Action<string>? log = null) =>
         profile switch

@@ -23,6 +23,7 @@ public sealed record BridgeSettings
 
     public ConnectionModePreference ConnectionMode { get; init; } = ConnectionModePreference.Auto;
     public VirtualOutputProfile OutputProfile { get; init; } = VirtualOutputProfile.SwitchPro1;
+    public VirtualOutputProfile JoyCon2OutputProfile { get; init; } = VirtualOutputProfile.JoyCon2;
     public VirtualOutputProfile Switch2ProOutputProfile { get; init; } = VirtualOutputProfile.Switch2Pro;
     public FaceButtonLayout FaceButtonLayout { get; init; } = FaceButtonLayout.PositionalXbox;
     public bool AntiCheatAutoPause { get; init; } = true;
@@ -49,18 +50,28 @@ public sealed record BridgeSettings
         new BackButtonMapping(GripLeftTarget, GripRightTarget, CButtonTarget).Sanitize();
 
     public VirtualOutputProfile GetOutputProfile(ControllerKind kind) =>
-        kind == ControllerKind.Switch2Pro ? Switch2ProOutputProfile : OutputProfile;
+        kind switch
+        {
+            ControllerKind.Switch2Pro => Switch2ProOutputProfile,
+            ControllerKind.JoyCon2Pair => JoyCon2OutputProfile,
+            _ => OutputProfile
+        };
 
     public BridgeSettings WithOutputProfile(ControllerKind kind, VirtualOutputProfile profile) =>
-        kind == ControllerKind.Switch2Pro
-            ? this with { Switch2ProOutputProfile = profile }
-            : this with { OutputProfile = profile };
+        kind switch
+        {
+            ControllerKind.Switch2Pro => this with { Switch2ProOutputProfile = profile },
+            ControllerKind.JoyCon2Pair => this with { JoyCon2OutputProfile = profile },
+            _ => this with { OutputProfile = profile }
+        };
 
     public BridgeSettings Sanitize() => this with
     {
         OutputProfile = OutputProfile == VirtualOutputProfile.Xbox360
             ? VirtualOutputProfile.Xbox360 : VirtualOutputProfile.SwitchPro1,
-        Switch2ProOutputProfile = Enum.IsDefined(Switch2ProOutputProfile)
+        JoyCon2OutputProfile = Enum.IsDefined(JoyCon2OutputProfile)
+            ? JoyCon2OutputProfile : VirtualOutputProfile.JoyCon2,
+        Switch2ProOutputProfile = Enum.IsDefined(Switch2ProOutputProfile) && !Switch2ProOutputProfile.IsSplit()
             ? Switch2ProOutputProfile : VirtualOutputProfile.Switch2Pro,
         FaceButtonLayout = ControllerProfileParser.SanitizeFaceButtonLayout(FaceButtonLayout),
         Language = NormalizeLanguageCode(Language),

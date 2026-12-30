@@ -23,7 +23,9 @@ public enum VirtualOutputProfile
 {
     SwitchPro1 = 0,
     Xbox360 = 1,
-    Switch2Pro = 2
+    Switch2Pro = 2,
+    JoyCon2 = 3,
+    JoyCon1 = 4
 }
 
 /// <summary>
@@ -76,6 +78,9 @@ public readonly record struct ControllerCapabilities(
 
 public static class ControllerProfileParser
 {
+    public static bool IsSplit(this VirtualOutputProfile profile) =>
+        profile is VirtualOutputProfile.JoyCon2 or VirtualOutputProfile.JoyCon1;
+
     public static VirtualOutputProfile SanitizeOutputProfile(VirtualOutputProfile value) =>
         Enum.IsDefined(value) ? value : VirtualOutputProfile.SwitchPro1;
 
@@ -96,6 +101,17 @@ public static class ControllerProfileParser
         string norm = raw.Trim().Replace("_", "").Replace("-", "").Replace(" ", "").ToLowerInvariant();
         switch (norm)
         {
+            case "joycon2":
+            case "jc2":
+                profile = VirtualOutputProfile.JoyCon2;
+                return true;
+
+            case "joycon":
+            case "joycon1":
+            case "jc1":
+                profile = VirtualOutputProfile.JoyCon1;
+                return true;
+
             case "pro2":
             case "switch2pro":
             case "switchpro2":

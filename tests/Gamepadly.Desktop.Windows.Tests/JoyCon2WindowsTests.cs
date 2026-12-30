@@ -65,15 +65,35 @@ public class JoyCon2WindowsTests
         }
     }
 
-    [Fact]
-    public void BridgeControllerService_AllowsBothOutputProfilesForJoyCon2Pair()
+    [Theory]
+    [InlineData("jc2", VirtualOutputProfile.JoyCon2)]
+    [InlineData("joy-con", VirtualOutputProfile.JoyCon1)]
+    [InlineData("pro2", VirtualOutputProfile.Switch2Pro)]
+    [InlineData("pro1", VirtualOutputProfile.SwitchPro1)]
+    [InlineData("xbox360", VirtualOutputProfile.Xbox360)]
+    public void JoyConProfileDefaultsToNativeAndIsRememberedIndependently(string name, VirtualOutputProfile profile)
     {
-        Assert.Equal(
-            VirtualOutputProfile.SwitchPro1,
-            BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.JoyCon2Pair, VirtualOutputProfile.SwitchPro1));
-        Assert.Equal(
-            VirtualOutputProfile.Xbox360,
-            BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.JoyCon2Pair, VirtualOutputProfile.Xbox360));
+        string file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, """{"OutputProfile":"Xbox360","Switch2ProOutputProfile":"SwitchPro1"}""");
+            var settings = BridgeSettingsStore.Load(file);
+            Assert.Equal(VirtualOutputProfile.JoyCon2, settings.GetOutputProfile(ControllerKind.JoyCon2Pair));
+            Assert.True(ControllerProfileParser.TryParseOutputProfile(name, out var parsed));
+            Assert.Equal(profile, parsed);
+            BridgeSettingsStore.Save(settings.WithOutputProfile(ControllerKind.JoyCon2Pair, profile), file);
+            var result = BridgeSettingsStore.Load(file);
+            Assert.Equal(profile, result.GetOutputProfile(ControllerKind.JoyCon2Pair));
+            Assert.Equal(VirtualOutputProfile.Xbox360, result.GetOutputProfile(ControllerKind.Switch1Pro));
+            Assert.Equal(VirtualOutputProfile.SwitchPro1, result.GetOutputProfile(ControllerKind.Switch2Pro));
+            Assert.Equal(profile, BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.JoyCon2Pair, profile));
+            if (profile.IsSplit())
+            {
+                Assert.False(BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.Switch2Pro, profile).IsSplit());
+                Assert.False(BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.Switch1Pro, profile).IsSplit());
+            }
+        }
+        finally { File.Delete(file); }
     }
 
     [Fact]

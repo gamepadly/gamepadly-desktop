@@ -30,9 +30,9 @@ internal sealed record BackButtonChoice(BackButtonTarget Target, string Label)
     public override string ToString() => Label;
 }
 
-internal sealed record OutputProfileChoice(VirtualOutputProfile Profile, string Label)
+internal sealed record OutputProfileChoice(VirtualOutputProfile Profile, string Label, string Hint = "")
 {
-    public override string ToString() => Label;
+    public override string ToString() => Label + Hint;
 }
 
 internal sealed record FaceButtonLayoutChoice(FaceButtonLayout Layout, string Label)
@@ -78,6 +78,7 @@ internal static class UiText
         public required string OutputLabel { get; init; }
         public required string OutputXbox360 { get; init; }
         public required string OutputSwitchPro { get; init; }
+        public required string OutputEmulatorHint { get; init; }
         public required string FaceLayoutLabel { get; init; }
         public required string FaceLayoutXbox { get; init; }
         public required string FaceLayoutNintendo { get; init; }
@@ -236,11 +237,18 @@ internal static class UiText
 
     public static IReadOnlyList<OutputProfileChoice> GetOutputProfileChoices(ControllerKind kind)
     {
+        var pro2 = new OutputProfileChoice(VirtualOutputProfile.Switch2Pro, "Switch 2 Pro");
         var pro1 = new OutputProfileChoice(VirtualOutputProfile.SwitchPro1, S.OutputSwitchPro);
         var xbox = new OutputProfileChoice(VirtualOutputProfile.Xbox360, S.OutputXbox360);
-        return kind == ControllerKind.Switch2Pro
-            ? [new(VirtualOutputProfile.Switch2Pro, "Switch 2 Pro"), pro1, xbox]
-            : [xbox, pro1];
+        return kind switch
+        {
+            ControllerKind.JoyCon2Pair => [
+                new(VirtualOutputProfile.JoyCon2, "Joy-Con 2 (L / R)"),
+                new(VirtualOutputProfile.JoyCon1, "Joy-Con (L / R)", $" · {S.OutputEmulatorHint}"),
+                pro2, pro1, xbox],
+            ControllerKind.Switch2Pro => [pro2, pro1, xbox],
+            _ => [xbox, pro1]
+        };
     }
 
     public static IReadOnlyList<FaceButtonLayoutChoice> GetFaceButtonLayoutChoices() =>
@@ -527,6 +535,7 @@ internal static class UiText
             OutputLabel = "Output Mode",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "For emulators",
             FaceLayoutLabel = "ABXY Layout",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -658,6 +667,7 @@ internal static class UiText
             OutputLabel = "输出模式",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "模拟器推荐",
             FaceLayoutLabel = "ABXY 布局",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "任天堂 (A→A)",
@@ -789,6 +799,7 @@ internal static class UiText
             OutputLabel = "輸出模式",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "模擬器推薦",
             FaceLayoutLabel = "ABXY 配置",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "任天堂 (A→A)",
@@ -920,6 +931,7 @@ internal static class UiText
             OutputLabel = "出力モード",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "エミュレーター向け",
             FaceLayoutLabel = "ABXY 配置",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "任天堂 (A→A)",
@@ -1051,6 +1063,7 @@ internal static class UiText
             OutputLabel = "출력 모드",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "에뮬레이터용",
             FaceLayoutLabel = "ABXY 배열",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "닌텐도 (A→A)",
@@ -1182,6 +1195,7 @@ internal static class UiText
             OutputLabel = "Modo salida",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "Para emuladores",
             FaceLayoutLabel = "Botones ABXY",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -1313,6 +1327,7 @@ internal static class UiText
             OutputLabel = "Modo de saída",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "Para emuladores",
             FaceLayoutLabel = "Layout ABXY",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -1444,6 +1459,7 @@ internal static class UiText
             OutputLabel = "Ausgabemodus",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "Für Emulatoren",
             FaceLayoutLabel = "ABXY-Layout",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -1575,6 +1591,7 @@ internal static class UiText
             OutputLabel = "Mode sortie",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "Pour les émulateurs",
             FaceLayoutLabel = "Touches ABXY",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -1706,6 +1723,7 @@ internal static class UiText
             OutputLabel = "Режим выхода",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
+            OutputEmulatorHint = "Для эмуляторов",
             FaceLayoutLabel = "Кнопки ABXY",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",

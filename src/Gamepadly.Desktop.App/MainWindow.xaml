@@ -508,12 +508,24 @@
                            Foreground="{StaticResource InkPrimary}"
                            VerticalAlignment="Center" />
 
+                <!-- A closed ComboBox measures only its selection. Size the column to the widest localized option. -->
+                <ItemsControl Grid.Column="1" Visibility="Hidden" Height="0"
+                              Margin="10,0,26,0"
+                              FontSize="{Binding FontSize, ElementName=OutputProfileCombo}"
+                              ItemsSource="{Binding ItemsSource, ElementName=OutputProfileCombo}"
+                              ItemTemplate="{Binding ItemTemplate, ElementName=OutputProfileCombo}" />
                 <ComboBox x:Name="OutputProfileCombo"
                           SelectedValuePath="Profile"
                           Grid.Column="1"
-                          Width="156"
+                          MinWidth="156"
                           Style="{StaticResource CleanComboBoxStyle}"
-                          SelectionChanged="OnOutputProfileSelectionChanged" />
+                          SelectionChanged="OnOutputProfileSelectionChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock><Run Text="{Binding Label, Mode=OneWay}"/><Run Text="{Binding Hint, Mode=OneWay}" Foreground="{StaticResource InkSecondary}"/></TextBlock>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
             </Grid>
 
             <!-- Row 0b: ABXY Face Button Layout (shown for Xbox 360 output; live-switchable) -->

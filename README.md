@@ -60,7 +60,9 @@ Click any controller card in the app to follow real-time vector guidance showing
    - **Switch 2 Pro (Wireless BLE / USB-C)**: Hold the top **Sync** button until the top LEDs flash, then click **Connect** (or **Scan**). No Windows Bluetooth pairing needed, and your Switch 2 console pairing stays intact. For USB-C, close Steam first so it does not lock the controller's vendor interface.
    - **Joy-Con 2 (Wireless BLE only: Dual L + R / Single-Side / Optical Mouse)**: Detach L &amp; R, hold the inner rail **Sync** button (one by one or together), then click **Connect**. Supports paired play, single-side horizontal grip, hot-join/reconnect, and toggling **Optical Mouse** directly in-app.
    - **Switch 1 Pro (Classic Bluetooth / USB-C)**: Hold **Sync** and click **Connect** to pair for the first time. To replace a Windows pairing, hold **Sync**, click **Scan**, select your controller marked **SYNC**, then click **Connect**. Use USB-C to keep your console pairing. The app filters stale Bluetooth entries and reads SPI calibration without writing to the controller.
-4. **Choose an output mode.** In builds from this branch, a Switch 2 Pro defaults to **Switch 2 Pro** output. You can also select **Switch Pro** or **Xbox 360 (XInput)**. Those two options are available for the original Switch Pro and Joy-Con 2. Test your inputs at **[gamepadly.com](https://gamepadly.com)**.
+4. **Choose an output mode.** Builds from this branch remember the selection for each controller model. Switch 2 Pro and Switch Pro default to their own profiles. All models offer **Switch Pro** and **Xbox 360 (XInput)**. You can test inputs at [gamepadly.com](https://gamepadly.com).
+
+**Joy-Con 2** defaults to **Joy-Con 2 (L / R)**. Each connected side appears as a separate device. Choose **Joy-Con (L / R)** for emulators that recognize the original Joy-Con. Both modes keep each stick, SL, SR, motion and rumble independent. To combine both sides into one controller, choose **Switch 2 Pro**, **Switch Pro** or **Xbox 360**. These modes also support sideways play with a single Joy-Con. The right C button works independently in Joy-Con 2 and Switch 2 Pro modes.
 
 ## Supported Features
 
@@ -70,7 +72,7 @@ Click any controller card in the app to follow real-time vector guidance showing
 | **Joy-Con 2 (L + R &amp; Optical Mouse)** | Wireless BLE dual-hand pairing, single-side horizontal grip, single-side status indicator &amp; hot-join; independent wireless optical mouse smoothing ~67Hz BLE sensor deltas across ~200Hz (5ms) zero-inertia sub-ticks, with proximity + rail-gravity anti-drift gating |
 | **Switch 1 Pro (Bluetooth &amp; USB-C)** | Classic Bluetooth in-app discovery &amp; pairing (skips stale Windows Bluetooth cache) plus USB-C HID, with read-only factory/user SPI stick &amp; IMU calibration |
 | **Interactive Pairing Guides** | Built-in vector blueprint animations inside the main window for Switch 2 Pro (wireless &amp; USB-C), Switch Pro (wireless &amp; USB-C), and Joy-Con 2 (wireless) |
-| **Live output switching** | Switch modes without disconnecting. Desktop remembers the Switch 2 Pro preference separately. Xbox 360 output supports ABXY by position or by label |
+| **Live output switching** | Switch profiles without reconnecting the physical controller. Xbox 360 output supports ABXY by position or by label |
 | **6-Axis Motion &amp; Dual-Band HD Rumble** | 2-second stationary gyro calibration; real-time Switch Pro to Switch 2 / Joy-Con 2 HD Rumble translation plus XInput dual-motor synthesis with LRA safety ceilings and guaranteed stop-rumble on disconnect or sleep |
 | **Anti-Cheat Auto-Release** | Automatically disconnects and releases the virtual USB controller when strict kernel anti-cheat games (such as VALORANT / League of Legends) launch, and blocks reconnect while running |
 | **10 Languages, Diagnostics &amp; Auto-Updates** | 10 UI languages, system sleep auto-disconnect protection, local rolling log (`%LocalAppData%\GamepadlyDesktop\desktop.log`), and SHA-256 verified updates |
@@ -92,7 +94,9 @@ Click any controller card in the app to follow real-time vector guidance showing
 Switch 1 Pro / Switch 2 Pro / Joy-Con 2 (WinRT BLE / Classic BT / USB-C)
   └─► Gamepadly Desktop (single tray process, 127.0.0.1 USB/IP v1.1.1 server)
         ├─► usbip-win2 (Microsoft WHQL-signed, BSD-2-Clause virtual USB driver)
-        │     ├─► Virtual Switch 2 Pro (057E:2069, Switch 2 Pro controllers only)
+        │     ├─► Virtual Switch 2 Pro (057E:2069, Switch 2 Pro or combined Joy-Con 2)
+        │     ├─► Virtual Joy-Con 2 (L 057E:2067 / R 057E:2066)
+        │     ├─► Virtual Joy-Con   (L 057E:2006 / R 057E:2007)
         │     ├─► Virtual Xbox 360 (045E:028E -> Windows xusb22.sys / XInput)
         │     └─► Virtual Switch Pro (057E:2009 -> Steam, SDL, Emulators & WebHID)
         └─► Joy-Con 2 Optical Mouse (~67Hz BLE deltas -> ~200Hz / 5ms zero-inertia Windows mouse input)
@@ -119,6 +123,8 @@ dotnet test
 # Run the desktop app or CLI
 dotnet run --project src/Gamepadly.Desktop.App
 dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller pro2 --output pro1 --gl l3 --gr r3 --c plus
+dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller joycon2 --output joycon1
+dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller joycon2 --output pro2
 
 # Package standalone EXE (omit -SkipInstaller to also build Setup EXE via Inno Setup 6)
 .\installer\build-installer.ps1 -Version <version> -SkipInstaller

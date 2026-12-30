@@ -44,7 +44,7 @@ internal static class Program
         Console.WriteLine("""
             Gamepadly Desktop (Clean-Room MIT CLI)
             Bridges Nintendo Switch 2 Pro (BLE / USB-C), Switch 2 Joy-Con 2 (Dual BLE + Optical Mouse),
-            or Switch Pro 1 (USB-C / Bluetooth HID) to virtual Switch Pro or Xbox 360 via usbip-win2.
+            or Switch Pro 1 (USB-C / Bluetooth HID) to virtual controllers via usbip-win2.
             Switch 2 Pro defaults to its own USB profile (057E:2069) with independent GL, GR and C buttons.
 
             Usage:
@@ -57,7 +57,9 @@ internal static class Program
               --ble                    Connect wirelessly only (Switch 2 Pro / Joy-Con 2 BLE or paired Switch Pro BT)
               --usb                    Connect via wired USB-C only
               --controller <type>      Physical controller: auto | pro2 | pro1 | joycon2 (default: auto)
-              --output <profile>       pro2 | pro1 | xbox360 (default: pro2 for Switch 2 Pro, otherwise pro1)
+              --output <profile>       pro2 | pro1 | xbox360 | joycon2 | joycon1 (default: match controller)
+                                     Joy-Con 2 input: joycon2 and joycon1 keep the sides separate.
+                                     pro2, pro1 and xbox360 combine them. pro2 keeps the C button.
               --abxy <layout>          Xbox 360 face buttons: xbox (positional B->A, default) | nintendo (literal)
               --virtual-only           Attach virtual controller without a physical controller (driver test)
               --address <MAC>          Connect directly to a known Switch 2 Pro BLE MAC (e.g. AA:BB:CC:DD:EE:FF)
@@ -241,13 +243,13 @@ internal static class Program
                 case "--output":
                     if (i + 1 >= args.Length)
                     {
-                        Console.Error.WriteLine("Missing value for --output. Expected pro2 | pro1 | xbox360");
+                        Console.Error.WriteLine("Missing value for --output. Expected pro2 | pro1 | xbox360 | joycon2 | joycon1");
                         return 1;
                     }
                     string outArg = args[++i];
                     if (!ControllerProfileParser.TryParseOutputProfile(outArg, out VirtualOutputProfile parsedOut))
                     {
-                        Console.Error.WriteLine($"Invalid --output value: {outArg}. Expected pro2 | pro1 | xbox360");
+                        Console.Error.WriteLine($"Invalid --output value: {outArg}. Expected pro2 | pro1 | xbox360 | joycon2 | joycon1");
                         return 1;
                     }
                     explicitOutput = parsedOut;
@@ -410,8 +412,12 @@ internal static class Program
                 Console.WriteLine("[MAIN] Running in --virtual-only mode (no physical controller required).");
             }
 
-            VirtualOutputProfile targetOutput = explicitOutput ?? (transport?.ControllerKind == ControllerKind.Switch2Pro
-                ? VirtualOutputProfile.Switch2Pro : VirtualOutputProfile.SwitchPro1);
+            VirtualOutputProfile targetOutput = explicitOutput ?? (transport?.ControllerKind switch
+            {
+                ControllerKind.Switch2Pro => VirtualOutputProfile.Switch2Pro,
+                ControllerKind.JoyCon2Pair => VirtualOutputProfile.JoyCon2,
+                _ => VirtualOutputProfile.SwitchPro1
+            });
 
             if (transport is not null)
             {
@@ -428,8 +434,11 @@ internal static class Program
                     allowPro1ToPro1: allowPro1ToPro1);
             }
 
-            const string busId = "1-1";
-            if (extraButtons.IsActive && targetOutput == VirtualOutputProfile.Switch2Pro)
+            if (extraButtons.IsActive && transport?.ControllerKind == ControllerKind.JoyCon2Pair)
+            {
+                Console.WriteLine("[MAIN] GL, GR and C remapping requires a physical Switch 2 Pro.");
+            }
+            else if (extraButtons.IsActive && targetOutput == VirtualOutputProfile.Switch2Pro)
             {
                 Console.WriteLine("[MAIN] Native GL, GR and C are independent. Use --output pro1 or xbox360 for local mapping.");
             }
@@ -438,41 +447,8 @@ internal static class Program
                 Console.WriteLine($"[MAIN] Extra buttons: GL -> {extraButtons.GripLeft}, GR -> {extraButtons.GripRight}, C -> {extraButtons.CButton}");
             }
 
-            using IVirtualControllerDevice virtualDev = VirtualControllerFactory.Create(targetOutput, busId, faceLayout, Console.WriteLine);
-
-            if (targetOutput == VirtualOutputProfile.Xbox360)
-            {
-                Console.WriteLine($"[MAIN] Virtual output: Xbox 360 (045E:028E), ABXY layout={faceLayout}");
-            }
-
-            await using var pipeline = new ControllerBridgePipeline(transport, virtualDev, Console.WriteLine, extraButtons, faceLayout);
-            await using var server = new UsbipLocalServer(virtualDev, tcpPort, Console.WriteLine, trace);
-
-            // Detach any stale virtual ports left over from an abnormal previous exit on this TCP port.
-            if (usbip is not null)
-            {
-                foreach (int stalePort in await usbip.FindAttachedPortsForLocalServerAsync(tcpPort, cts.Token).ConfigureAwait(false))
-                {
-                    Console.WriteLine($"[USBIP] Cleaning up stale virtual port {stalePort}...");
-                    await usbip.DetachPortAsync(stalePort, cts.Token).ConfigureAwait(false);
-                }
-            }
-
-            server.Start();
-
-            int? attachedVhciPort = null;
-            if (usbip is not null)
-            {
-                Console.WriteLine($"[USBIP] Attaching virtual {virtualDev.DeviceDisplayName} via usbip-win2 on 127.0.0.1:{tcpPort}...");
-                var (ok, vhciPort, output) = await usbip.AttachLocalAsync(tcpPort, busId, cts.Token).ConfigureAwait(false);
-                if (!ok)
-                {
-                    Console.Error.WriteLine($"[USBIP] Attach failed: {output}");
-                    return 1;
-                }
-                attachedVhciPort = vhciPort;
-                Console.WriteLine($"[USBIP] Attached virtual {virtualDev.DeviceDisplayName} on VHCI port {attachedVhciPort?.ToString() ?? "?"}!");
-            }
+            await using var outputs = new BridgeOutputs(targetOutput, usbip, tcpPort, Console.WriteLine, trace);
+            await outputs.AttachAsync(transport, extraButtons, faceLayout, null, cts.Token).ConfigureAwait(false);
 
             Console.WriteLine("[MAIN] Bridge active! Press Ctrl+C to disconnect cleanly.\n");
 
@@ -501,16 +477,9 @@ internal static class Program
 
             try
             {
-                await MonitorLoopAsync(pipeline, server, cts.Token).ConfigureAwait(false);
+                await MonitorLoopAsync(outputs, transport as IJoyCon2Pair, cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
-            finally
-            {
-                if (usbip is not null)
-                {
-                    await DetachCleanupAsync(usbip, attachedVhciPort, tcpPort).ConfigureAwait(false);
-                }
-            }
 
             return 0;
         }
@@ -682,51 +651,35 @@ internal static class Program
         }
     }
 
-    private static async Task MonitorLoopAsync(ControllerBridgePipeline pipeline, UsbipLocalServer server, CancellationToken ct)
+    private static async Task MonitorLoopAsync(BridgeOutputs outputs, IJoyCon2Pair? pair, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             await Task.Delay(500, ct).ConfigureAwait(false);
 
-            ControllerState s = pipeline.LatestState;
-            string bat = s.Battery.HasLevel
-                ? $"{s.Battery.LevelNineScale}/9(~{s.Battery.ApproximatePercent}%){(s.Battery.Charging ? " CHG" : "")}"
-                : s.Battery.VoltageMillivolts > 0 ? $"{s.Battery.VoltageMillivolts}mV" : "n/a";
-            string transportStr = pipeline.Transport is null
-                ? "VirtualOnly"
-                : $"{pipeline.Transport.TransportName} {pipeline.Transport.InputRateHz:F0}Hz";
-            string outStr = pipeline.VirtualDevice.OutputProfile == VirtualOutputProfile.Xbox360
-                ? $"x360({pipeline.FaceButtonLayout}) led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}"
-                : $"{pipeline.VirtualDevice.OutputProfile}(0x{pipeline.VirtualDevice.StatusCode:X2}) imu={(pipeline.VirtualDevice.ImuEnabled ? "on" : "off")} led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}";
-
-            Console.Write(
-                $"\r[LIVE] {transportStr} | host={(server.IsHostAttached ? "attached" : "wait")} {outStr} | " +
-                $"L({s.LeftX,4},{s.LeftY,4}) R({s.RightX,4},{s.RightY,4}) btn=0x{(uint)s.Buttons:X6} | " +
-                $"bat={bat} | rumble={pipeline.TranslatedRumbles}   ");
+            if (outputs.Profile.IsSplit() && pair is not null)
+                await outputs.SyncSidesAsync(pair, null, ct).ConfigureAwait(false);
+            Console.Write("\r[LIVE] " + string.Join(" | ", outputs.Slots.Select(FormatSlot)) + "   ");
         }
     }
 
-    private static async Task DetachCleanupAsync(UsbipWin2Client usbip, int? knownPort, int tcpPort)
+    private static string FormatSlot(BridgeOutputs.Slot slot)
     {
-        try
-        {
-            using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-            if (knownPort.HasValue)
-            {
-                Console.WriteLine($"\n[USBIP] Detaching VHCI port {knownPort.Value}...");
-                await usbip.DetachPortAsync(knownPort.Value, cleanupCts.Token).ConfigureAwait(false);
-                return;
-            }
+        var pipeline = slot.Pipeline;
+        var server = slot.Server;
+        ControllerState s = pipeline.LatestState;
+        string bat = s.Battery.HasLevel
+            ? $"{s.Battery.LevelNineScale}/9(~{s.Battery.ApproximatePercent}%){(s.Battery.Charging ? " CHG" : "")}"
+            : s.Battery.VoltageMillivolts > 0 ? $"{s.Battery.VoltageMillivolts}mV" : "n/a";
+        string transportStr = pipeline.Transport is null
+            ? "VirtualOnly"
+            : $"{pipeline.Transport.TransportName} {pipeline.Transport.InputRateHz:F0}Hz";
+        string outStr = pipeline.VirtualDevice.OutputProfile == VirtualOutputProfile.Xbox360
+            ? $"x360({pipeline.FaceButtonLayout}) led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}"
+            : $"{pipeline.VirtualDevice.OutputProfile}(0x{pipeline.VirtualDevice.StatusCode:X2}) imu={(pipeline.VirtualDevice.ImuEnabled ? "on" : "off")} led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}";
 
-            foreach (int p in await usbip.FindAttachedPortsForLocalServerAsync(tcpPort, cleanupCts.Token).ConfigureAwait(false))
-            {
-                Console.WriteLine($"\n[USBIP] Detaching VHCI port {p}...");
-                await usbip.DetachPortAsync(p, cleanupCts.Token).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[USBIP] Detach cleanup warning: {ex.Message}");
-        }
+        return $"{slot.Side} {transportStr} | host={(server.IsHostAttached ? "attached" : "wait")} {outStr} | " +
+            $"L({s.LeftX,4},{s.LeftY,4}) R({s.RightX,4},{s.RightY,4}) btn=0x{(uint)s.Buttons:X6} | " +
+            $"bat={bat} | rumble={pipeline.TranslatedRumbles}";
     }
 }
