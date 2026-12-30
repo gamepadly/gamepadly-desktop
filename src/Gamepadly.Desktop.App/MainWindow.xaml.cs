@@ -72,6 +72,7 @@ public partial class MainWindow : Window
     private long _lastBleScanCompletedTicks;
     private string? _liveScanSubtitle;
     private bool _switchingOutputProfile;
+    private ControllerKind? _outputChoicesKind;
     private bool _guardBusy;
     private bool _settingsDirty;
     private bool _localScanNotFound;
@@ -239,12 +240,7 @@ public partial class MainWindow : Window
         {
             _scanCts?.Cancel();
             ClearLocalError();
-            _selection.SelectModel(_selectedGuideModel switch
-            {
-                PairingControllerModel.Switch1Pro => ControllerKind.Switch1Pro,
-                PairingControllerModel.JoyCon2 => ControllerKind.JoyCon2Pair,
-                _ => ControllerKind.Switch2Pro
-            });
+            _selection.SelectModel(SelectedControllerKind);
             _detectedUsbDevices = _service.GetConnectedUsbDevices();
             _detectedPro1Devices = _service.GetConnectedPro1Devices();
             if (_selectedGuideModel == PairingControllerModel.JoyCon2)
@@ -600,6 +596,7 @@ public partial class MainWindow : Window
         SectionBackButtonsLabel.Text = UiText.SectionBackButtons;
         GripLeftLabel.Text = UiText.GripLeftLabel;
         GripRightLabel.Text = UiText.GripRightLabel;
+        CButtonLabel.Text = UiText.CButtonLabel;
         ClearBackButtonsButton.Content = UiText.BtnClearBackButtons;
         UpdateBackButtonsSummary();
 
@@ -662,8 +659,8 @@ public partial class MainWindow : Window
             _lastBleCandidates,
             selectedBleAddress: initialBleAddr,
             selectedJoyCon2Key: initialJc2Key);
-        RebuildOutputAndLayoutLists(_settings.OutputProfile, _settings.FaceButtonLayout);
-        RebuildBackButtonLists(_settings.GripLeftTarget, _settings.GripRightTarget);
+        RebuildOutputAndLayoutLists(SelectedControllerKind, _settings.GetOutputProfile(SelectedControllerKind));
+        RebuildBackButtonLists();
         RebuildLanguageList(selectedCode: _settings.Language);
 
         DeadzoneSlider.Value = _settings.StickDeadzonePercent;
@@ -692,32 +689,30 @@ public partial class MainWindow : Window
         _service.ApplyFaceButtonLayout(_settings.FaceButtonLayout);
     }
 
-    private void RebuildOutputAndLayoutLists(VirtualOutputProfile selectedProfile, FaceButtonLayout selectedLayout)
+    private ControllerKind SelectedControllerKind => _selectedGuideModel switch
     {
-        IReadOnlyList<OutputProfileChoice> outputChoices = UiText.GetOutputProfileChoices();
+        PairingControllerModel.Switch1Pro => ControllerKind.Switch1Pro,
+        PairingControllerModel.JoyCon2 => ControllerKind.JoyCon2Pair,
+        _ => ControllerKind.Switch2Pro
+    };
+
+    private void RebuildOutputAndLayoutLists(ControllerKind kind, VirtualOutputProfile selectedProfile)
+    {
         IReadOnlyList<FaceButtonLayoutChoice> layoutChoices = UiText.GetFaceButtonLayoutChoices();
 
         bool prevInit = _initializing;
         _initializing = true;
         try
         {
-            OutputProfileCombo.ItemsSource = outputChoices;
-            int outIdx = 0;
-            for (int i = 0; i < outputChoices.Count; i++)
-            {
-                if (outputChoices[i].Profile == selectedProfile)
-                {
-                    outIdx = i;
-                    break;
-                }
-            }
-            OutputProfileCombo.SelectedIndex = outIdx;
+            OutputProfileCombo.ItemsSource = UiText.GetOutputProfileChoices(kind);
+            _outputChoicesKind = kind;
+            OutputProfileCombo.SelectedValue = selectedProfile;
 
             FaceLayoutCombo.ItemsSource = layoutChoices;
             int layIdx = 0;
             for (int i = 0; i < layoutChoices.Count; i++)
             {
-                if (layoutChoices[i].Layout == selectedLayout)
+                if (layoutChoices[i].Layout == _settings.FaceButtonLayout)
                 {
                     layIdx = i;
                     break;
@@ -731,7 +726,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RebuildBackButtonLists(BackButtonTarget leftTarget, BackButtonTarget rightTarget)
+    private void RebuildBackButtonLists()
     {
         IReadOnlyList<BackButtonChoice> choices = UiText.GetBackButtonChoices();
         bool prevInit = _initializing;
@@ -740,25 +735,15 @@ public partial class MainWindow : Window
         {
             GripLeftCombo.ItemsSource = choices;
             GripRightCombo.ItemsSource = choices;
-            GripLeftCombo.SelectedIndex = FindBackButtonChoiceIndex(choices, leftTarget);
-            GripRightCombo.SelectedIndex = FindBackButtonChoiceIndex(choices, rightTarget);
+            CButtonCombo.ItemsSource = choices;
+            GripLeftCombo.SelectedValue = _settings.GripLeftTarget;
+            GripRightCombo.SelectedValue = _settings.GripRightTarget;
+            CButtonCombo.SelectedValue = _settings.CButtonTarget;
         }
         finally
         {
             _initializing = prevInit;
         }
-    }
-
-    private static int FindBackButtonChoiceIndex(IReadOnlyList<BackButtonChoice> choices, BackButtonTarget target)
-    {
-        for (int i = 0; i < choices.Count; i++)
-        {
-            if (choices[i].Target == target)
-            {
-                return i;
-            }
-        }
-        return 0;
     }
 
     private void RebuildLanguageList(string selectedCode)
@@ -973,35 +958,6 @@ public partial class MainWindow : Window
     private bool IsUserSelected(DeviceComboItem item) =>
         _selection.IsUserSelected(item.Pro1HidPath, item.UnpairedPro1, item.BleAddress, item.JoyCon2Target);
 
-    private void SyncOutputProfileSelection(VirtualOutputProfile profile)
-    {
-        if (OutputProfileCombo.SelectedItem is OutputProfileChoice current && current.Profile == profile)
-        {
-            return;
-        }
-
-        if (OutputProfileCombo.ItemsSource is IReadOnlyList<OutputProfileChoice> choices)
-        {
-            bool prevInit = _initializing;
-            _initializing = true;
-            try
-            {
-                for (int i = 0; i < choices.Count; i++)
-                {
-                    if (choices[i].Profile == profile)
-                    {
-                        OutputProfileCombo.SelectedIndex = i;
-                        break;
-                    }
-                }
-            }
-            finally
-            {
-                _initializing = prevInit;
-            }
-        }
-    }
-
     private static (string Value, string? Detail) FormatJoyCon2Battery(BridgeStatusSnapshot snap)
     {
         bool paired = snap.JoyCon2LeftConnected && snap.JoyCon2RightConnected;
@@ -1156,6 +1112,11 @@ public partial class MainWindow : Window
         }
 
         // Telemetry metrics
+        ControllerKind outputKind = snap.ActiveControllerKind ?? SelectedControllerKind;
+        VirtualOutputProfile displayedOutput = !_switchingOutputProfile &&
+            snap.Lifecycle == BridgeLifecycleState.Connected && snap.ActiveOutputProfile.HasValue
+                ? snap.ActiveOutputProfile.Value
+                : _settings.GetOutputProfile(outputKind);
         bool isJoyCon2 = snap.ActiveControllerKind == ControllerKind.JoyCon2Pair;
         MetricBatteryColumn.MinWidth = isJoyCon2 && snap.JoyCon2LeftConnected && snap.JoyCon2RightConnected ? 106 : 0;
         if (snap.Lifecycle == BridgeLifecycleState.Connected)
@@ -1197,10 +1158,13 @@ public partial class MainWindow : Window
 
             MetricRateValue.Text = snap.InputRateHz >= 1 ? $"{snap.InputRateHz:F0} Hz" : "—";
 
-            bool isXbox360 = (_switchingOutputProfile
-                ? _settings.OutputProfile
-                : snap.ActiveOutputProfile ?? _settings.OutputProfile) == VirtualOutputProfile.Xbox360;
-            string virtualTag = isXbox360 ? "Xbox 360" : "Pro 1";
+            bool isXbox360 = displayedOutput == VirtualOutputProfile.Xbox360;
+            string virtualTag = displayedOutput switch
+            {
+                VirtualOutputProfile.Switch2Pro => "Pro 2",
+                VirtualOutputProfile.Xbox360 => "Xbox 360",
+                _ => "Pro 1"
+            };
             MetricVirtualValue.Text = _switchingOutputProfile
                 ? "…"
                 : snap.VirtualVhciPort.HasValue
@@ -1340,17 +1304,16 @@ public partial class MainWindow : Window
         ModeUsbRadio.ToolTip = joyCon2Selected ? UiText.GuideJoyCon2UsbTooltip : null;
         OutputProfileCombo.IsEnabled = (canEditConnection || (isConnected && !snap.IsDevVirtualUsbip)) && !_switchingOutputProfile;
 
-        VirtualOutputProfile displayedOutput = _switchingOutputProfile
-            ? _settings.OutputProfile
-            : isConnected && snap.ActiveOutputProfile.HasValue
-                ? snap.ActiveOutputProfile.Value
-                : _settings.OutputProfile;
-        SyncOutputProfileSelection(displayedOutput);
+        if (_outputChoicesKind != outputKind || !Equals(OutputProfileCombo.SelectedValue, displayedOutput))
+        {
+            RebuildOutputAndLayoutLists(outputKind, displayedOutput);
+        }
         FaceLayoutRow.Visibility = displayedOutput == VirtualOutputProfile.Xbox360
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        bool showBackButtons = isConnected && snap.ActiveControllerKind == ControllerKind.Switch2Pro;
+        bool showBackButtons = isConnected && snap.ActiveControllerKind == ControllerKind.Switch2Pro &&
+            displayedOutput != VirtualOutputProfile.Switch2Pro;
         BackButtonsSection.Visibility = showBackButtons ? Visibility.Visible : Visibility.Collapsed;
         if (!showBackButtons && BackButtonsDisclosureToggle.IsChecked == true)
         {
@@ -2008,7 +1971,8 @@ public partial class MainWindow : Window
         BridgeStatusSnapshot snap = _screenshotConnectedPreview ?? _service.GetSnapshot();
         bool isConnected = snap.Lifecycle == BridgeLifecycleState.Connected;
 
-        _settings = _settings with { OutputProfile = choice.Profile };
+        ControllerKind kind = snap.ActiveControllerKind ?? SelectedControllerKind;
+        _settings = _settings.WithOutputProfile(kind, choice.Profile);
         SaveSettingsSafe();
 
         if (!isConnected || _switchingOutputProfile || snap.ActiveOutputProfile == choice.Profile)
@@ -2032,7 +1996,7 @@ public partial class MainWindow : Window
                 BridgeStatusSnapshot postSnap = _service.GetSnapshot();
                 if (postSnap.Lifecycle == BridgeLifecycleState.Connected && postSnap.ActiveOutputProfile.HasValue)
                 {
-                    _settings = _settings with { OutputProfile = postSnap.ActiveOutputProfile.Value };
+                    _settings = _settings.WithOutputProfile(kind, postSnap.ActiveOutputProfile.Value);
                     SaveSettingsSafe();
                 }
             }
@@ -2110,8 +2074,8 @@ public partial class MainWindow : Window
         UiText.SetLanguagePreference(choice.Code);
         ApplyLocalizedLabels();
         RebuildLanguageList(selectedCode: choice.Code);
-        RebuildOutputAndLayoutLists(_settings.OutputProfile, _settings.FaceButtonLayout);
-        RebuildBackButtonLists(_settings.GripLeftTarget, _settings.GripRightTarget);
+        RebuildOutputAndLayoutLists(SelectedControllerKind, _settings.GetOutputProfile(SelectedControllerKind));
+        RebuildBackButtonLists();
         RebuildDeviceListPreservingSelection();
         RefreshFromService();
         LanguageChanged?.Invoke();
@@ -2220,40 +2184,38 @@ public partial class MainWindow : Window
 
     private void OnBackButtonSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        if (_initializing) return;
-
-        BackButtonTarget leftTarget = (GripLeftCombo.SelectedItem as BackButtonChoice)?.Target ?? BackButtonTarget.None;
-        BackButtonTarget rightTarget = (GripRightCombo.SelectedItem as BackButtonChoice)?.Target ?? BackButtonTarget.None;
-        if (leftTarget == _settings.GripLeftTarget && rightTarget == _settings.GripRightTarget)
+        if (_initializing ||
+            GripLeftCombo.SelectedValue is not BackButtonTarget left ||
+            GripRightCombo.SelectedValue is not BackButtonTarget right ||
+            CButtonCombo.SelectedValue is not BackButtonTarget cButton)
         {
             return;
         }
 
-        _settings = _settings with
-        {
-            GripLeftTarget = leftTarget,
-            GripRightTarget = rightTarget
-        };
-        UpdateBackButtonsSummary();
-        _service.ApplyBackButtonMapping(_settings.GetBackButtonMapping());
-        SaveSettingsSafe();
+        SetExtraButtonMapping(new BackButtonMapping(left, right, cButton));
     }
 
     private void OnClearBackButtonsClick(object sender, RoutedEventArgs e)
     {
-        if (!_settings.GetBackButtonMapping().IsActive)
+        SetExtraButtonMapping(BackButtonMapping.None);
+        RebuildBackButtonLists();
+    }
+
+    private void SetExtraButtonMapping(BackButtonMapping mapping)
+    {
+        if (mapping == _settings.GetBackButtonMapping())
         {
             return;
         }
 
         _settings = _settings with
         {
-            GripLeftTarget = BackButtonTarget.None,
-            GripRightTarget = BackButtonTarget.None
+            GripLeftTarget = mapping.GripLeft,
+            GripRightTarget = mapping.GripRight,
+            CButtonTarget = mapping.CButton
         };
-        RebuildBackButtonLists(BackButtonTarget.None, BackButtonTarget.None);
         UpdateBackButtonsSummary();
-        _service.ApplyBackButtonMapping(BackButtonMapping.None);
+        _service.ApplyBackButtonMapping(mapping);
         SaveSettingsSafe();
     }
 

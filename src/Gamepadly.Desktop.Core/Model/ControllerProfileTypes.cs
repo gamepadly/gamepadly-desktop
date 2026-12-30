@@ -22,7 +22,8 @@ public enum ControllerKind
 public enum VirtualOutputProfile
 {
     SwitchPro1 = 0,
-    Xbox360 = 1
+    Xbox360 = 1,
+    Switch2Pro = 2
 }
 
 /// <summary>
@@ -95,6 +96,12 @@ public static class ControllerProfileParser
         string norm = raw.Trim().Replace("_", "").Replace("-", "").Replace(" ", "").ToLowerInvariant();
         switch (norm)
         {
+            case "pro2":
+            case "switch2pro":
+            case "switchpro2":
+                profile = VirtualOutputProfile.Switch2Pro;
+                return true;
+
             case "xbox":
             case "xbox360":
             case "x360":

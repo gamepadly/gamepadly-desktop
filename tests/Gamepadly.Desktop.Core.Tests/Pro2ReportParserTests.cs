@@ -76,6 +76,23 @@ public sealed class Pro2ReportParserTests
     }
 
     [Fact]
+    public void CButton_IsIndependentOfHomeAndCaptureOnBleAndUsb()
+    {
+        var parser = new Pro2ReportParser();
+        byte[] usb = new byte[64];
+        usb[0] = 0x05;
+        usb[6] = 0x40; // C in the second button byte, after the report ID and counter
+        Assert.True(parser.TryParseFd2Payload(usb.AsSpan(1), out ControllerState bleState));
+        Assert.True(parser.TryParseUsbReport(usb, out ControllerState usbState));
+        Assert.Equal(ControllerButtons.C, bleState.Buttons);
+        Assert.Equal(ControllerButtons.C, usbState.Buttons);
+
+        usb[6] = 0x30;
+        Assert.True(parser.TryParseUsbReport(usb, out ControllerState released));
+        Assert.Equal(ControllerButtons.Home | ControllerButtons.Capture, released.Buttons);
+    }
+
+    [Fact]
     public void PrimaryBatterySnapshot_DecodesNineScaleLevelAndCharging()
     {
         var parser = new Pro2ReportParser();

@@ -46,6 +46,7 @@ public static class AppDeploymentManager
         "RumbleGain",
         "GripLeftTarget",
         "GripRightTarget",
+        "CButtonTarget",
         "AntiCheatAutoPause",
         "OutputProfile",
         "FaceButtonLayout",

@@ -4,8 +4,6 @@ using Gamepadly.Desktop.Core.Pro1;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Transport;
 using Gamepadly.Desktop.Core.Usbip;
-using Gamepadly.Desktop.Core.VirtualPro1;
-using Gamepadly.Desktop.Core.VirtualXbox360;
 using Gamepadly.Desktop.Windows.Driver;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Transport;
@@ -46,7 +44,8 @@ internal static class Program
         Console.WriteLine("""
             Gamepadly Desktop (Clean-Room MIT CLI)
             Bridges Nintendo Switch 2 Pro (BLE / USB-C), Switch 2 Joy-Con 2 (Dual BLE + Optical Mouse),
-            or Switch Pro 1 (USB-C / Bluetooth HID) to a virtual Xbox 360 (045E:028E) or Switch Pro 1 (057E:2009) via usbip-win2.
+            or Switch Pro 1 (USB-C / Bluetooth HID) to virtual Switch Pro or Xbox 360 via usbip-win2.
+            Switch 2 Pro defaults to its own USB profile (057E:2069) with independent GL, GR and C buttons.
 
             Usage:
               gamepadly-desktop-cli doctor
@@ -58,7 +57,7 @@ internal static class Program
               --ble                    Connect wirelessly only (Switch 2 Pro / Joy-Con 2 BLE or paired Switch Pro BT)
               --usb                    Connect via wired USB-C only
               --controller <type>      Physical controller: auto | pro2 | pro1 | joycon2 (default: auto)
-              --output <profile>       Virtual output: xbox360 | pro1 (default: pro1)
+              --output <profile>       pro2 | pro1 | xbox360 (default: pro2 for Switch 2 Pro, otherwise pro1)
               --abxy <layout>          Xbox 360 face buttons: xbox (positional B->A, default) | nintendo (literal)
               --virtual-only           Attach virtual controller without a physical controller (driver test)
               --address <MAC>          Connect directly to a known Switch 2 Pro BLE MAC (e.g. AA:BB:CC:DD:EE:FF)
@@ -68,6 +67,7 @@ internal static class Program
               --rumble-gain <0..2>     Rumble output gain multiplier (default: 1.0)
               --gl <button>            Map Switch 2 Pro GL back button (e.g. a, b, x, y, l3, r3, zl, zr, none)
               --gr <button>            Map Switch 2 Pro GR back button (e.g. a, b, x, y, l3, r3, zl, zr, none)
+              --c <button>             Map Switch 2 Pro C button (same targets as --gl and --gr, default: none)
               --port <1024..65535>     Localhost USB/IP TCP port (default: 3240)
               --scan-seconds <N>       BLE scan window in seconds (default: 10)
               --no-attach              Start USB/IP server without invoking usbip.exe attach
@@ -188,8 +188,7 @@ internal static class Program
         double rumbleGain = 1.0;
         bool joyCon2Mouse = true;
         double joyCon2MouseSpeed = 1.0;
-        BackButtonTarget gripLeftTarget = BackButtonTarget.None;
-        BackButtonTarget gripRightTarget = BackButtonTarget.None;
+        BackButtonMapping extraButtons = BackButtonMapping.None;
         int tcpPort = UsbipLocalServer.DefaultPort;
         int scanSeconds = 10;
         bool autoAttach = true;
@@ -242,13 +241,13 @@ internal static class Program
                 case "--output":
                     if (i + 1 >= args.Length)
                     {
-                        Console.Error.WriteLine("Missing value for --output. Expected xbox360 | pro1");
+                        Console.Error.WriteLine("Missing value for --output. Expected pro2 | pro1 | xbox360");
                         return 1;
                     }
                     string outArg = args[++i];
                     if (!ControllerProfileParser.TryParseOutputProfile(outArg, out VirtualOutputProfile parsedOut))
                     {
-                        Console.Error.WriteLine($"Invalid --output value: {outArg}. Expected xbox360 | pro1");
+                        Console.Error.WriteLine($"Invalid --output value: {outArg}. Expected pro2 | pro1 | xbox360");
                         return 1;
                     }
                     explicitOutput = parsedOut;
@@ -312,30 +311,26 @@ internal static class Program
                     rumbleGain = rg;
                     break;
                 case "--gl":
-                    if (i + 1 >= args.Length)
-                    {
-                        Console.Error.WriteLine("Missing value for --gl");
-                        return 1;
-                    }
-                    string glArg = args[++i];
-                    if (!BackButtonMapping.TryParseTarget(glArg, out gripLeftTarget))
-                    {
-                        Console.Error.WriteLine($"Invalid --gl button target: {glArg}");
-                        return 1;
-                    }
-                    break;
                 case "--gr":
+                case "--c":
+                    string option = args[i];
                     if (i + 1 >= args.Length)
                     {
-                        Console.Error.WriteLine("Missing value for --gr");
+                        Console.Error.WriteLine($"Missing value for {option}");
                         return 1;
                     }
-                    string grArg = args[++i];
-                    if (!BackButtonMapping.TryParseTarget(grArg, out gripRightTarget))
+                    string value = args[++i];
+                    if (!BackButtonMapping.TryParseTarget(value, out BackButtonTarget target))
                     {
-                        Console.Error.WriteLine($"Invalid --gr button target: {grArg}");
+                        Console.Error.WriteLine($"Invalid {option} button target: {value}");
                         return 1;
                     }
+                    extraButtons = option switch
+                    {
+                        "--gl" => extraButtons with { GripLeft = target },
+                        "--gr" => extraButtons with { GripRight = target },
+                        _ => extraButtons with { CButton = target }
+                    };
                     break;
                 case "--port":
                     if (i + 1 >= args.Length)
@@ -415,7 +410,8 @@ internal static class Program
                 Console.WriteLine("[MAIN] Running in --virtual-only mode (no physical controller required).");
             }
 
-            VirtualOutputProfile targetOutput = explicitOutput ?? VirtualOutputProfile.SwitchPro1;
+            VirtualOutputProfile targetOutput = explicitOutput ?? (transport?.ControllerKind == ControllerKind.Switch2Pro
+                ? VirtualOutputProfile.Switch2Pro : VirtualOutputProfile.SwitchPro1);
 
             if (transport is not null)
             {
@@ -433,22 +429,23 @@ internal static class Program
             }
 
             const string busId = "1-1";
-            var backButtons = new BackButtonMapping(gripLeftTarget, gripRightTarget).Sanitize();
-            if (backButtons.IsActive)
+            if (extraButtons.IsActive && targetOutput == VirtualOutputProfile.Switch2Pro)
             {
-                Console.WriteLine($"[MAIN] Back buttons: GL -> {backButtons.GripLeft}, GR -> {backButtons.GripRight}");
+                Console.WriteLine("[MAIN] Native GL, GR and C are independent. Use --output pro1 or xbox360 for local mapping.");
+            }
+            else if (extraButtons.IsActive)
+            {
+                Console.WriteLine($"[MAIN] Extra buttons: GL -> {extraButtons.GripLeft}, GR -> {extraButtons.GripRight}, C -> {extraButtons.CButton}");
             }
 
-            using IVirtualControllerDevice virtualDev = targetOutput == VirtualOutputProfile.Xbox360
-                ? new VirtualXbox360Device(busId: busId, devNum: 1, faceButtonLayout: faceLayout, log: Console.WriteLine)
-                : new VirtualSwitchPro1Device(busId: busId, devNum: 1, log: Console.WriteLine);
+            using IVirtualControllerDevice virtualDev = VirtualControllerFactory.Create(targetOutput, busId, faceLayout, Console.WriteLine);
 
             if (targetOutput == VirtualOutputProfile.Xbox360)
             {
                 Console.WriteLine($"[MAIN] Virtual output: Xbox 360 (045E:028E), ABXY layout={faceLayout}");
             }
 
-            await using var pipeline = new ControllerBridgePipeline(transport, virtualDev, Console.WriteLine, backButtons, faceLayout);
+            await using var pipeline = new ControllerBridgePipeline(transport, virtualDev, Console.WriteLine, extraButtons, faceLayout);
             await using var server = new UsbipLocalServer(virtualDev, tcpPort, Console.WriteLine, trace);
 
             // Detach any stale virtual ports left over from an abnormal previous exit on this TCP port.
@@ -700,7 +697,7 @@ internal static class Program
                 : $"{pipeline.Transport.TransportName} {pipeline.Transport.InputRateHz:F0}Hz";
             string outStr = pipeline.VirtualDevice.OutputProfile == VirtualOutputProfile.Xbox360
                 ? $"x360({pipeline.FaceButtonLayout}) led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}"
-                : $"pro1(0x{pipeline.VirtualDevice.StatusCode:X2}) imu={(pipeline.VirtualDevice.ImuEnabled ? "on" : "off")} led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}";
+                : $"{pipeline.VirtualDevice.OutputProfile}(0x{pipeline.VirtualDevice.StatusCode:X2}) imu={(pipeline.VirtualDevice.ImuEnabled ? "on" : "off")} led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}";
 
             Console.Write(
                 $"\r[LIVE] {transportStr} | host={(server.IsHostAttached ? "attached" : "wait")} {outStr} | " +

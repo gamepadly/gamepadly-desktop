@@ -5,12 +5,55 @@ using System.Text;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Usbip;
 using Gamepadly.Desktop.Core.VirtualPro1;
+using Gamepadly.Desktop.Core.VirtualPro2;
 using Xunit;
 
 namespace Gamepadly.Desktop.Core.Tests;
 
 public sealed class UsbipLocalServerTests
 {
+    [Fact]
+    public async Task Switch2Pro_PendingHidReadsDoNotBlockBulkHandshakeAndSplitCalibration()
+    {
+        using var device = new VirtualSwitch2ProDevice();
+        await using var server = new UsbipLocalServer(device, port: 0);
+        server.Start();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var ct = cts.Token;
+        using var client = new TcpClient { NoDelay = true };
+        await client.ConnectAsync(IPAddress.Loopback, server.Port, ct);
+        NetworkStream stream = client.GetStream();
+        byte[] request = new byte[40];
+        BuildControlOp(UsbipProtocol.OpReqImport).CopyTo(request, 0);
+        Encoding.ASCII.GetBytes("1-1").CopyTo(request, 8);
+        await stream.WriteAsync(request, ct);
+        var imported = await ReadExactAsync(stream, 8 + UsbipProtocol.DeviceHeaderSize, ct);
+        Assert.Equal(2, imported[^1]);
+
+        await stream.WriteAsync(BuildSubmitUrb(1, UsbipProtocol.DirectionIn, 1, 64, new byte[8], []), ct);
+        byte[] flash = [2, 0x91, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0x80, 0x30, 1, 0];
+        await stream.WriteAsync(BuildSubmitUrb(2, UsbipProtocol.DirectionOut, 2, flash.Length, new byte[8], flash), ct);
+        Assert.Equal(0, (await ReadRetSubmitAsync(stream, false, ct)).Status);
+        await stream.WriteAsync(BuildSubmitUrb(3, UsbipProtocol.DirectionIn, 2, 64, new byte[8], []), ct);
+        await stream.WriteAsync(BuildSubmitUrb(4, UsbipProtocol.DirectionIn, 2, 16, new byte[8], []), ct);
+        var first = await ReadRetSubmitAsync(stream, true, ct);
+        var last = await ReadRetSubmitAsync(stream, true, ct);
+        Assert.Equal(3u, first.Seq);
+        Assert.Equal(4u, last.Seq);
+        Assert.Equal(64, first.Payload.Length);
+        Assert.Equal(16, last.Payload.Length);
+        Assert.Equal("000880FFF77F000880", Convert.ToHexString([.. first.Payload[56..], last.Payload[0]]));
+
+        device.UpdateInputState(new() { Buttons = ControllerButtons.C | ControllerButtons.GripRight });
+        byte[] start = [3, 0x91, 0, 0x0D, 0, 8, 0, 0, 1, 0, 255, 255, 255, 255, 255, 255];
+        await stream.WriteAsync(BuildSubmitUrb(5, UsbipProtocol.DirectionOut, 2, start.Length, new byte[8], start), ct);
+        Assert.Equal(5u, (await ReadRetSubmitAsync(stream, false, ct)).Seq);
+        var input = await ReadRetSubmitAsync(stream, true, ct);
+        Assert.Equal(1u, input.Seq);
+        Assert.Equal(9, input.Payload[0]);
+        Assert.Equal(0x14, input.Payload[5]);
+    }
+
     [Fact]
     public async Task LoopbackUsbipSession_CompletesDevlistImportEnumerationHandshakeStreamingAndUnlink()
     {

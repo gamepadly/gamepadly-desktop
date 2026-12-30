@@ -62,9 +62,26 @@ public sealed class BackButtonMappingTests
         ControllerButtons bothReleased = mapping.Apply(ControllerButtons.None);
         Assert.Equal(ControllerButtons.None, bothReleased);
 
-        // C button is untouched by GL/GR mapping
+        // Existing GL/GR mappings leave C unassigned.
         ControllerButtons cOnly = mapping.Apply(ControllerButtons.C);
         Assert.Equal(ControllerButtons.C, cOnly);
+    }
+
+    [Fact]
+    public void CButton_SharesTargetsWithGripsAndPhysicalButtonsUntilAllAreReleased()
+    {
+        var mapping = new BackButtonMapping(BackButtonTarget.R3, BackButtonTarget.R3, BackButtonTarget.R3);
+        const ControllerButtons grips = ControllerButtons.GripLeft | ControllerButtons.GripRight;
+        const ControllerButtons c = ControllerButtons.C;
+        const ControllerButtons r3 = ControllerButtons.RightStick;
+
+        Assert.Equal(grips | c | r3, mapping.Apply(grips | c));
+        Assert.Equal(grips | r3, mapping.Apply(grips));
+        Assert.Equal(c | r3, mapping.Apply(c));
+        Assert.Equal(c | r3, mapping.Apply(c | r3));
+        Assert.Equal(r3, mapping.Apply(r3));
+        Assert.Equal(ControllerButtons.None, mapping.Apply(ControllerButtons.None));
+        Assert.Equal(BackButtonMapping.None, new BackButtonMapping(CButton: (BackButtonTarget)999).Sanitize());
     }
 
     [Theory]

@@ -93,6 +93,7 @@ internal static class UiText
         public required string BackButtonsUnmapped { get; init; }
         public required string GripLeftLabel { get; init; }
         public required string GripRightLabel { get; init; }
+        public required string CButtonLabel { get; init; }
         public required string BtnClearBackButtons { get; init; }
         public required string TargetNone { get; init; }
         public required string TargetL3 { get; init; }
@@ -233,11 +234,14 @@ internal static class UiText
         new("ru", "Русский")
     ];
 
-    public static IReadOnlyList<OutputProfileChoice> GetOutputProfileChoices() =>
-    [
-        new(VirtualOutputProfile.Xbox360, S.OutputXbox360),
-        new(VirtualOutputProfile.SwitchPro1, S.OutputSwitchPro)
-    ];
+    public static IReadOnlyList<OutputProfileChoice> GetOutputProfileChoices(ControllerKind kind)
+    {
+        var pro1 = new OutputProfileChoice(VirtualOutputProfile.SwitchPro1, S.OutputSwitchPro);
+        var xbox = new OutputProfileChoice(VirtualOutputProfile.Xbox360, S.OutputXbox360);
+        return kind == ControllerKind.Switch2Pro
+            ? [new(VirtualOutputProfile.Switch2Pro, "Switch 2 Pro"), pro1, xbox]
+            : [xbox, pro1];
+    }
 
     public static IReadOnlyList<FaceButtonLayoutChoice> GetFaceButtonLayoutChoices() =>
     [
@@ -373,20 +377,18 @@ internal static class UiText
             return S.BackButtonsUnmapped;
         }
 
-        if (clean.GripLeft != BackButtonTarget.None && clean.GripRight != BackButtonTarget.None)
-        {
-            return $"GL→{BackButtonMapping.ToShortSymbol(clean.GripLeft)} · GR→{BackButtonMapping.ToShortSymbol(clean.GripRight)}";
-        }
-
-        return clean.GripLeft != BackButtonTarget.None
-            ? $"GL→{BackButtonMapping.ToShortSymbol(clean.GripLeft)}"
-            : $"GR→{BackButtonMapping.ToShortSymbol(clean.GripRight)}";
+        var parts = new List<string>(3);
+        if (clean.GripLeft != BackButtonTarget.None) parts.Add($"GL→{BackButtonMapping.ToShortSymbol(clean.GripLeft)}");
+        if (clean.GripRight != BackButtonTarget.None) parts.Add($"GR→{BackButtonMapping.ToShortSymbol(clean.GripRight)}");
+        if (clean.CButton != BackButtonTarget.None) parts.Add($"C→{BackButtonMapping.ToShortSymbol(clean.CButton)}");
+        return string.Join(" · ", parts);
     }
 
     public static string SectionBackButtons => S.SectionBackButtons;
     public static string BackButtonsUnmapped => S.BackButtonsUnmapped;
     public static string GripLeftLabel => S.GripLeftLabel;
     public static string GripRightLabel => S.GripRightLabel;
+    public static string CButtonLabel => S.CButtonLabel;
     public static string BtnClearBackButtons => S.BtnClearBackButtons;
 
     public static string SectionTuning => S.SectionTuning;
@@ -535,10 +537,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "{0} detected. Disconnect for native Switch Pro input to avoid double input.",
             Pro1BluetoothConflictHintFmt = "{0} detected. Disconnect, then press any button to wake Switch Pro natively and avoid double input.",
             AntiCheatPausedHintFmt = "Paused for {0}: virtual controller safely released.",
-            SectionBackButtons = "Back Buttons",
+            SectionBackButtons = "Extra Buttons",
             BackButtonsUnmapped = "Off",
             GripLeftLabel = "Left Back",
             GripRightLabel = "Right Back",
+            CButtonLabel = "C Button",
             BtnClearBackButtons = "Clear Mapping",
             TargetNone = "Unmapped",
             TargetL3 = "L3 (Left Stick)",
@@ -550,7 +553,7 @@ internal static class UiText
             TargetPlus = "+ (Plus)",
             TargetMinus = "- (Minus)",
             TargetHome = "Home",
-            TargetCapture = "Capture",
+            TargetCapture = "Capture (Switch Pro only)",
             SectionTuning = "Tuning",
             TuningSummaryFmt = "Deadzone {0:F0}% · Rumble {1:F0}%",
             StickDeadzoneLabel = "Stick Deadzone",
@@ -563,7 +566,7 @@ internal static class UiText
             BtnResetGyro = "Zero Gyro Bias",
             BtnResetTuningDefaults = "Reset Defaults",
             ResetCenterTooltip = "Release both sticks and click to recapture resting center in memory (never writes controller firmware).",
-            ResetGyroTooltip = "Place the controller flat on a desk for ~2s to re-zero gyro drift in Switch Pro mode.",
+            ResetGyroTooltip = "Leave the controller flat and still for about 2 seconds to recalibrate the gyro.",
             SectionSystem = "System",
             SettingsTitle = "Settings",
             BackTooltip = "Back",
@@ -665,10 +668,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "检测到 {0} 运行中：建议点「断开」直通原生输入，避免双输入冲突。",
             Pro1BluetoothConflictHintFmt = "检测到 {0} 运行中：建议点「断开」后按手柄任意键唤醒直连原生输入，避免双输入冲突。",
             AntiCheatPausedHintFmt = "检测到 {0}，已自动释放虚拟手柄。",
-            SectionBackButtons = "背键映射",
+            SectionBackButtons = "扩展键映射",
             BackButtonsUnmapped = "未设置",
             GripLeftLabel = "左背键",
             GripRightLabel = "右背键",
+            CButtonLabel = "C 键",
             BtnClearBackButtons = "清空映射",
             TargetNone = "未映射",
             TargetL3 = "L3（左摇杆按下）",
@@ -680,7 +684,7 @@ internal static class UiText
             TargetPlus = "+（加号）",
             TargetMinus = "-（减号）",
             TargetHome = "Home",
-            TargetCapture = "截图键",
+            TargetCapture = "截图键（仅 Switch Pro）",
             SectionTuning = "调校",
             TuningSummaryFmt = "死区 {0:F0}% · 震动 {1:F0}%",
             StickDeadzoneLabel = "摇杆死区",
@@ -693,7 +697,7 @@ internal static class UiText
             BtnResetGyro = "重置陀螺仪零偏",
             BtnResetTuningDefaults = "恢复默认",
             ResetCenterTooltip = "放开左右摇杆后点击，仅在内存中重新采集静止原点（不修改手柄固件）。",
-            ResetGyroTooltip = "将手柄放平桌面静止约 2 秒，重新消除 Switch Pro 模式下的体感微漂移。",
+            ResetGyroTooltip = "将手柄平放在桌面上，静置约 2 秒以重新校准陀螺仪。",
             SectionSystem = "系统",
             SettingsTitle = "设置",
             BackTooltip = "返回",
@@ -795,10 +799,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "偵測到 {0} 執行中：建議按「中斷」直通原生輸入，避免雙重輸入。",
             Pro1BluetoothConflictHintFmt = "偵測到 {0} 執行中：建議按「中斷」後按手把任意鍵喚醒直連原生輸入，避免雙重輸入。",
             AntiCheatPausedHintFmt = "偵測到 {0}，已自動釋放虛擬控制器。",
-            SectionBackButtons = "背鍵對應",
+            SectionBackButtons = "擴充鍵對應",
             BackButtonsUnmapped = "未設定",
             GripLeftLabel = "左背鍵",
             GripRightLabel = "右背鍵",
+            CButtonLabel = "C 鍵",
             BtnClearBackButtons = "清除對應",
             TargetNone = "未對應",
             TargetL3 = "L3（左搖桿按下）",
@@ -810,7 +815,7 @@ internal static class UiText
             TargetPlus = "+（加號）",
             TargetMinus = "-（減號）",
             TargetHome = "Home",
-            TargetCapture = "擷圖鍵",
+            TargetCapture = "擷圖鍵（僅限 Switch Pro）",
             SectionTuning = "調校",
             TuningSummaryFmt = "死區 {0:F0}% · 震動 {1:F0}%",
             StickDeadzoneLabel = "搖桿死區",
@@ -823,7 +828,7 @@ internal static class UiText
             BtnResetGyro = "重設陀螺儀零偏",
             BtnResetTuningDefaults = "恢復預設",
             ResetCenterTooltip = "放開左右搖桿後點擊，僅在記憶體中重新採集靜止原點（不寫入手把韌體）。",
-            ResetGyroTooltip = "將手把平放桌面靜止約 2 秒，重新消除 Switch Pro 模式下的體感微漂移。",
+            ResetGyroTooltip = "將手把平放在桌面上，靜置約 2 秒以重新校正陀螺儀。",
             SectionSystem = "系統",
             SettingsTitle = "設定",
             BackTooltip = "返回",
@@ -925,10 +930,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "{0} が起動中です。二重入力を防ぐため、ネイティブ対応時は「切断」をおすすめします。",
             Pro1BluetoothConflictHintFmt = "{0} が起動中です。二重入力を防ぐため、「切断」後にいずれかのボタンを押してスリープ解除し、ネイティブ接続してください。",
             AntiCheatPausedHintFmt = "{0} を検出したため仮想コントローラーを安全に解放しました。",
-            SectionBackButtons = "背面ボタン",
+            SectionBackButtons = "追加ボタンの割り当て",
             BackButtonsUnmapped = "オフ",
             GripLeftLabel = "左背面",
             GripRightLabel = "右背面",
+            CButtonLabel = "Cボタン",
             BtnClearBackButtons = "割り当てを解除",
             TargetNone = "割り当てなし",
             TargetL3 = "L3（Lスティック）",
@@ -940,7 +946,7 @@ internal static class UiText
             TargetPlus = "+ ボタン",
             TargetMinus = "- ボタン",
             TargetHome = "HOME",
-            TargetCapture = "キャプチャー",
+            TargetCapture = "キャプチャー（Switch Pro のみ）",
             SectionTuning = "調整",
             TuningSummaryFmt = "デッドゾーン {0:F0}% · 振動 {1:F0}%",
             StickDeadzoneLabel = "スティックデッドゾーン",
@@ -953,7 +959,7 @@ internal static class UiText
             BtnResetGyro = "ジャイロ補正をリセット",
             BtnResetTuningDefaults = "初期値に戻す",
             ResetCenterTooltip = "スティックから指を離して押すと、メモリ上の中心位置を再取得します（本体ファームウェアは書き換えません）。",
-            ResetGyroTooltip = "平らな場所に約 2 秒置いて押すと、Switch Pro モードのジャイロ微ドリフトを再補正します。",
+            ResetGyroTooltip = "平らな場所に置き、約 2 秒間動かさずにジャイロを再補正します。",
             SectionSystem = "システム",
             SettingsTitle = "設定",
             BackTooltip = "戻る",
@@ -1055,10 +1061,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "{0} 실행 중: 이중 입력을 피하려면 네이티브 지원 시 연결 해제를 권장합니다.",
             Pro1BluetoothConflictHintFmt = "{0} 실행 중: 이중 입력을 피하려면 연결 해제 후 아무 버튼이나 눌러 네이티브로 다시 연결하세요.",
             AntiCheatPausedHintFmt = "{0} 감지됨: 가상 컨트롤러를 안전하게 해제했습니다.",
-            SectionBackButtons = "백 버튼",
+            SectionBackButtons = "추가 버튼 설정",
             BackButtonsUnmapped = "꺼짐",
             GripLeftLabel = "왼쪽 백",
             GripRightLabel = "오른쪽 백",
+            CButtonLabel = "C 버튼",
             BtnClearBackButtons = "매핑 초기화",
             TargetNone = "지정 안 함",
             TargetL3 = "L3 (왼쪽 스틱)",
@@ -1070,7 +1077,7 @@ internal static class UiText
             TargetPlus = "+ (플러스)",
             TargetMinus = "- (마이너스)",
             TargetHome = "Home",
-            TargetCapture = "캡처",
+            TargetCapture = "캡처 (Switch Pro 전용)",
             SectionTuning = "보정",
             TuningSummaryFmt = "데드존 {0:F0}% · 진동 {1:F0}%",
             StickDeadzoneLabel = "스틱 데드존",
@@ -1083,7 +1090,7 @@ internal static class UiText
             BtnResetGyro = "자이로 영점 재설정",
             BtnResetTuningDefaults = "기본값 복원",
             ResetCenterTooltip = "양쪽 스틱에서 손을 뗀 뒤 누르면 메모리상의 정지 중심을 다시 측정합니다(펌웨어는 수정하지 않음).",
-            ResetGyroTooltip = "컨트롤러를 평평한 곳에 약 2초간 올려두고 눌러 Switch Pro 모드의 자이로 미세 드리프트를 보정합니다.",
+            ResetGyroTooltip = "컨트롤러를 평평한 곳에 약 2초간 가만히 두면 자이로가 다시 보정됩니다.",
             SectionSystem = "시스템",
             SettingsTitle = "설정",
             BackTooltip = "뒤로",
@@ -1185,10 +1192,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "{0} activo: desconecta para usar entrada nativa Switch Pro y evitar entrada doble.",
             Pro1BluetoothConflictHintFmt = "{0} activo: desconecta y pulsa cualquier botón para despertar Switch Pro en modo nativo sin entrada doble.",
             AntiCheatPausedHintFmt = "Pausado por {0}: mando virtual liberado con seguridad.",
-            SectionBackButtons = "Botones traseros",
+            SectionBackButtons = "Botones extra",
             BackButtonsUnmapped = "Desactivado",
             GripLeftLabel = "Trasero izq.",
             GripRightLabel = "Trasero der.",
+            CButtonLabel = "Botón C",
             BtnClearBackButtons = "Borrar asignación",
             TargetNone = "Sin asignar",
             TargetL3 = "L3 (Stick izq.)",
@@ -1200,7 +1208,7 @@ internal static class UiText
             TargetPlus = "+ (Más)",
             TargetMinus = "- (Menos)",
             TargetHome = "Home",
-            TargetCapture = "Captura",
+            TargetCapture = "Captura (solo Switch Pro)",
             SectionTuning = "Ajustes",
             TuningSummaryFmt = "Zona muerta {0:F0}% · Vibración {1:F0}%",
             StickDeadzoneLabel = "Zona muerta",
@@ -1213,7 +1221,7 @@ internal static class UiText
             BtnResetGyro = "Calibrar giroscopio",
             BtnResetTuningDefaults = "Restablecer valores",
             ResetCenterTooltip = "Suelta ambos sticks y pulsa para recapturar el centro en memoria (no modifica el firmware).",
-            ResetGyroTooltip = "Deja el mando plano sobre la mesa ~2 s para recalibrar la deriva del giroscopio en modo Switch Pro.",
+            ResetGyroTooltip = "Deja el mando sobre una superficie plana sin moverlo durante unos 2 s para recalibrar el giroscopio.",
             SectionSystem = "Sistema",
             SettingsTitle = "Ajustes",
             BackTooltip = "Atrás",
@@ -1315,10 +1323,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "{0} em execução: desconecte para entrada nativa Switch Pro e evitar entrada dupla.",
             Pro1BluetoothConflictHintFmt = "{0} em execução: desconecte e aperte qualquer botão para acordar o Switch Pro nativamente sem entrada dupla.",
             AntiCheatPausedHintFmt = "Pausado para {0}: controle virtual liberado com segurança.",
-            SectionBackButtons = "Botões traseiros",
+            SectionBackButtons = "Botões extras",
             BackButtonsUnmapped = "Desativado",
             GripLeftLabel = "Traseiro esq.",
             GripRightLabel = "Traseiro dir.",
+            CButtonLabel = "Botão C",
             BtnClearBackButtons = "Limpar mapeamento",
             TargetNone = "Sem função",
             TargetL3 = "L3 (Analógico esq.)",
@@ -1330,7 +1339,7 @@ internal static class UiText
             TargetPlus = "+ (Mais)",
             TargetMinus = "- (Menos)",
             TargetHome = "Home",
-            TargetCapture = "Captura",
+            TargetCapture = "Captura (só no Switch Pro)",
             SectionTuning = "Ajustes",
             TuningSummaryFmt = "Zona morta {0:F0}% · Vibração {1:F0}%",
             StickDeadzoneLabel = "Zona morta",
@@ -1343,7 +1352,7 @@ internal static class UiText
             BtnResetGyro = "Zerar giroscópio",
             BtnResetTuningDefaults = "Restaurar padrões",
             ResetCenterTooltip = "Solte os analógicos e clique para recapturar o centro em memória (não altera o firmware).",
-            ResetGyroTooltip = "Deixe o controle apoiado em uma superfície plana por ~2 s para zerar o desvio do giroscópio no modo Switch Pro.",
+            ResetGyroTooltip = "Deixe o controle parado em uma superfície plana por cerca de 2 s para recalibrar o giroscópio.",
             SectionSystem = "Sistema",
             SettingsTitle = "Configurações",
             BackTooltip = "Voltar",
@@ -1445,10 +1454,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "{0} läuft: Zum Vermeiden doppelter Eingaben bei nativer Unterstützung trennen.",
             Pro1BluetoothConflictHintFmt = "{0} läuft: Trennen und eine beliebige Taste drücken, um Switch Pro nativ aufzuwecken (keine Doppeleingabe).",
             AntiCheatPausedHintFmt = "Für {0} pausiert: Virtueller Controller sicher getrennt.",
-            SectionBackButtons = "Rückseiten-Tasten",
+            SectionBackButtons = "Zusatztasten",
             BackButtonsUnmapped = "Aus",
             GripLeftLabel = "Hinten links",
             GripRightLabel = "Hinten rechts",
+            CButtonLabel = "C-Taste",
             BtnClearBackButtons = "Belegung löschen",
             TargetNone = "Nicht belegt",
             TargetL3 = "L3 (Linker Stick)",
@@ -1460,7 +1470,7 @@ internal static class UiText
             TargetPlus = "+ (Plus)",
             TargetMinus = "- (Minus)",
             TargetHome = "Home",
-            TargetCapture = "Aufnahme",
+            TargetCapture = "Aufnahme (nur Switch Pro)",
             SectionTuning = "Feinabstimmung",
             TuningSummaryFmt = "Totzone {0:F0}% · Vibration {1:F0}%",
             StickDeadzoneLabel = "Totzone",
@@ -1473,7 +1483,7 @@ internal static class UiText
             BtnResetGyro = "Gyro kalibrieren",
             BtnResetTuningDefaults = "Standardwerte",
             ResetCenterTooltip = "Beide Sticks loslassen und klicken, um die Ruhemitte im Arbeitsspeicher neu zu erfassen (keine Firmware-Änderung).",
-            ResetGyroTooltip = "Controller ~2 s flach ablegen, um die Gyro-Drift im Switch-Pro-Modus neu zu nullen.",
+            ResetGyroTooltip = "Den Controller etwa 2 Sekunden flach und ruhig liegen lassen, um das Gyroskop neu zu kalibrieren.",
             SectionSystem = "System",
             SettingsTitle = "Einstellungen",
             BackTooltip = "Zurück",
@@ -1575,10 +1585,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "{0} détecté : déconnectez pour l'entrée native Switch Pro et éviter les doubles saisies.",
             Pro1BluetoothConflictHintFmt = "{0} détecté : déconnectez puis appuyez sur un bouton pour réveiller Switch Pro en natif sans double saisie.",
             AntiCheatPausedHintFmt = "En pause pour {0} : manette virtuelle libérée.",
-            SectionBackButtons = "Boutons arrière",
+            SectionBackButtons = "Boutons supplémentaires",
             BackButtonsUnmapped = "Désactivé",
             GripLeftLabel = "Arrière gauche",
             GripRightLabel = "Arrière droit",
+            CButtonLabel = "Bouton C",
             BtnClearBackButtons = "Réinitialiser",
             TargetNone = "Non assigné",
             TargetL3 = "L3 (Stick gauche)",
@@ -1590,7 +1601,7 @@ internal static class UiText
             TargetPlus = "+ (Plus)",
             TargetMinus = "- (Moins)",
             TargetHome = "Home",
-            TargetCapture = "Capture",
+            TargetCapture = "Capture (Switch Pro uniquement)",
             SectionTuning = "Réglages",
             TuningSummaryFmt = "Zone morte {0:F0}% · Vibration {1:F0}%",
             StickDeadzoneLabel = "Zone morte",
@@ -1603,7 +1614,7 @@ internal static class UiText
             BtnResetGyro = "Calibrer le gyro",
             BtnResetTuningDefaults = "Réinitialiser",
             ResetCenterTooltip = "Relâchez les sticks puis cliquez pour recapturer le centre en mémoire (sans modifier le firmware).",
-            ResetGyroTooltip = "Posez la manette à plat ~2 s pour recalibrer la dérive du gyroscope en mode Switch Pro.",
+            ResetGyroTooltip = "Posez la manette à plat sans la bouger pendant environ 2 s pour recalibrer le gyroscope.",
             SectionSystem = "Système",
             SettingsTitle = "Paramètres",
             BackTooltip = "Retour",
@@ -1705,10 +1716,11 @@ internal static class UiText
             Pro1ConflictHintFmt = "Запущен {0}: отключите мост для нативного Switch Pro без двойного ввода.",
             Pro1BluetoothConflictHintFmt = "Запущен {0}: отключите мост и нажмите любую кнопку для пробуждения Switch Pro в нативном режиме без двойного ввода.",
             AntiCheatPausedHintFmt = "Пауза для {0}: виртуальный геймпад безопасно отключён.",
-            SectionBackButtons = "Задние кнопки",
+            SectionBackButtons = "Дополнительные кнопки",
             BackButtonsUnmapped = "Выкл.",
             GripLeftLabel = "Левая задняя",
             GripRightLabel = "Правая задняя",
+            CButtonLabel = "Кнопка C",
             BtnClearBackButtons = "Сбросить",
             TargetNone = "Не назначено",
             TargetL3 = "L3 (Левый стик)",
@@ -1720,7 +1732,7 @@ internal static class UiText
             TargetPlus = "+ (Плюс)",
             TargetMinus = "- (Минус)",
             TargetHome = "Home",
-            TargetCapture = "Снимок",
+            TargetCapture = "Снимок (только Switch Pro)",
             SectionTuning = "Настройка",
             TuningSummaryFmt = "Мёртвая зона {0:F0}% · Вибрация {1:F0}%",
             StickDeadzoneLabel = "Мёртвая зона",
@@ -1733,7 +1745,7 @@ internal static class UiText
             BtnResetGyro = "Калибровка гиро",
             BtnResetTuningDefaults = "Сбросить по умолчанию",
             ResetCenterTooltip = "Отпустите стики и нажмите, чтобы заново определить центр в памяти (прошивка не изменяется).",
-            ResetGyroTooltip = "Положите геймпад на ровную поверхность на ~2 с для обнуления дрейфа гироскопа в режиме Switch Pro.",
+            ResetGyroTooltip = "Положите геймпад на ровную поверхность и не двигайте его около 2 секунд для повторной калибровки гироскопа.",
             SectionSystem = "Система",
             SettingsTitle = "Настройки",
             BackTooltip = "Назад",

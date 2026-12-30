@@ -7,7 +7,7 @@ namespace Gamepadly.Desktop.Core.Transport;
 /// <summary>
 /// Generalized bridge pipeline connecting any physical <see cref="IControllerTransport"/>
 /// (Switch 2 Pro, Switch 1 Pro, etc.) to any virtual <see cref="IVirtualControllerDevice"/>
-/// (VirtualXbox360Device or VirtualSwitchPro1Device).
+/// over USB/IP.
 /// Serializes outgoing rumble &amp; LED commands on a single worker loop (preserving explicit stop packets)
 /// so active rumble can never reorder past neutral stop packets or race disposal.
 /// </summary>
@@ -73,7 +73,7 @@ public sealed class ControllerBridgePipeline : IAsyncDisposable
     }
 
     /// <summary>
-    /// Updates GL / GR back-button remapping live without reconnecting.
+    /// Updates Switch 2 Pro GL, GR and C mappings live without reconnecting.
     /// </summary>
     public void SetBackButtonMapping(BackButtonMapping mapping)
     {
@@ -113,7 +113,8 @@ public sealed class ControllerBridgePipeline : IAsyncDisposable
 
     private ControllerState ApplyBackButtonMapping(ControllerState state, BackButtonMapping mapping)
     {
-        if (!mapping.IsActive || (_transport is not null && !_transport.Capabilities.HasBackButtons))
+        if (_virtualDevice.OutputProfile == VirtualOutputProfile.Switch2Pro ||
+            !mapping.IsActive || (_transport is not null && !_transport.Capabilities.HasBackButtons))
         {
             return state;
         }
@@ -249,7 +250,14 @@ public sealed class ControllerBridgePipeline : IAsyncDisposable
                 {
                     try
                     {
-                        await _transport.SendRumbleAsync(rumble, ct).ConfigureAwait(false);
+                        if (rumble.Kind == RumbleCommandKind.Pro2RawHdRumble && _transport is IPro2Transport pro2)
+                        {
+                            await pro2.SendRumbleAsync(rumble.Pro2HdRumble, rumble.IsActive, ct).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await _transport.SendRumbleAsync(rumble, ct).ConfigureAwait(false);
+                        }
                     }
                     catch (OperationCanceledException) { break; }
                     catch (Exception ex)

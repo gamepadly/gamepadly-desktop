@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading.Channels;
 
 namespace Gamepadly.Desktop.Core.Usbip;
 
@@ -187,11 +188,9 @@ public sealed class UsbipLocalServer : IAsyncDisposable
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var writeLock = new SemaphoreSlim(1, 1);
 
-        // Queue of pending Interrupt IN URBs per endpoint to preserve strict FIFO completion order
-        // while allowing immediate URB unlinking by seqnum.
-        var pendingInQueue = new ConcurrentQueue<PendingInUrb>();
+        // A pending HID read must not block the bulk reply that starts the input stream.
+        var endpoints = new Dictionary<uint, (Channel<PendingInUrb> Queue, Task Worker)>();
         var pendingInBySeq = new ConcurrentDictionary<uint, PendingInUrb>();
-        using var pendingInSignal = new SemaphoreSlim(0);
 
         async Task WritePacketAsync(byte[] packet)
         {
@@ -206,16 +205,13 @@ public sealed class UsbipLocalServer : IAsyncDisposable
             }
         }
 
-        // Dedicated dispatcher that serves Interrupt IN URBs in exact FIFO arrival order.
-        Task inDispatcher = Task.Run(async () =>
+        async Task DispatchEndpointAsync(ChannelReader<PendingInUrb> reader)
         {
             try
             {
-                while (!sessionCts.IsCancellationRequested)
+                while (await reader.WaitToReadAsync(sessionCts.Token).ConfigureAwait(false))
                 {
-                    await pendingInSignal.WaitAsync(sessionCts.Token).ConfigureAwait(false);
-
-                    if (!pendingInQueue.TryDequeue(out PendingInUrb? urb))
+                    if (!reader.TryRead(out PendingInUrb? urb))
                     {
                         continue;
                     }
@@ -253,7 +249,7 @@ public sealed class UsbipLocalServer : IAsyncDisposable
 
                         int actualLen = Math.Min(payload.Length, urb.MaxLength);
                         bool isStreamingInput = actualLen > 0 && (
-                            payload[0] == 0x30 ||
+                            (urb.Endpoint == 1 && payload[0] is 0x05 or 0x09 or 0x30) ||
                             (actualLen >= 2 && payload[0] == 0x00 && payload[1] == 0x14));
                         if (_trace && !isStreamingInput)
                         {
@@ -277,7 +273,7 @@ public sealed class UsbipLocalServer : IAsyncDisposable
                 _log($"[USBIP] Client #{clientId} IN dispatcher error: {ex.Message}");
                 sessionCts.Cancel();
             }
-        }, CancellationToken.None);
+        }
 
         byte[] header = new byte[UsbipProtocol.UrbHeaderSize];
         try
@@ -342,14 +338,23 @@ public sealed class UsbipLocalServer : IAsyncDisposable
                     }
                     else
                     {
+                        if (submit.Endpoint > 15)
+                        {
+                            throw new InvalidDataException("Invalid USB endpoint.");
+                        }
+                        if (!endpoints.TryGetValue(submit.Endpoint, out var endpoint))
+                        {
+                            var queue = Channel.CreateUnbounded<PendingInUrb>(new() { SingleReader = true, SingleWriter = true });
+                            endpoint = (queue, DispatchEndpointAsync(queue.Reader));
+                            endpoints.Add(submit.Endpoint, endpoint);
+                        }
                         var pending = new PendingInUrb(
                             submit.SeqNum,
                             submit.Endpoint,
                             Math.Max(0, submit.TransferBufferLength),
                             sessionCts.Token);
                         pendingInBySeq[submit.SeqNum] = pending;
-                        pendingInQueue.Enqueue(pending);
-                        pendingInSignal.Release();
+                        endpoint.Queue.Writer.TryWrite(pending);
                     }
                 }
                 else if (cmd == UsbipProtocol.CmdUnlink)
@@ -378,10 +383,10 @@ public sealed class UsbipLocalServer : IAsyncDisposable
                 kv.Value.TryUnlink();
             }
             pendingInBySeq.Clear();
-            try { await inDispatcher.ConfigureAwait(false); } catch { /* ignored */ }
-            while (pendingInQueue.TryDequeue(out PendingInUrb? remaining))
+            foreach (var (queue, worker) in endpoints.Values)
             {
-                remaining.Dispose();
+                await worker.ConfigureAwait(false);
+                while (queue.Reader.TryRead(out PendingInUrb? remaining)) remaining.Dispose();
             }
         }
     }

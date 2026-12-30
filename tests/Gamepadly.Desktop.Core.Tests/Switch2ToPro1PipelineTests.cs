@@ -3,6 +3,7 @@ using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Transport;
 using Gamepadly.Desktop.Core.VirtualPro1;
+using Gamepadly.Desktop.Core.VirtualPro2;
 using Xunit;
 
 namespace Gamepadly.Desktop.Core.Tests;
@@ -51,7 +52,7 @@ public sealed class Switch2ToPro1PipelineTests
     }
 
     [Fact]
-    public async Task Pipeline_MapsBackButtonsToVirtualPro1_PreservesRawState_AndUpdatesLive()
+    public async Task Pipeline_MapsExtraButtonsToVirtualPro1_PreservesRawState_AndUpdatesLive()
     {
         var fakeTransport = new FakePro2Transport();
         var virtualPro1 = new VirtualSwitchPro1Device();
@@ -60,30 +61,31 @@ public sealed class Switch2ToPro1PipelineTests
         // Switch virtual device to standard 0x30 full report mode
         Assert.Equal(0, virtualPro1.HandleEndpointOut(1, [0x80, 0x04]));
 
-        var initialMapping = new BackButtonMapping(BackButtonTarget.A, BackButtonTarget.R3);
+        var initialMapping = new BackButtonMapping(BackButtonTarget.A, BackButtonTarget.R3, BackButtonTarget.Capture);
         await using var pipeline = new Switch2ToPro1Pipeline(fakeTransport, virtualPro1, initialBackButtonMapping: initialMapping);
 
-        // 1. Press physical GL + GR -> raw LatestState retains GL|GR, virtual Pro 1 receives A (byte 3 = 0x08) and R3 (byte 4 = 0x04)
-        fakeTransport.EmitState(new ControllerState { Buttons = ControllerButtons.GripLeft | ControllerButtons.GripRight });
-        Assert.Equal(ControllerButtons.GripLeft | ControllerButtons.GripRight, pipeline.LatestState.Buttons);
+        const ControllerButtons held = ControllerButtons.GripLeft | ControllerButtons.GripRight | ControllerButtons.C;
+        fakeTransport.EmitState(new ControllerState { Buttons = held });
+        Assert.Equal(held, pipeline.LatestState.Buttons);
+        Assert.Equal(initialMapping, pipeline.BackButtonMapping);
 
         byte[]? report1 = await virtualPro1.ReadEndpointInAsync(1, 64, CancellationToken.None);
         Assert.NotNull(report1);
         Assert.Equal(0x30, report1![0]);
         Assert.Equal(0x08, report1[3]); // A
-        Assert.Equal(0x04, report1[4]); // RightStick (R3)
+        Assert.Equal(0x24, report1[4]); // R3 + Capture
 
-        // 2. While GL+GR remain physically held, change mapping live -> virtual device updates immediately
-        pipeline.SetBackButtonMapping(new BackButtonMapping(BackButtonTarget.ZR, BackButtonTarget.DPadLeft));
+        // Re-evaluate all three buttons without another physical report.
+        pipeline.SetBackButtonMapping(new BackButtonMapping(BackButtonTarget.ZR, BackButtonTarget.DPadLeft, BackButtonTarget.Plus));
 
         byte[]? report2 = await virtualPro1.ReadEndpointInAsync(1, 64, CancellationToken.None);
         Assert.NotNull(report2);
         Assert.Equal(0x30, report2![0]);
         Assert.Equal(0x80, report2[3]); // ZR (A cleared)
-        Assert.Equal(0x00, report2[4]); // R3 cleared
+        Assert.Equal(0x02, report2[4]); // Plus replaces R3 + Capture
         Assert.Equal(0x08, report2[5]); // DPadLeft
 
-        // 3. Clear mapping live while GL+GR are still held -> virtual device immediately releases mapped buttons
+        // Clearing all mappings also releases their targets immediately.
         pipeline.SetBackButtonMapping(BackButtonMapping.None);
 
         byte[]? report3 = await virtualPro1.ReadEndpointInAsync(1, 64, CancellationToken.None);
@@ -104,13 +106,42 @@ public sealed class Switch2ToPro1PipelineTests
         await using var pipeline = new Switch2ToPro1Pipeline(
             fakeTransport,
             virtualPro1,
-            initialBackButtonMapping: new BackButtonMapping(BackButtonTarget.B, BackButtonTarget.None));
+            initialBackButtonMapping: new BackButtonMapping(BackButtonTarget.B, CButton: BackButtonTarget.R3));
 
-        fakeTransport.EmitState(new ControllerState { Buttons = ControllerButtons.GripLeft });
+        fakeTransport.EmitState(new ControllerState { Buttons = ControllerButtons.GripLeft | ControllerButtons.C });
         byte[]? simpleReport = await virtualPro1.ReadEndpointInAsync(1, 64, CancellationToken.None);
         Assert.NotNull(simpleReport);
         Assert.Equal(0x3F, simpleReport![0]);
         Assert.Equal(0x01, simpleReport[1] & 0x01); // B button bit 0 in simple report
+        Assert.Equal(0x08, simpleReport[2]); // R3
+    }
+
+    [Fact]
+    public async Task NativeOutput_IgnoresSavedMappingsAndForwardsFeedback()
+    {
+        var transport = new FakePro2Transport();
+        using var device = new VirtualSwitch2ProDevice();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var map = new BackButtonMapping(BackButtonTarget.A, BackButtonTarget.B, BackButtonTarget.R3);
+        await using var pipeline = new ControllerBridgePipeline(transport, device, initialBackButtonMapping: map);
+        device.OnHostAttached();
+        device.HandleEndpointOut(2, [3, 0x91, 0, 0x0D, 0, 1, 0, 0, 1]);
+        for (int i = 7; i >= 0; i--)
+        {
+            transport.EmitState(new() { Buttons = (ControllerButtons)(i << 18) });
+            pipeline.SetBackButtonMapping(map);
+            var input = await device.ReadEndpointInAsync(1, 64, cts.Token);
+            Assert.Equal(new byte[] { 0, 0, (byte)(i << 2) }, input![3..6]);
+        }
+        device.HandleEndpointOut(2, [9, 0x91, 0, 7, 0, 1, 0, 0, 5]);
+        byte[] report = Pro2RumbleEncoder.BuildNeutralUsbReport(0);
+        report[3] |= 0x10;
+        device.HandleEndpointOut(1, report);
+        while (transport.RumbleCount == 0 || transport.LastLedMask != 5) await Task.Delay(5, cts.Token);
+        Assert.True(transport.LastRumbleActive);
+        device.HandleEndpointOut(1, Pro2RumbleEncoder.BuildNeutralUsbReport(1));
+        while (transport.RumbleCount < 2) await Task.Delay(5, cts.Token);
+        Assert.False(transport.LastRumbleActive);
     }
 
     [Fact]

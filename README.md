@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>Use your Nintendo Switch 1 Pro, Switch 2 Pro &amp; Joy-Con 2 on Windows.</strong><br />
-  Native Bluetooth &amp; USB-C bridge to virtual <strong>Xbox 360 (XInput)</strong> or <strong>Switch Pro</strong> with <strong>Joy-Con 2 wireless optical mouse</strong>, 6-axis motion, HD Rumble, built-in pairing guides, and anti-cheat auto-release.
+  Connect over Bluetooth or USB-C and switch virtual controllers on the fly. Includes <strong>Joy-Con 2 wireless optical mouse</strong>, 6-axis motion, HD Rumble, built-in pairing guides, and anti-cheat auto-release.
 </p>
 
 <p align="center">
@@ -60,22 +60,22 @@ Click any controller card in the app to follow real-time vector guidance showing
    - **Switch 2 Pro (Wireless BLE / USB-C)**: Hold the top **Sync** button until the top LEDs flash, then click **Connect** (or **Scan**). No Windows Bluetooth pairing needed, and your Switch 2 console pairing stays intact. For USB-C, close Steam first so it does not lock the controller's vendor interface.
    - **Joy-Con 2 (Wireless BLE only: Dual L + R / Single-Side / Optical Mouse)**: Detach L &amp; R, hold the inner rail **Sync** button (one by one or together), then click **Connect**. Supports paired play, single-side horizontal grip, hot-join/reconnect, and toggling **Optical Mouse** directly in-app.
    - **Switch 1 Pro (Classic Bluetooth / USB-C)**: Hold **Sync** and click **Connect** to pair for the first time. To replace a Windows pairing, hold **Sync**, click **Scan**, select your controller marked **SYNC**, then click **Connect**. Use USB-C to keep your console pairing. The app filters stale Bluetooth entries and reads SPI calibration without writing to the controller.
-4. **Choose output mode &amp; play**: Switch live between **Xbox 360 (XInput)** (for Game Pass, Epic, non-Steam &amp; legacy PC games, with positional/literal ABXY toggle) and **Switch Pro** (for Steam, emulators &amp; WebHID motion/HD Rumble), or verify raw inputs at **[gamepadly.com](https://gamepadly.com)**.
+4. **Choose an output mode.** In builds from this branch, a Switch 2 Pro defaults to **Switch 2 Pro** output. You can also select **Switch Pro** or **Xbox 360 (XInput)**. Those two options are available for the original Switch Pro and Joy-Con 2. Test your inputs at **[gamepadly.com](https://gamepadly.com)**.
 
 ## Supported Features
 
 | Feature | Details |
 | :--- | :--- |
-| **Switch 2 Pro (BLE &amp; USB-C)** | Native WinRT BLE &amp; WinUSB/HID, read-only SPI stick calibration, native `0..9` battery readout, GL/GR back-button remapping, preserves console pairing |
+| **Switch 2 Pro (BLE &amp; USB-C)** | Native WinRT BLE &amp; WinUSB/HID, read-only SPI stick calibration, native `0..9` battery readout, independent GL, GR and C inputs or local remapping, preserves console pairing |
 | **Joy-Con 2 (L + R &amp; Optical Mouse)** | Wireless BLE dual-hand pairing, single-side horizontal grip, single-side status indicator &amp; hot-join; independent wireless optical mouse smoothing ~67Hz BLE sensor deltas across ~200Hz (5ms) zero-inertia sub-ticks, with proximity + rail-gravity anti-drift gating |
 | **Switch 1 Pro (Bluetooth &amp; USB-C)** | Classic Bluetooth in-app discovery &amp; pairing (skips stale Windows Bluetooth cache) plus USB-C HID, with read-only factory/user SPI stick &amp; IMU calibration |
 | **Interactive Pairing Guides** | Built-in vector blueprint animations inside the main window for Switch 2 Pro (wireless &amp; USB-C), Switch Pro (wireless &amp; USB-C), and Joy-Con 2 (wireless) |
-| **Dual Virtual Output (Live Hot-Swap)** | Switch live while connected between **Xbox 360 (`045E:028E`, XInput)** and **Switch Pro (`057E:2009`)**, plus positional/literal ABXY layout toggle |
+| **Live output switching** | Switch modes without disconnecting. Desktop remembers the Switch 2 Pro preference separately. Xbox 360 output supports ABXY by position or by label |
 | **6-Axis Motion &amp; Dual-Band HD Rumble** | 2-second stationary gyro calibration; real-time Switch Pro to Switch 2 / Joy-Con 2 HD Rumble translation plus XInput dual-motor synthesis with LRA safety ceilings and guaranteed stop-rumble on disconnect or sleep |
 | **Anti-Cheat Auto-Release** | Automatically disconnects and releases the virtual USB controller when strict kernel anti-cheat games (such as VALORANT / League of Legends) launch, and blocks reconnect while running |
 | **10 Languages, Diagnostics &amp; Auto-Updates** | 10 UI languages, system sleep auto-disconnect protection, local rolling log (`%LocalAppData%\GamepadlyDesktop\desktop.log`), and SHA-256 verified updates |
 
-*Not yet supported: C button and 3.5mm audio (the virtual device emulates a standard Switch Pro `057E:2009`, which does not define these).*
+**Switch 2 Pro output** sends GL, GR and C as separate inputs to compatible software. With **Switch Pro** or **Xbox 360** output, use **Extra Buttons** to map them to standard buttons, such as C to R3. Only Switch Pro output supports Capture as a mapping target. Switching back to Switch 2 Pro keeps your mappings saved but inactive. Audio through the 3.5 mm jack is not supported.
 
 ## Trust & Safety
 
@@ -92,6 +92,7 @@ Click any controller card in the app to follow real-time vector guidance showing
 Switch 1 Pro / Switch 2 Pro / Joy-Con 2 (WinRT BLE / Classic BT / USB-C)
   └─► Gamepadly Desktop (single tray process, 127.0.0.1 USB/IP v1.1.1 server)
         ├─► usbip-win2 (Microsoft WHQL-signed, BSD-2-Clause virtual USB driver)
+        │     ├─► Virtual Switch 2 Pro (057E:2069, Switch 2 Pro controllers only)
         │     ├─► Virtual Xbox 360 (045E:028E -> Windows xusb22.sys / XInput)
         │     └─► Virtual Switch Pro (057E:2009 -> Steam, SDL, Emulators & WebHID)
         └─► Joy-Con 2 Optical Mouse (~67Hz BLE deltas -> ~200Hz / 5ms zero-inertia Windows mouse input)
@@ -117,7 +118,7 @@ dotnet test
 
 # Run the desktop app or CLI
 dotnet run --project src/Gamepadly.Desktop.App
-dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --gl l3 --gr r3
+dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller pro2 --output pro1 --gl l3 --gr r3 --c plus
 
 # Package standalone EXE (omit -SkipInstaller to also build Setup EXE via Inno Setup 6)
 .\installer\build-installer.ps1 -Version <version> -SkipInstaller

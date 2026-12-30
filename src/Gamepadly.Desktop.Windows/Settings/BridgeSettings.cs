@@ -23,6 +23,7 @@ public sealed record BridgeSettings
 
     public ConnectionModePreference ConnectionMode { get; init; } = ConnectionModePreference.Auto;
     public VirtualOutputProfile OutputProfile { get; init; } = VirtualOutputProfile.SwitchPro1;
+    public VirtualOutputProfile Switch2ProOutputProfile { get; init; } = VirtualOutputProfile.Switch2Pro;
     public FaceButtonLayout FaceButtonLayout { get; init; } = FaceButtonLayout.PositionalXbox;
     public bool AntiCheatAutoPause { get; init; } = true;
     public string Language { get; init; } = "auto";
@@ -38,23 +39,36 @@ public sealed record BridgeSettings
     public double RumbleGain { get; init; } = 1.0;
     public BackButtonTarget GripLeftTarget { get; init; } = BackButtonTarget.None;
     public BackButtonTarget GripRightTarget { get; init; } = BackButtonTarget.None;
+    public BackButtonTarget CButtonTarget { get; init; } = BackButtonTarget.None;
     public int UsbipTcpPort { get; init; } = 3240;
     public bool StartWithWindows { get; init; } = false;
     public bool CheckUpdatesOnLaunch { get; init; } = true;
     public string? LastNotifiedUpdateVersion { get; init; }
 
     public BackButtonMapping GetBackButtonMapping() =>
-        new BackButtonMapping(GripLeftTarget, GripRightTarget).Sanitize();
+        new BackButtonMapping(GripLeftTarget, GripRightTarget, CButtonTarget).Sanitize();
+
+    public VirtualOutputProfile GetOutputProfile(ControllerKind kind) =>
+        kind == ControllerKind.Switch2Pro ? Switch2ProOutputProfile : OutputProfile;
+
+    public BridgeSettings WithOutputProfile(ControllerKind kind, VirtualOutputProfile profile) =>
+        kind == ControllerKind.Switch2Pro
+            ? this with { Switch2ProOutputProfile = profile }
+            : this with { OutputProfile = profile };
 
     public BridgeSettings Sanitize() => this with
     {
-        OutputProfile = ControllerProfileParser.SanitizeOutputProfile(OutputProfile),
+        OutputProfile = OutputProfile == VirtualOutputProfile.Xbox360
+            ? VirtualOutputProfile.Xbox360 : VirtualOutputProfile.SwitchPro1,
+        Switch2ProOutputProfile = Enum.IsDefined(Switch2ProOutputProfile)
+            ? Switch2ProOutputProfile : VirtualOutputProfile.Switch2Pro,
         FaceButtonLayout = ControllerProfileParser.SanitizeFaceButtonLayout(FaceButtonLayout),
         Language = NormalizeLanguageCode(Language),
         StickDeadzonePercent = StickDeadzoneConfig.ClampPercent(StickDeadzonePercent),
         RumbleGain = double.IsFinite(RumbleGain) ? Math.Clamp(Math.Round(RumbleGain, 2), 0.0, 2.0) : 1.0,
         GripLeftTarget = BackButtonMapping.SanitizeTarget(GripLeftTarget),
         GripRightTarget = BackButtonMapping.SanitizeTarget(GripRightTarget),
+        CButtonTarget = BackButtonMapping.SanitizeTarget(CButtonTarget),
         UsbipTcpPort = UsbipTcpPort is >= 1024 and <= 65535 ? UsbipTcpPort : 3240,
         LastBleAddress = string.IsNullOrWhiteSpace(LastBleAddress) ? null : LastBleAddress.Trim().ToUpperInvariant(),
         LastBleName = string.IsNullOrWhiteSpace(LastBleName) ? null : LastBleName.Trim(),
@@ -269,8 +283,16 @@ public static class BridgeSettingsStore
             }
 
             string json = File.ReadAllText(file);
-            BridgeSettings? parsed = JsonSerializer.Deserialize<BridgeSettings>(json, JsonOptions);
-            return (parsed ?? new BridgeSettings()).Sanitize();
+            using JsonDocument document = JsonDocument.Parse(json);
+            BridgeSettings settings = document.Deserialize<BridgeSettings>(JsonOptions) ?? new();
+            // Xbox was the only non-default choice in legacy settings shared by all models.
+            if (settings.OutputProfile == VirtualOutputProfile.Xbox360 &&
+                !document.RootElement.EnumerateObject().Any(p =>
+                    p.Name.Equals(nameof(BridgeSettings.Switch2ProOutputProfile), StringComparison.OrdinalIgnoreCase)))
+            {
+                settings = settings with { Switch2ProOutputProfile = VirtualOutputProfile.Xbox360 };
+            }
+            return settings.Sanitize();
         }
         catch
         {

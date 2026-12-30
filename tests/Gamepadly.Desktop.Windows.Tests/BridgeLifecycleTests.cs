@@ -248,6 +248,26 @@ public sealed class BridgeLifecycleTests
     }
 
     [Fact]
+    public async Task Switch2Pro_DefaultsToNativeAndHotSwapsWithoutDroppingThePhysicalPad()
+    {
+        var pad = new BluetoothPad { ControllerKind = ControllerKind.Switch2Pro };
+        var driver = new FakeDriver();
+        await using var service = new BridgeControllerService(() => driver, () => null);
+        await ConnectAsync(service, pad);
+        Assert.Equal(VirtualOutputProfile.Switch2Pro, service.GetSnapshot().ActiveOutputProfile);
+        foreach (var output in new[] { VirtualOutputProfile.SwitchPro1, VirtualOutputProfile.Xbox360, VirtualOutputProfile.Switch2Pro })
+        {
+            Assert.True(await service.SwitchOutputProfileAsync(output, checkAntiCheat: true).WaitAsync(TestTimeout));
+            Assert.Equal(output, service.GetSnapshot().ActiveOutputProfile);
+        }
+        driver.OnAttach = _ => driver.Attempts == 5 ? throw new IOException("Failed switch") : Task.CompletedTask;
+        Assert.False(await service.SwitchOutputProfileAsync(VirtualOutputProfile.SwitchPro1).WaitAsync(TestTimeout));
+        Assert.Equal(VirtualOutputProfile.Switch2Pro, service.GetSnapshot().ActiveOutputProfile);
+        Assert.True(pad.IsConnected);
+        Assert.Empty(pad.SleepFlags);
+    }
+
+    [Fact]
     public async Task CancelWhileWaitingForGate_DoesNotChangeRunningConnection()
     {
         var driver = new FakeDriver();
@@ -303,8 +323,9 @@ public sealed class BridgeLifecycleTests
     {
         public List<bool> SleepFlags { get; } = [];
         public bool DisconnectBluetoothOnDispose { get; set; } = true;
-        public ControllerKind ControllerKind => ControllerKind.Switch1Pro;
-        public ControllerCapabilities Capabilities => ControllerCapabilities.Switch1Pro;
+        public ControllerKind ControllerKind { get; init; } = ControllerKind.Switch1Pro;
+        public ControllerCapabilities Capabilities => ControllerKind == ControllerKind.Switch2Pro
+            ? ControllerCapabilities.Switch2Pro : ControllerCapabilities.Switch1Pro;
         public string TransportName => "Bluetooth";
         public string DeviceDescription => "Fake Switch Pro";
         public bool IsConnected { get; private set; } = true;

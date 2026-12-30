@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Gamepadly.Desktop.Core.Model;
 
 /// <summary>
-/// Standard Switch Pro 1 digital button targets that Switch 2 Pro back buttons (GL / GR) can map to.
+/// Standard Switch Pro 1 digital button targets for the Switch 2 Pro GL, GR and C buttons.
 /// </summary>
 [JsonConverter(typeof(SafeBackButtonTargetJsonConverter))]
 public enum BackButtonTarget
@@ -68,17 +68,18 @@ public sealed class SafeBackButtonTargetJsonConverter : JsonConverter<BackButton
 }
 
 /// <summary>
-/// Stateless, pure software mapping from physical Switch 2 Pro back buttons (GL / GR)
+/// Stateless, pure software mapping from physical Switch 2 Pro buttons (GL / GR / C)
 /// to standard Switch Pro 1 virtual buttons using OR-merge semantics.
 /// </summary>
 public readonly record struct BackButtonMapping(
     BackButtonTarget GripLeft = BackButtonTarget.None,
-    BackButtonTarget GripRight = BackButtonTarget.None)
+    BackButtonTarget GripRight = BackButtonTarget.None,
+    BackButtonTarget CButton = BackButtonTarget.None)
 {
-    public static BackButtonMapping None => new(BackButtonTarget.None, BackButtonTarget.None);
+    public static BackButtonMapping None => default;
 
     /// <summary>
-    /// Ordered list of all selectable back-button targets (None first, followed by all 18 standard Pro 1 buttons).
+    /// Ordered list of selectable targets (None first, followed by all 18 standard Pro 1 buttons).
     /// </summary>
     public static IReadOnlyList<BackButtonTarget> AllTargets { get; } =
     [
@@ -103,26 +104,27 @@ public readonly record struct BackButtonMapping(
         BackButtonTarget.Capture
     ];
 
-    public bool IsActive => GripLeft != BackButtonTarget.None || GripRight != BackButtonTarget.None;
+    public bool IsActive => GripLeft != BackButtonTarget.None || GripRight != BackButtonTarget.None || CButton != BackButtonTarget.None;
 
-    public BackButtonMapping Sanitize() => new(SanitizeTarget(GripLeft), SanitizeTarget(GripRight));
+    public BackButtonMapping Sanitize() => new(SanitizeTarget(GripLeft), SanitizeTarget(GripRight), SanitizeTarget(CButton));
 
     /// <summary>
-    /// Packs both targets into a single 32-bit integer for lock-free atomic reads/writes in the input hot path.
+    /// Packs GL, GR and C into successive bytes for atomic updates in the input hot path.
     /// </summary>
     internal int Pack()
     {
         BackButtonMapping clean = Sanitize();
-        return ((int)clean.GripLeft & 0xFF) | (((int)clean.GripRight & 0xFF) << 8);
+        return (byte)clean.GripLeft | ((byte)clean.GripRight << 8) | ((byte)clean.CButton << 16);
     }
 
     internal static BackButtonMapping Unpack(int packed) => new(
         SanitizeTarget((BackButtonTarget)(packed & 0xFF)),
-        SanitizeTarget((BackButtonTarget)((packed >> 8) & 0xFF)));
+        SanitizeTarget((BackButtonTarget)((packed >> 8) & 0xFF)),
+        SanitizeTarget((BackButtonTarget)((packed >> 16) & 0xFF)));
 
     /// <summary>
-    /// Applies configured GL / GR mappings to the physical button bitmask using OR-merge semantics,
-    /// preserving simultaneously held physical buttons without releasing them when a back button is released.
+    /// Merges GL, GR and C with the physical buttons held in this frame.
+    /// A shared target stays pressed until all its sources are released.
     /// </summary>
     public ControllerButtons Apply(ControllerButtons physicalButtons)
     {
@@ -135,6 +137,11 @@ public readonly record struct BackButtonMapping(
         if (GripRight != BackButtonTarget.None && (physicalButtons & ControllerButtons.GripRight) != 0)
         {
             result |= ToControllerButton(GripRight);
+        }
+
+        if (CButton != BackButtonTarget.None && (physicalButtons & ControllerButtons.C) != 0)
+        {
+            result |= ToControllerButton(CButton);
         }
 
         return result;

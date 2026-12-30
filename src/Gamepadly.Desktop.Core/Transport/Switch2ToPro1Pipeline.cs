@@ -50,8 +50,7 @@ public sealed class Switch2ToPro1Pipeline : IAsyncDisposable
     }
 
     /// <summary>
-    /// Updates GL / GR back-button remapping live without reconnecting.
-    /// Re-evaluates the latest physical input immediately so held back buttons reflect changes right away.
+    /// Updates GL, GR and C mappings without reconnecting, including buttons already held.
     /// </summary>
     public void SetBackButtonMapping(BackButtonMapping mapping)
     {

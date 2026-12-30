@@ -337,6 +337,49 @@ public sealed class VirtualXbox360DeviceTests
     }
 
     [Fact]
+    public async Task ControllerBridgePipeline_AllowsCAloneAndRemapsHeldCWithoutAnotherInputFrame()
+    {
+        var transport = new FakeGenericTransport(ControllerKind.Switch2Pro, ControllerCapabilities.Switch2Pro);
+        using var xbox = new VirtualXbox360Device();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        xbox.OnHostAttached();
+        _ = await xbox.ReadEndpointInAsync(1, 32, timeout.Token);
+        await using var pipeline = new ControllerBridgePipeline(transport, xbox,
+            initialBackButtonMapping: new BackButtonMapping(CButton: BackButtonTarget.R3));
+
+        transport.EmitState(new ControllerState { Buttons = ControllerButtons.C });
+        byte[]? pressed = await xbox.ReadEndpointInAsync(1, 32, timeout.Token);
+        Assert.Equal(0x80, pressed![2]); // RS
+        Assert.Equal(ControllerButtons.C, pipeline.LatestState.Buttons);
+
+        pipeline.SetBackButtonMapping(new BackButtonMapping(CButton: BackButtonTarget.A));
+        byte[]? remapped = await xbox.ReadEndpointInAsync(1, 32, timeout.Token);
+        Assert.Equal(0, remapped![2]);
+        Assert.Equal(0x20, remapped[3]); // Nintendo A is Xbox B in the default positional layout.
+
+        pipeline.SetBackButtonMapping(BackButtonMapping.None);
+        byte[]? cleared = await xbox.ReadEndpointInAsync(1, 32, timeout.Token);
+        Assert.Equal(0, cleared![3]);
+        Assert.Equal(ControllerButtons.C, pipeline.LatestState.Buttons);
+    }
+
+    [Fact]
+    public async Task ControllerBridgePipeline_DoesNotApplySwitch2ProCMappingToJoyCon2()
+    {
+        var transport = new FakeGenericTransport(ControllerKind.JoyCon2Pair, ControllerCapabilities.JoyCon2Pair);
+        using var xbox = new VirtualXbox360Device();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        xbox.OnHostAttached();
+        _ = await xbox.ReadEndpointInAsync(1, 32, timeout.Token);
+        await using var pipeline = new ControllerBridgePipeline(transport, xbox,
+            initialBackButtonMapping: new BackButtonMapping(CButton: BackButtonTarget.R3));
+
+        transport.EmitState(new ControllerState { Buttons = ControllerButtons.C | ControllerButtons.Minus });
+        byte[]? report = await xbox.ReadEndpointInAsync(1, 32, timeout.Token);
+        Assert.Equal(0x20, report![2]); // Back only
+    }
+
+    [Fact]
     public async Task ControllerBridgePipeline_IgnoresBackButtonsWhenUnsupported_AndSerializesActiveThenStopRumbleWithoutRace()
     {
         var fakeTransport = new FakeGenericTransport(ControllerKind.Switch1Pro, ControllerCapabilities.Switch1Pro)

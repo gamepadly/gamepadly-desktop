@@ -6,8 +6,6 @@ using Gamepadly.Desktop.Core.Pro1;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Transport;
 using Gamepadly.Desktop.Core.Usbip;
-using Gamepadly.Desktop.Core.VirtualPro1;
-using Gamepadly.Desktop.Core.VirtualXbox360;
 using Gamepadly.Desktop.Windows.Driver;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Settings;
@@ -132,8 +130,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
     /// <summary>
     /// Resolves the safe effective virtual output profile for a physical controller.
-    /// Physical Switch 2 Pro, Switch 1 Pro, and Joy-Con 2 all honor the requested output profile
-    /// (defaulting to Switch Pro 1), while dev USB/IP simulated Switch 1 Pro inputs pass
+    /// Only a physical Switch 2 Pro can supply its native profile. Simulated Switch 1 Pro inputs pass
     /// <paramref name="allowPro1ToPro1"/> = false to force Xbox 360 and avoid dev-harness loops.
     /// </summary>
     public static VirtualOutputProfile ResolveEffectiveOutputProfile(
@@ -142,6 +139,10 @@ public sealed class BridgeControllerService : IAsyncDisposable
         bool allowPro1ToPro1 = true)
     {
         VirtualOutputProfile clean = ControllerProfileParser.SanitizeOutputProfile(requested);
+        if (clean == VirtualOutputProfile.Switch2Pro && controllerKind != ControllerKind.Switch2Pro)
+        {
+            clean = VirtualOutputProfile.SwitchPro1;
+        }
         if (controllerKind == ControllerKind.Switch1Pro &&
             clean == VirtualOutputProfile.SwitchPro1 &&
             !allowPro1ToPro1)
@@ -406,12 +407,15 @@ public sealed class BridgeControllerService : IAsyncDisposable
                                        !(transport is Pro1HidTransport pro1 && pro1.IsDevVirtualUsbip);
                 VirtualOutputProfile effectiveOutput = ResolveEffectiveOutputProfile(
                     transport.ControllerKind,
-                    clean.OutputProfile,
+                    clean.GetOutputProfile(transport.ControllerKind),
                     allowLoopOutput);
 
-                string targetVirtualName = effectiveOutput == VirtualOutputProfile.Xbox360
-                    ? "Xbox 360"
-                    : "Switch Pro";
+                string targetVirtualName = effectiveOutput switch
+                {
+                    VirtualOutputProfile.Switch2Pro => "Switch 2 Pro",
+                    VirtualOutputProfile.Xbox360 => "Xbox 360",
+                    _ => "Switch Pro"
+                };
                 SetLifecycle(BridgeLifecycleState.Connecting, $"Attaching virtual {targetVirtualName}...", null);
 
                 if (!await AttachVirtualOutputLockedAsync(transport, effectiveOutput, clean.AntiCheatAutoPause, ct).ConfigureAwait(false))
@@ -1305,9 +1309,6 @@ public sealed class BridgeControllerService : IAsyncDisposable
         }
 
         IBridgeUsbipDriver usbip = _usbip ?? throw new InvalidOperationException("USB/IP client is not initialized.");
-        string targetVirtualName = effectiveOutput == VirtualOutputProfile.Xbox360
-            ? "Xbox 360"
-            : "Switch Pro";
 
         foreach (int stalePort in await usbip.FindAttachedPortsForLocalServerAsync(_activeTcpPort, ct).ConfigureAwait(false))
         {
@@ -1322,9 +1323,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             activeFaceLayout = _faceButtonLayout;
         }
 
-        IVirtualControllerDevice virtualDev = effectiveOutput == VirtualOutputProfile.Xbox360
-            ? new VirtualXbox360Device(busId: VirtualBusId, devNum: 1, faceButtonLayout: activeFaceLayout, log: Log)
-            : new VirtualSwitchPro1Device(busId: VirtualBusId, devNum: 1, log: Log);
+        IVirtualControllerDevice virtualDev = VirtualControllerFactory.Create(effectiveOutput, VirtualBusId, activeFaceLayout, Log);
 
         var pipeline = new ControllerBridgePipeline(
             transport,
@@ -1356,7 +1355,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             .ConfigureAwait(false);
         if (!ok)
         {
-            throw new IOException($"Failed to attach virtual {targetVirtualName} via usbip-win2: {output}");
+            throw new IOException($"Failed to attach virtual {virtualDev.DeviceDisplayName} via usbip-win2: {output}");
         }
 
         _attachedVhciPort = vhciPort;

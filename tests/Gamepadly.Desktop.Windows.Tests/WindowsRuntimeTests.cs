@@ -79,6 +79,7 @@ public sealed class WindowsRuntimeTests
                 RumbleGain = 9.5,
                 GripLeftTarget = BackButtonTarget.L3,
                 GripRightTarget = BackButtonTarget.B,
+                CButtonTarget = BackButtonTarget.R3,
                 UsbipTcpPort = 80,
                 LastNotifiedUpdateVersion = " v0.2.0 "
             };
@@ -93,7 +94,8 @@ public sealed class WindowsRuntimeTests
             Assert.Equal(2.0, loaded.RumbleGain);
             Assert.Equal(BackButtonTarget.L3, loaded.GripLeftTarget);
             Assert.Equal(BackButtonTarget.B, loaded.GripRightTarget);
-            Assert.Equal(new BackButtonMapping(BackButtonTarget.L3, BackButtonTarget.B), loaded.GetBackButtonMapping());
+            Assert.Equal(BackButtonTarget.R3, loaded.CButtonTarget);
+            Assert.Equal(new BackButtonMapping(BackButtonTarget.L3, BackButtonTarget.B, BackButtonTarget.R3), loaded.GetBackButtonMapping());
             Assert.Equal(3240, loaded.UsbipTcpPort);
             Assert.True(loaded.CheckUpdatesOnLaunch);
             Assert.Equal("0.2.0", loaded.LastNotifiedUpdateVersion);
@@ -120,8 +122,13 @@ public sealed class WindowsRuntimeTests
             Assert.Equal(0.0, legacy.StickDeadzonePercent);
             Assert.Equal(BackButtonTarget.None, legacy.GripLeftTarget);
             Assert.Equal(BackButtonTarget.R3, legacy.GripRightTarget);
+            Assert.Equal(BackButtonTarget.None, legacy.CButtonTarget);
             Assert.False(legacy.CheckUpdatesOnLaunch);
             Assert.Equal("0.1.5", legacy.LastNotifiedUpdateVersion);
+
+            File.WriteAllText(portablePath, """{"GripLeftTarget":"A","GripRightTarget":"B","CButtonTarget":"invalid"}""");
+            Assert.Equal(new BackButtonMapping(BackButtonTarget.A, BackButtonTarget.B),
+                BridgeSettingsStore.Load(portablePath).GetBackButtonMapping());
 
             Assert.Equal("auto", BridgeSettings.NormalizeLanguageCode(null));
             Assert.Equal("auto", BridgeSettings.NormalizeLanguageCode("sv-SE"));
@@ -484,6 +491,41 @@ public sealed class WindowsRuntimeTests
         Assert.Equal(
             VirtualOutputProfile.Xbox360,
             BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.Switch2Pro, VirtualOutputProfile.Xbox360));
+    }
+
+    [Fact]
+    public void Switch2ProOutput_DefaultsToNativeAndRemembersAllThreeChoicesSeparately()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"OutputProfile":"SwitchPro1","CButtonTarget":"R3"}""");
+            var settings = BridgeSettingsStore.Load(path);
+            Assert.Equal(VirtualOutputProfile.Switch2Pro, settings.GetOutputProfile(ControllerKind.Switch2Pro));
+            foreach (var profile in Enum.GetValues<VirtualOutputProfile>())
+            {
+                settings = settings.WithOutputProfile(ControllerKind.Switch2Pro, profile);
+                BridgeSettingsStore.Save(settings, path);
+                var restored = BridgeSettingsStore.Load(path);
+                Assert.Equal(profile, restored.GetOutputProfile(ControllerKind.Switch2Pro));
+                Assert.Equal(profile, BridgeControllerService.ResolveEffectiveOutputProfile(ControllerKind.Switch2Pro, profile));
+                Assert.Equal(BackButtonTarget.R3, restored.CButtonTarget);
+                Assert.Equal(VirtualOutputProfile.SwitchPro1, restored.GetOutputProfile(ControllerKind.Switch1Pro));
+                Assert.Equal(VirtualOutputProfile.SwitchPro1, restored.GetOutputProfile(ControllerKind.JoyCon2Pair));
+            }
+            File.WriteAllText(path, """{"OutputProfile":"Xbox360"}""");
+            var xbox = BridgeSettingsStore.Load(path);
+            Assert.Equal(VirtualOutputProfile.Xbox360, xbox.GetOutputProfile(ControllerKind.Switch2Pro));
+            BridgeSettingsStore.Save(xbox.WithOutputProfile(ControllerKind.Switch2Pro, VirtualOutputProfile.Switch2Pro), path);
+            var native = BridgeSettingsStore.Load(path);
+            Assert.Equal(VirtualOutputProfile.Switch2Pro, native.GetOutputProfile(ControllerKind.Switch2Pro));
+            Assert.Equal(VirtualOutputProfile.Xbox360, native.GetOutputProfile(ControllerKind.Switch1Pro));
+            foreach (var kind in new[] { ControllerKind.Switch1Pro, ControllerKind.JoyCon2Pair })
+                Assert.Equal(VirtualOutputProfile.SwitchPro1, BridgeControllerService.ResolveEffectiveOutputProfile(kind, VirtualOutputProfile.Switch2Pro));
+            Assert.Equal(VirtualOutputProfile.Xbox360, BridgeControllerService.ResolveEffectiveOutputProfile(
+                ControllerKind.Switch1Pro, VirtualOutputProfile.Switch2Pro, allowPro1ToPro1: false));
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]

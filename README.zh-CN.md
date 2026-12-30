@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>在 Windows 上直连 Nintendo Switch 1 Pro、Switch 2 Pro 与 Joy-Con 2 手柄。</strong><br />
-  通过系统原生蓝牙与 USB-C 桥接为虚拟 <strong>Xbox 360（XInput）</strong> 或 <strong>Switch Pro</strong> 手柄，支持 <strong>Joy-Con 2 无线光学鼠标</strong>、6 轴体感、双频 HD 震动、内置配对引导动画与反作弊自动释放。
+  通过蓝牙或 USB-C 连接手柄，可随时切换虚拟输出模式，支持 <strong>Joy-Con 2 无线光学鼠标</strong>、6 轴体感、双频 HD 震动、内置配对引导动画与反作弊自动释放。
 </p>
 
 <p align="center">
@@ -60,22 +60,22 @@
    - **Switch 2 Pro（无线 BLE / USB-C）**：长按顶部 **配对键（Sync）** 至顶部指示灯闪烁，在软件内点击 **连接**（或 **扫描**）即可。无需在 Windows 系统蓝牙里添加设备，也不会覆盖 Switch 2 主机原有配对。使用 USB-C 有线模式时请先关闭 Steam，避免其独占硬件接口。
    - **Joy-Con 2（仅无线 BLE：双柄 L + R / 单边横握 / 光学鼠标）**：拆下左右手柄，先后或同时长按内侧滑轨 **配对键**，然后点击 **连接**。支持双柄合体、单边横握、单侧热加入，也可在主界面直接打开 **光学鼠标** 开关。
    - **Switch 1 Pro（经典蓝牙 / USB-C）**：首次配对时，长按顶部 **配对键**，点击 **连接**。如需替换 Windows 中已有的配对记录，长按配对键后点击 **扫描**，选中标有 **SYNC** 的目标手柄，再点 **连接**。用 USB-C 直连可保留主机配对。软件会过滤过期蓝牙记录，只读获取 SPI 校准数据。
-4. **切换输出模式开玩**：连接状态下可直接在线热切换 **Xbox 360（XInput）**（适配 XGP、Epic 与各类非 Steam / 老游戏，支持任天堂/Xbox 按键布局切换）与 **Switch Pro**（适配 Steam、模拟器及 WebHID 体感与 HD 震动），也可访问 **[gamepadly.com/zh](https://gamepadly.com/zh)** 实测原始输入。
+4. **选择输出模式**。当前源码版为 Switch 2 Pro 手柄默认选择 **Switch 2 Pro**，也可切换到 **Switch Pro** 或 **Xbox 360（XInput）**。一代 Switch Pro 和 Joy-Con 2 可选后两种模式。可前往 **[gamepadly.com/zh](https://gamepadly.com/zh)** 测试输入。
 
 ## 核心功能
 
 | 功能 | 说明 |
 | :--- | :--- |
-| **Switch 2 Pro（BLE 与 USB-C）** | 原生 WinRT BLE 与 WinUSB/HID 直连，只读 SPI 摇杆校准，原生 `0..9` 电量显示，GL/GR 背键实时映射，保留主机原有配对 |
+| **Switch 2 Pro（BLE 与 USB-C）** | 原生 WinRT BLE 与 WinUSB/HID 直连，只读 SPI 摇杆校准，原生 `0..9` 电量显示，GL、GR 和 C 键可独立输出或映射为标准按键，保留主机原有配对 |
 | **Joy-Con 2（双柄与光学鼠标）** | 无线 BLE 双柄协同配对、单边横握、单侧连接状态提示与热加入；左右独立无线光学鼠标（将约 67Hz BLE 位移平滑插值至约 200Hz / 5ms 零惯性输出，支持距离与导轨重力双重手持防误触） |
 | **Switch 1 Pro（蓝牙与 USB-C）** | 应用内经典蓝牙一键发现配对（自动跳过 Windows 过期经典蓝牙缓存）及 USB-C HID，支持只读出厂/用户 SPI 摇杆与陀螺仪校准 |
 | **交互式配对引导动画** | 主界面内置 Switch 2 Pro（无线/有线）、Switch Pro（无线/有线）与 Joy-Con 2（无线）实时矢量配对演示 |
-| **双虚拟输出在线热切换** | 无需断连即可在 **Xbox 360（`045E:028E`，XInput）** 与 **Switch Pro（`057E:2009`）** 之间实时切换，附按键布局切换 |
+| **在线切换输出** | 切换时保持手柄连接。Switch 2 Pro 单独记住上次选择，Xbox 360 模式可按位置或字母切换 ABXY 布局 |
 | **6 轴体感与双频 HD 震动** | 2 秒静止陀螺仪零偏校准；实时 Switch Pro 与 Switch 2 / Joy-Con 2 双频 HD 震动转译及 XInput 双马达合成，具备安全振幅上限与断开/休眠停震保护 |
 | **反作弊自动释放** | 检测到严格内核级反作弊游戏（如《无畏契约》/《英雄联盟》）启动时自动断开并释放虚拟 USB 手柄，运行期间阻止误连 |
 | **10 国语言、本地日志与自动更新** | 支持 10 种界面语言、系统休眠自动断开保护、本地轮转诊断日志（`%LocalAppData%\GamepadlyDesktop\desktop.log`）以及 SHA-256 校验更新 |
 
-*暂不支持的功能：C 键与 3.5mm 耳机孔音频（虚拟设备模拟标准 Switch Pro `057E:2009`，标准协议不包含这两项）。*
+**Switch 2 Pro 输出**会把 GL、GR、C 作为三个独立按键交给支持二代手柄的软件。切到 **Switch Pro** 或 **Xbox 360** 后，展开「扩展键映射」可为这三个键指定标准按键，例如把 C 设为 R3。只有 Switch Pro 模式可将截图键用作映射目标。切回 Switch 2 Pro 后，映射设置会保留，但不生效。暂不支持 3.5 mm 耳机孔音频。
 
 ## 信任与安全
 
@@ -92,6 +92,7 @@
 Switch 1 Pro / Switch 2 Pro / Joy-Con 2（WinRT BLE / 经典蓝牙 / USB-C）
   └─► Gamepadly Desktop（单托盘进程，127.0.0.1 USB/IP v1.1.1 服务）
         ├─► usbip-win2（微软 WHQL 签名，BSD-2-Clause 开源虚拟 USB 驱动）
+        │     ├─► 虚拟 Switch 2 Pro（057E:2069，仅 Switch 2 Pro 手柄）
         │     ├─► 虚拟 Xbox 360（045E:028E -> Windows xusb22.sys / XInput）
         │     └─► 虚拟 Switch Pro（057E:2009 -> Steam、SDL、模拟器与 WebHID）
         └─► Joy-Con 2 光学鼠标（约 67Hz BLE 位移 -> 约 200Hz / 5ms 零惯性 Windows 鼠标输入）
@@ -117,7 +118,7 @@ dotnet test
 
 # 直接运行桌面客户端或命令行工具
 dotnet run --project src/Gamepadly.Desktop.App
-dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --gl l3 --gr r3
+dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller pro2 --output pro1 --gl l3 --gr r3 --c plus
 
 # 打包单文件 EXE（去掉 -SkipInstaller 可配合 Inno Setup 6 同步生成离线安装包）
 .\installer\build-installer.ps1 -Version <version> -SkipInstaller
