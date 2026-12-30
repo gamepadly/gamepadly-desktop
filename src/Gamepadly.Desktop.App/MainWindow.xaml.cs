@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -704,7 +705,10 @@ public partial class MainWindow : Window
         _initializing = true;
         try
         {
-            OutputProfileCombo.ItemsSource = UiText.GetOutputProfileChoices(kind);
+            var profiles = CollectionViewSource.GetDefaultView(UiText.GetOutputProfileChoices(kind));
+            if (kind == ControllerKind.JoyCon2Pair)
+                profiles.GroupDescriptions.Add(new PropertyGroupDescription(nameof(OutputProfileChoice.Group)));
+            OutputProfileCombo.ItemsSource = profiles;
             _outputChoicesKind = kind;
             OutputProfileCombo.SelectedValue = selectedProfile;
 

@@ -508,6 +508,23 @@
                           Width="164"
                           Style="{StaticResource CleanComboBoxStyle}"
                           SelectionChanged="OnOutputProfileSelectionChanged">
+                    <ComboBox.Resources>
+                        <Style x:Key="JoyConOutputGroup" TargetType="GroupItem">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="GroupItem">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontSize="11" Foreground="{StaticResource InkSecondary}" Margin="10,6,10,4" />
+                                            <ItemsPresenter />
+                                        </StackPanel>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ComboBox.Resources>
+                    <ComboBox.GroupStyle>
+                        <GroupStyle ContainerStyle="{StaticResource JoyConOutputGroup}" />
+                    </ComboBox.GroupStyle>
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
                             <TextBlock>

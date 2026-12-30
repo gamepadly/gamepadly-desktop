@@ -30,7 +30,7 @@ internal sealed record BackButtonChoice(BackButtonTarget Target, string Label)
     public override string ToString() => Label;
 }
 
-internal sealed record OutputProfileChoice(VirtualOutputProfile Profile, string Label, string Hint = "")
+internal sealed record OutputProfileChoice(VirtualOutputProfile Profile, string Label, string? Group = null, string Hint = "")
 {
     public override string ToString() => Label + Hint;
 }
@@ -78,6 +78,8 @@ internal static class UiText
         public required string OutputLabel { get; init; }
         public required string OutputXbox360 { get; init; }
         public required string OutputSwitchPro { get; init; }
+        public required string OutputSeparateGroup { get; init; }
+        public required string OutputCombinedGroup { get; init; }
         public required string OutputEmulatorHint { get; init; }
         public required string FaceLayoutLabel { get; init; }
         public required string FaceLayoutXbox { get; init; }
@@ -237,14 +239,15 @@ internal static class UiText
 
     public static IReadOnlyList<OutputProfileChoice> GetOutputProfileChoices(ControllerKind kind)
     {
-        var pro2 = new OutputProfileChoice(VirtualOutputProfile.Switch2Pro, "Switch 2 Pro");
-        var pro1 = new OutputProfileChoice(VirtualOutputProfile.SwitchPro1, S.OutputSwitchPro);
-        var xbox = new OutputProfileChoice(VirtualOutputProfile.Xbox360, S.OutputXbox360);
+        string? combined = kind == ControllerKind.JoyCon2Pair ? S.OutputCombinedGroup : null;
+        var pro2 = new OutputProfileChoice(VirtualOutputProfile.Switch2Pro, "Switch 2 Pro", combined);
+        var pro1 = new OutputProfileChoice(VirtualOutputProfile.SwitchPro1, S.OutputSwitchPro, combined);
+        var xbox = new OutputProfileChoice(VirtualOutputProfile.Xbox360, S.OutputXbox360, combined);
         return kind switch
         {
             ControllerKind.JoyCon2Pair => [
-                new(VirtualOutputProfile.JoyCon2, "Joy-Con 2 (L / R)"),
-                new(VirtualOutputProfile.JoyCon1, "Joy-Con (L / R)", $" · {S.OutputEmulatorHint}"),
+                new(VirtualOutputProfile.JoyCon2, "Joy-Con 2", S.OutputSeparateGroup),
+                new(VirtualOutputProfile.JoyCon1, "Joy-Con", S.OutputSeparateGroup, S.OutputEmulatorHint),
                 pro2, pro1, xbox],
             ControllerKind.Switch2Pro => [pro2, pro1, xbox],
             _ => [xbox, pro1]
@@ -535,7 +538,9 @@ internal static class UiText
             OutputLabel = "Output Mode",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "For emulators",
+            OutputSeparateGroup = "Separate controllers",
+            OutputCombinedGroup = "Combined controller",
+            OutputEmulatorHint = " (for emulators)",
             FaceLayoutLabel = "ABXY Layout",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -667,7 +672,9 @@ internal static class UiText
             OutputLabel = "输出模式",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "模拟器推荐",
+            OutputSeparateGroup = "左右独立",
+            OutputCombinedGroup = "合体输出",
+            OutputEmulatorHint = "（模拟器推荐）",
             FaceLayoutLabel = "ABXY 布局",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "任天堂 (A→A)",
@@ -799,7 +806,9 @@ internal static class UiText
             OutputLabel = "輸出模式",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "模擬器推薦",
+            OutputSeparateGroup = "左右獨立",
+            OutputCombinedGroup = "合併輸出",
+            OutputEmulatorHint = "（模擬器推薦）",
             FaceLayoutLabel = "ABXY 配置",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "任天堂 (A→A)",
@@ -931,7 +940,9 @@ internal static class UiText
             OutputLabel = "出力モード",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "エミュレーター向け",
+            OutputSeparateGroup = "左右別々",
+            OutputCombinedGroup = "左右をまとめる",
+            OutputEmulatorHint = "（エミュレーター向け）",
             FaceLayoutLabel = "ABXY 配置",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "任天堂 (A→A)",
@@ -1063,7 +1074,9 @@ internal static class UiText
             OutputLabel = "출력 모드",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "에뮬레이터용",
+            OutputSeparateGroup = "좌우 개별 출력",
+            OutputCombinedGroup = "통합 출력",
+            OutputEmulatorHint = " (에뮬레이터용)",
             FaceLayoutLabel = "ABXY 배열",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "닌텐도 (A→A)",
@@ -1195,7 +1208,9 @@ internal static class UiText
             OutputLabel = "Modo salida",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "Para emuladores",
+            OutputSeparateGroup = "Por separado",
+            OutputCombinedGroup = "En un solo mando",
+            OutputEmulatorHint = " (para emuladores)",
             FaceLayoutLabel = "Botones ABXY",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -1327,7 +1342,9 @@ internal static class UiText
             OutputLabel = "Modo de saída",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "Para emuladores",
+            OutputSeparateGroup = "Controles separados",
+            OutputCombinedGroup = "Controle único",
+            OutputEmulatorHint = " (para emuladores)",
             FaceLayoutLabel = "Layout ABXY",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -1459,7 +1476,9 @@ internal static class UiText
             OutputLabel = "Ausgabemodus",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "Für Emulatoren",
+            OutputSeparateGroup = "Getrennte Controller",
+            OutputCombinedGroup = "Ein Controller",
+            OutputEmulatorHint = " (für Emulatoren)",
             FaceLayoutLabel = "ABXY-Layout",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -1591,7 +1610,9 @@ internal static class UiText
             OutputLabel = "Mode sortie",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "Pour les émulateurs",
+            OutputSeparateGroup = "Manettes séparées",
+            OutputCombinedGroup = "Une seule manette",
+            OutputEmulatorHint = " (pour les émulateurs)",
             FaceLayoutLabel = "Touches ABXY",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
@@ -1723,7 +1744,9 @@ internal static class UiText
             OutputLabel = "Режим выхода",
             OutputXbox360 = "Xbox 360 (XInput)",
             OutputSwitchPro = "Switch Pro",
-            OutputEmulatorHint = "Для эмуляторов",
+            OutputSeparateGroup = "Два геймпада",
+            OutputCombinedGroup = "Один геймпад",
+            OutputEmulatorHint = " (для эмуляторов)",
             FaceLayoutLabel = "Кнопки ABXY",
             FaceLayoutXbox = "Xbox (B→A)",
             FaceLayoutNintendo = "Nintendo (A→A)",
