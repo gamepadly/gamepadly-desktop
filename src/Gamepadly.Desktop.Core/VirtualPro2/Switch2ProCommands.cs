@@ -10,10 +10,20 @@ internal sealed class Switch2ProCommands
     private const uint FactoryBase = 0x13000;
     private static readonly byte[] Factory = BuildFactoryData();
     private byte _mask;
-    public byte Features { get; private set; }
+    private byte _features;
+    private bool _hidDefaults;
+    // HID-only clients can use motion and rumble without changing the WinUSB feature handshake.
+    public byte Features => _hidDefaults ? (byte)0x24 : _features;
     public byte ReportId { get; private set; } = 0x09;
     public byte PlayerLeds { get; private set; }
-    public bool Streaming { get; private set; }
+    // Null until WinUSB configures input or the HID-only fallback starts.
+    public bool? Streaming { get; private set; }
+
+    public void StartHidInput()
+    {
+        _hidDefaults = true;
+        Streaming = true;
+    }
 
     public byte[] Respond(ReadOnlySpan<byte> request)
     {
@@ -32,6 +42,7 @@ internal sealed class Switch2ProCommands
                 payload = [1, 0, 0, 0];
                 break;
             case (0x03, 0x0A) when value is 0x05 or 0x09:
+                Streaming ??= false;
                 ReportId = value;
                 break;
             case (0x07, 0x01):
@@ -41,15 +52,17 @@ internal sealed class Switch2ProCommands
                 PlayerLeds = (byte)(value & 15);
                 break;
             case (0x0C, 0x01):
-                payload = [0, 0, 0, 0, _mask, 0, 0, 0, Features, 0, 0, 0];
+                payload = [0, 0, 0, 0, _mask, 0, 0, 0, _features, 0, 0, 0];
                 break;
             case (0x0C, 0x02 or 0x03 or 0x04 or 0x05):
+                Streaming ??= false;
+                _hidDefaults = false;
                 switch (sub)
                 {
                     case 2: _mask = (byte)(value & 0x27); break;
-                    case 3: Features = _mask = 0; break;
-                    case 4: Features |= (byte)(value & _mask); break;
-                    case 5: Features &= (byte)~(value & _mask); break;
+                    case 3: _features = _mask = 0; break;
+                    case 4: _features |= (byte)(value & _mask); break;
+                    case 5: _features &= (byte)~(value & _mask); break;
                 }
                 payload = new byte[4];
                 break;

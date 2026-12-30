@@ -66,10 +66,9 @@ internal static class Switch2ProDescriptors
         {
             0 => [4, 3, 9, 4],
             1 => UsbString("Nintendo"),
-            2 => UsbString("Switch 2 Pro Controller"),
+            2 or 5 => UsbString("Switch 2 Pro Controller"),
             3 => UsbString(Serial),
             4 => UsbString("Gamepad"),
-            5 => UsbString("If_Hid"),
             6 => UsbString("WinUSB"),
             0xEE => UsbString("MSFT100\u0001"),
             _ => null

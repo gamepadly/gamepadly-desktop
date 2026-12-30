@@ -10,6 +10,7 @@ namespace Gamepadly.Desktop.Core.VirtualPro2;
 /// <summary>Switch 2 Pro USB gamepad. EP1 carries HID reports, EP2 the WinUSB command channel.</summary>
 public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
 {
+    private const int NativeStartupGraceMs = 350;
     private readonly object _gate = new();
     private ControllerState _state = ControllerState.Neutral();
     private Switch2ProCommands _commands = new();
@@ -115,14 +116,8 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
             if (!_replies.Writer.TryWrite(reply)) return UsbControlResult.ErrPipe;
             if (data[0] == 9 && data[3] == 7) leds = _commands.PlayerLeds;
             stop = rumbling && (_commands.Features & 0x20) == 0;
-            if (_commands.Streaming && _clock is null)
-            {
-                // A default Windows timer tick (~15.6 ms) would cut a 250 Hz input stream to 64 Hz.
-                _highResolution = OperatingSystem.IsWindows() && timeBeginPeriod(1) == 0;
-                _clock = new PeriodicTimer(TimeSpan.FromMilliseconds(4));
-                _started.TrySetResult(_clock);
-            }
-            else if (!_commands.Streaming && _clock is not null)
+            if (_commands.Streaming == true) StartClock();
+            else if (_clock is not null)
             {
                 StopClock();
                 _started = NewStartSignal();
@@ -160,10 +155,28 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
         while (true)
         {
             Task<PeriodicTimer?> started;
+            bool allowHidStart;
             lock (_gate)
             {
                 if (_disposed || session != _replies) return null;
                 started = _started.Task;
+                allowHidStart = _configuration == 1 && _commands.Streaming is null;
+            }
+            // Give native clients first choice of report format. Starting 0x09 immediately
+            // can queue stale packets in Windows before a WinUSB client selects 0x05.
+            if (allowHidStart && await Task.WhenAny(started,
+                    Task.Delay(NativeStartupGraceMs, cancellationToken)).ConfigureAwait(false) != started)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                lock (_gate)
+                {
+                    if (_disposed || session != _replies) return null;
+                    if (_commands.Streaming is null)
+                    {
+                        _commands.StartHidInput();
+                        StartClock();
+                    }
+                }
             }
             var timer = await started.WaitAsync(cancellationToken).ConfigureAwait(false);
             if (timer is null) return null;
@@ -190,6 +203,15 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
 
     [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint period);
     [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint period);
+
+    private void StartClock()
+    {
+        if (_clock is not null) return;
+        // A default Windows timer tick (~15.6 ms) would cut a 250 Hz input stream to 64 Hz.
+        _highResolution = OperatingSystem.IsWindows() && timeBeginPeriod(1) == 0;
+        _clock = new PeriodicTimer(TimeSpan.FromMilliseconds(4));
+        _started.TrySetResult(_clock);
+    }
 
     private void StopClock()
     {
