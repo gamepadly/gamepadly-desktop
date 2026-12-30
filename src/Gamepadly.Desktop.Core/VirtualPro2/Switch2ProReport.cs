@@ -52,7 +52,8 @@ internal sealed class Switch2ProReport
         else
         {
             report[1] = (byte)_frame;
-            report[2] = (byte)(((battery.HasLevel ? battery.LevelNineScale : 9) << 2) |
+            // Only 0..9 are levels. Preserve unknown when USB supplies voltage alone.
+            report[2] = (byte)(((battery.HasLevel ? battery.LevelNineScale : 0x0F) << 2) |
                 (battery.Charging ? 2 : 0) | (battery.ExternalPower ? 1 : 0));
             if (id is 7 or 8)
             {

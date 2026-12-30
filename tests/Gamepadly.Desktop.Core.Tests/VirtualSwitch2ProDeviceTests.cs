@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Usbip;
@@ -11,6 +12,59 @@ namespace Gamepadly.Desktop.Core.Tests;
 
 public sealed class VirtualSwitch2ProDeviceTests
 {
+    [Fact]
+    public void UnifiedReport_OnlyJoyConsExposeRailButtons()
+    {
+        using var pro = new VirtualSwitch2ProDevice();
+        using var left = new VirtualSwitch2ProDevice(side: JoyCon2Side.Left);
+        using var right = new VirtualSwitch2ProDevice(side: JoyCon2Side.Right);
+        const ControllerButtons rails = LeftSL | LeftSR | RightSL | RightSR;
+        const ControllerButtons common = A | DPadLeft | C | GripLeft | GripRight;
+        var state = new ControllerState { Buttons = rails | common };
+        byte[] Read(VirtualSwitch2ProDevice device)
+        {
+            device.UpdateInputState(state);
+            return device.HandleControlTransfer(new(0xA1, 1, 0x0105, 0, 64), []).Data;
+        }
+
+        var parser = new Pro2ReportParser();
+        var report = Read(pro);
+        Assert.True(parser.TryParseUsbReport(report, out var input));
+        Assert.Equal(common, input.Buttons);
+        Assert.Equal(0, (report[5] | report[7]) & 0x30);
+        Assert.Equal(rails | common, state.Buttons);
+        Assert.Equal(0x30, Read(left)[7] & 0x30);
+        Assert.Equal(0x30, Read(right)[5] & 0x30);
+        state.Buttons = rails;
+        Assert.True(parser.TryParseUsbReport(Read(pro), out var released));
+        Assert.Equal(None, released.Buttons);
+    }
+
+    [Theory]
+    [InlineData(null, 9)]
+    [InlineData(JoyCon2Side.Left, 7)]
+    [InlineData(JoyCon2Side.Right, 8)]
+    public void NativeReport_DistinguishesUnknownBatteryFromFullAndEmpty(JoyCon2Side? side, int id)
+    {
+        using var dev = new VirtualSwitch2ProDevice(side: side);
+        var parser = new Pro2ReportParser();
+        foreach (byte level in new byte[] { 9, BatteryInfo.Unknown, 0 })
+        {
+            var source = BatteryInfo.Empty with
+            {
+                LevelNineScale = level, VoltageMillivolts = 3570, ExternalPower = true, Charging = true
+            };
+            dev.UpdateInputState(new() { Battery = source });
+            var data = dev.HandleControlTransfer(new(0xA1, 1, (ushort)(0x0100 | id), 0, 64), []).Data;
+            Assert.Equal(id, data[0]);
+            Assert.True(parser.TryUpdatePrimaryBattery(data.AsSpan(1), out var battery));
+            Assert.Equal(level, battery.LevelNineScale);
+            Assert.True(battery.ExternalPower && battery.Charging);
+            var unified = dev.HandleControlTransfer(new(0xA1, 1, 0x0105, 0, 64), []).Data;
+            Assert.Equal(3570, BinaryPrimitives.ReadUInt16LittleEndian(unified.AsSpan(32)));
+        }
+    }
+
     [Fact]
     public void NativeProfile_EnumeratesHidAndWinUsbAndHonorsDescriptorLengths()
     {
@@ -187,6 +241,37 @@ public sealed class VirtualSwitch2ProDeviceTests
         Assert.False(wait.IsCompleted);
         dev.Dispose();
         Assert.Null(await wait);
+    }
+
+    [Fact]
+    public async Task NativeMotion_PreservesPitchAfterQuarterTurnAndPause()
+    {
+        using var dev = new VirtualSwitch2ProDevice();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var ct = cts.Token;
+        dev.OnHostAttached();
+        await Send(dev, 12, 2, [0x27, 0, 0, 0], ct);
+        await Send(dev, 12, 4, [0x27, 0, 0, 0], ct);
+        await Send(dev, 3, 0x0D, [1], ct);
+        Assert.True(dev.ImuEnabled);
+
+        // 25 frames = 80 sensor ticks. Turn just under 90 degrees about -X
+        // in quaternion space, keeping W as the largest component.
+        dev.UpdateInputState(new() { ImuValid = true, Imu = new(0, 0, 4096, 0, 0, 14790) });
+        for (int i = 0; i < 25; i++) await dev.ReadEndpointInAsync(1, 64, ct);
+        dev.UpdateInputState(new() { ImuValid = true, Imu = new(0, 0, 4096, 0, 0, 0) });
+        byte[] held = (await dev.ReadEndpointInAsync(1, 64, ct))!;
+        Assert.Equal(3, held[20] & 3);
+        Assert.InRange((BinaryPrimitives.ReadUInt32LittleEndian(held.AsSpan(21)) >> 1) & 0x1FFFFFF, 0u, 1000u);
+
+        dev.UpdateInputState(new() { ImuValid = true, Imu = new(0, 0, 4096, 1643, 0, 0) });
+        byte[] pitch = (await dev.ReadEndpointInAsync(1, 64, ct))!;
+        Assert.Equal(3, pitch[20] & 3);
+        // Left multiplication gives Y/W = -Z/W. Reversing the order flips only Y.
+        double y = (BinaryPrimitives.ReadUInt32LittleEndian(pitch.AsSpan(25)) & 0x1FFFFFF) * 2.0 / 0x1FFFFFF - 1;
+        double z = (BinaryPrimitives.ReadUInt32LittleEndian(pitch.AsSpan(28)) >> 7) * 2.0 / 0x1FFFFFF - 1;
+        Assert.InRange(z, 0.0032, 0.0034);
+        Assert.InRange(y + z, -0.000001, 0.000001);
     }
 
     private static void Configure(VirtualSwitch2ProDevice dev, ushort value) =>

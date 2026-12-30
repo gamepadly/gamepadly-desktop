@@ -53,7 +53,12 @@ public sealed class VirtualSwitch2ProDevice : IVirtualControllerDevice
 
     public void UpdateInputState(ControllerState state)
     {
-        lock (_gate) _state = state.Clone();
+        var snapshot = state.Clone();
+        // The unified report shares a layout with Joy-Con 2, but Pro reserves the rail bits.
+        if (!_model.Side.HasValue)
+            snapshot.Buttons &= ~(ControllerButtons.LeftSL | ControllerButtons.LeftSR |
+                                  ControllerButtons.RightSL | ControllerButtons.RightSR);
+        lock (_gate) _state = snapshot;
     }
 
     public UsbControlResult HandleControlTransfer(UsbSetupPacket setup, ReadOnlySpan<byte> outData)

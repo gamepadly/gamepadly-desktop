@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Usbip;
 using Gamepadly.Desktop.Core.VirtualPro1;
@@ -12,6 +13,37 @@ namespace Gamepadly.Desktop.Core.Tests;
 
 public sealed class UsbipLocalServerTests
 {
+    [Theory]
+    [InlineData(JoyCon2Side.Left, 0x07)]
+    [InlineData(JoyCon2Side.Right, 0x08)]
+    public async Task JoyCon2_TraceIncludesCommandRepliesButOmitsStreamingInput(JoyCon2Side side, byte reportId)
+    {
+        using var device = new VirtualSwitch2ProDevice(side: side);
+        var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        await using var server = new UsbipLocalServer(device, port: 0, log: log.Enqueue, trace: true);
+        server.Start();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var ct = cts.Token;
+        using var client = new TcpClient { NoDelay = true };
+        await client.ConnectAsync(IPAddress.Loopback, server.Port, ct);
+        var stream = client.GetStream();
+        byte[] request = new byte[40];
+        BuildControlOp(UsbipProtocol.OpReqImport).CopyTo(request, 0);
+        Encoding.ASCII.GetBytes(device.Info.BusId).CopyTo(request, 8);
+        await stream.WriteAsync(request, ct);
+        await ReadExactAsync(stream, 8 + UsbipProtocol.DeviceHeaderSize, ct);
+
+        byte[] start = [3, 0x91, 0, 0x0D, 0, 8, 0, 0, 1, 0, 255, 255, 255, 255, 255, 255];
+        await stream.WriteAsync(BuildSubmitUrb(1, UsbipProtocol.DirectionOut, 2, start.Length, new byte[8], start), ct);
+        Assert.Equal(0, (await ReadRetSubmitAsync(stream, false, ct)).Status);
+        await stream.WriteAsync(BuildSubmitUrb(2, UsbipProtocol.DirectionIn, 2, 64, new byte[8], []), ct);
+        Assert.Equal(0, (await ReadRetSubmitAsync(stream, true, ct)).Status);
+        await stream.WriteAsync(BuildSubmitUrb(3, UsbipProtocol.DirectionIn, 1, 64, new byte[8], []), ct);
+        Assert.Equal(reportId, (await ReadRetSubmitAsync(stream, true, ct)).Payload[0]);
+        Assert.Contains(log, s => s.Contains("[TRACE IN] seq=2 ep=2"));
+        Assert.DoesNotContain(log, s => s.Contains("[TRACE IN] seq=3 ep=1"));
+    }
+
     [Fact]
     public async Task Switch2Pro_PendingHidReadsDoNotBlockBulkHandshakeAndSplitCalibration()
     {

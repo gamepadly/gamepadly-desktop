@@ -249,7 +249,7 @@ public sealed class UsbipLocalServer : IAsyncDisposable
 
                         int actualLen = Math.Min(payload.Length, urb.MaxLength);
                         bool isStreamingInput = actualLen > 0 && (
-                            (urb.Endpoint == 1 && payload[0] is 0x05 or 0x09 or 0x30) ||
+                            (urb.Endpoint == 1 && payload[0] is 0x05 or 0x07 or 0x08 or 0x09 or 0x30) ||
                             (actualLen >= 2 && payload[0] == 0x00 && payload[1] == 0x14));
                         if (_trace && !isStreamingInput)
                         {
