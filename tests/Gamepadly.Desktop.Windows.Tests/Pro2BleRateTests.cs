@@ -139,6 +139,44 @@ public sealed class Pro2BleRateTests
     }
 
     [Fact]
+    public void JoyConWatchdogsMeasureAndFallBackIndependently()
+    {
+        var logs = new List<string>();
+        var leftLease = new Lease();
+        var rightLease = new Lease();
+        var preset = new Lease();
+        using var left = new Pro2BleLink(fast => fast ? leftLease : null, logs.Add);
+        using var right = new Pro2BleLink(fast => fast ? rightLease : preset, logs.Add);
+        var leftMeter = new Pro2BleRateMeter(0);
+        var rightMeter = new Pro2BleRateMeter(0);
+        left.Start();
+        right.Start();
+        for (int second = 0; second < 3; second++)
+        {
+            long start = second * Stopwatch.Frequency;
+            for (int i = 0; i < 133; i++)
+            {
+                long ticks = start + i * Stopwatch.Frequency / 133;
+                uint timestamp = (uint)(second * 133 + i);
+                leftMeter.Record(ticks, timestamp);
+                if (i % 2 == 0) rightMeter.Record(ticks, timestamp);
+            }
+            long now = start + Stopwatch.Frequency;
+            left.Observe(leftMeter.SampleAndLog(now, 6, left.Preference, logs.Add, "JC2-L"));
+            right.Observe(rightMeter.SampleAndLog(now, 12, right.Preference, logs.Add, "JC2-R"));
+        }
+        Assert.Contains(logs, line => line.StartsWith("[JC2-L] FD2") && line.Contains("interval=7.50ms") && line.Contains("parsedHz=133.00"));
+        Assert.Contains(logs, line => line.StartsWith("[JC2-R] FD2") && line.Contains("interval=15.00ms") && line.Contains("parsedHz=67.00"));
+        Assert.Equal("ThroughputOptimized", right.Preference);
+        Assert.Equal(1, rightLease.Disposals);
+        right.Dispose();
+        Assert.Equal(1, preset.Disposals);
+        Assert.Equal("7.5ms", left.Preference);
+        Assert.Equal(0, leftLease.Disposals);
+        Assert.Equal(0, leftMeter.Sample(4 * Stopwatch.Frequency).ParsedHz);
+    }
+
+    [Fact]
     public void KeepsNativeConnectionIfBothPreferencesAreUnavailable()
     {
         using var link = new Pro2BleLink(_ => null, _ => { });

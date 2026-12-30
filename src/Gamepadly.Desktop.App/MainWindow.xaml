@@ -306,7 +306,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition x:Name="MetricBatteryColumn" Width="1.12*" />
                             <ColumnDefinition Width="6" />
-                            <ColumnDefinition Width="0.86*" />
+                            <ColumnDefinition x:Name="MetricRateColumn" Width="0.86*" />
                             <ColumnDefinition Width="6" />
                             <ColumnDefinition Width="1.16*" />
                             <ColumnDefinition Width="6" />
@@ -325,14 +325,18 @@
                         <Border Grid.Column="2" Background="{StaticResource CardBg}" CornerRadius="8" Padding="7,6">
                             <StackPanel>
                                 <TextBlock x:Name="MetricRateLabel" Text="Rate" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="MetricRateValue" Text="-" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,2,0,0">
+                                    <TextBlock x:Name="MetricRateValue" Text="-" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" />
+                                </Viewbox>
                             </StackPanel>
                         </Border>
 
                         <Border Grid.Column="4" Background="{StaticResource CardBg}" CornerRadius="8" Padding="7,6">
                             <StackPanel>
                                 <TextBlock x:Name="MetricVirtualLabel" Text="Virtual" FontSize="10.5" Foreground="{StaticResource InkSecondary}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="MetricVirtualValue" Text="-" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,2,0,0">
+                                    <TextBlock x:Name="MetricVirtualValue" Text="-" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource InkPrimary}" />
+                                </Viewbox>
                             </StackPanel>
                         </Border>
 

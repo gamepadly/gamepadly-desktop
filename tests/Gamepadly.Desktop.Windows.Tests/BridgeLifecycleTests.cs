@@ -326,10 +326,38 @@ public sealed class BridgeLifecycleTests
     }
 
     [Fact]
+    public async Task JoyConRatesFollowThePhysicalSidesAcrossDropAndRejoin()
+    {
+        var pair = new JoyConPair { Left = new() { InputRateHz = 132.9 }, Right = new() { InputRateHz = 66.7 } };
+        await using var service = new BridgeControllerService(() => new FakeDriver(), () => null);
+        await ConnectAsync(service, pair);
+        var both = service.GetSnapshot();
+        Assert.Equal(new JoyCon2InputRates(132.9, 66.7), both.JoyCon2Rates);
+        Assert.Equal("L 133  R 67 Hz", both.FormatInputRate());
+        Assert.Equal("L 133  R 67", both.JoyCon2Rates.Format(includeUnit: false));
+
+        // Membership notifications and virtual device detach can lag the physical disconnect.
+        pair.Left.Drop();
+        var single = service.GetSnapshot();
+        Assert.False(single.JoyCon2LeftConnected);
+        Assert.Null(single.JoyCon2Rates.LeftHz);
+        Assert.Equal("R 67 Hz", single.FormatInputRate());
+        pair.Left = new();
+        Assert.Equal("L -  R 67 Hz", service.GetSnapshot().FormatInputRate());
+        pair.Left.InputRateHz = 133.1;
+        pair.Right.InputRateHz = 132.8;
+        Assert.Equal("L 133  R 133 Hz", service.GetSnapshot().FormatInputRate());
+        pair.Right = null;
+        Assert.Equal("L 133 Hz", service.GetSnapshot().FormatInputRate());
+        await service.DisconnectAsync();
+        Assert.Equal(default, service.GetSnapshot().JoyCon2Rates);
+    }
+
+    [Fact]
     public async Task SplitJoyCons_SwitchAllProfilesAndRollBackPartialAttachment()
     {
         var driver = new FakeDriver();
-        var pair = new JoyConPair();
+        var pair = new JoyConPair { Left = new() { InputRateHz = 67 }, Right = new() { InputRateHz = 133 } };
         await using var service = new BridgeControllerService(() => driver, () => null);
         await ConnectAsync(service, pair);
         Assert.Equal(VirtualOutputProfile.JoyCon2, service.GetSnapshot().ActiveOutputProfile);
@@ -339,12 +367,14 @@ public sealed class BridgeLifecycleTests
         {
             Assert.True(await service.SwitchOutputProfileAsync(profile, checkAntiCheat: true));
             Assert.Equal(profile, service.GetSnapshot().ActiveOutputProfile);
+            Assert.Equal("L 67  R 133 Hz", service.GetSnapshot().FormatInputRate());
             Assert.Equal(profile.IsSplit() ? 2 : 1, driver.Attached.Count);
         }
         int failure = driver.Attempts + 2;
         driver.OnAttach = _ => driver.Attempts == failure ? throw new IOException("Right side failed") : Task.CompletedTask;
         Assert.False(await service.SwitchOutputProfileAsync(VirtualOutputProfile.JoyCon1));
         Assert.Equal(VirtualOutputProfile.JoyCon2, service.GetSnapshot().ActiveOutputProfile);
+        Assert.Equal("L 67  R 133 Hz", service.GetSnapshot().FormatInputRate());
         Assert.Equal(2, driver.Attached.Count);
         Assert.True(pair.IsConnected);
         Assert.Empty(pair.SleepFlags);
@@ -453,6 +483,7 @@ public sealed class BridgeLifecycleTests
         public JoyConPair() { ControllerKind = ControllerKind.JoyCon2Pair; }
         public BluetoothPad? Left { get; set; } = new();
         public BluetoothPad? Right { get; set; } = new();
+        public JoyCon2InputRates InputRates => JoyCon2InputRates.Read(Left, Right);
         public IControllerTransport? GetSide(JoyCon2Side side) => side == JoyCon2Side.Left ? Left : Right;
         public event Action<string?, string?>? PairMembershipChanged;
         public void Notify() => PairMembershipChanged?.Invoke(null, null);
@@ -497,7 +528,7 @@ public sealed class BridgeLifecycleTests
         public string TransportName => "Bluetooth";
         public string DeviceDescription => "Fake Switch Pro";
         public bool IsConnected { get; private set; } = true;
-        public double InputRateHz => 0;
+        public double InputRateHz { get; set; }
         public long RumblePacketsSent => 0;
         public double RumbleGain { get; set; }
         public event Action<ControllerState>? StateReceived;

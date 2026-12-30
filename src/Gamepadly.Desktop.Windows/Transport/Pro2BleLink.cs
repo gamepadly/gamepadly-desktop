@@ -15,8 +15,9 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
     internal string Preference => _lease is null ? "system" : _fast ? "7.5ms" : "ThroughputOptimized";
 
     [SupportedOSPlatform("windows10.0.22000.0")]
-    public static Pro2BleLink Open(BluetoothLEDevice device, Action<string> log)
+    public static Pro2BleLink Open(BluetoothLEDevice device, Action<string> log, string tag = "BLE")
     {
+        void Log(string message) => log($"[{tag}] {message}");
         var link = new Pro2BleLink(fast =>
         {
             var parameters = fast
@@ -27,7 +28,7 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
             try
             {
                 var status = lease.Status;
-                log($"[BLE] Interval request units={parameters.MinConnectionInterval}..{parameters.MaxConnectionInterval} status={status}");
+                Log($"Interval request units={parameters.MinConnectionInterval}..{parameters.MaxConnectionInterval} status={status}");
                 accepted = status == BluetoothLEPreferredConnectionParametersRequestStatus.Success;
                 return accepted ? lease : null;
             }
@@ -35,9 +36,16 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
             {
                 if (!accepted) lease.Dispose();
             }
-        }, log);
+        }, Log);
         link.Start();
         return link;
+    }
+
+    internal static ushort? ReadInterval(BluetoothLEDevice? device)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return null;
+        try { return device?.GetConnectionParameters()?.ConnectionInterval; }
+        catch { return null; } // Some drivers accept a preference but expose no link telemetry.
     }
 
     // Request once during the handshake. Switching preferences after input starts can
@@ -72,7 +80,7 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
     private void FallBack(string reason)
     {
         Apply(fast: false);
-        log($"[BLE] 7.5ms fallback={Preference} reason={reason}");
+        log($"7.5ms fallback={Preference} reason={reason}");
     }
 
     private bool Apply(bool fast)
@@ -87,7 +95,7 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
         }
         catch (Exception ex)
         {
-            log($"[BLE] Interval request failed: {ex.GetType().Name} (0x{ex.HResult:X8})");
+            log($"Interval request failed: {ex.GetType().Name} (0x{ex.HResult:X8})");
             return false;
         }
     }
@@ -98,7 +106,7 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
         var lease = _lease;
         _lease = null;
         try { lease?.Dispose(); }
-        catch (Exception ex) { log($"[BLE] Interval release failed: {ex.GetType().Name}"); }
+        catch (Exception ex) { log($"Interval release failed: {ex.GetType().Name}"); }
     }
 
     public void Dispose() => Release();

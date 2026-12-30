@@ -673,7 +673,9 @@ internal static class Program
             : s.Battery.VoltageMillivolts > 0 ? $"{s.Battery.VoltageMillivolts}mV" : "n/a";
         string transportStr = pipeline.Transport is null
             ? "VirtualOnly"
-            : $"{pipeline.Transport.TransportName} {pipeline.Transport.InputRateHz:F0}Hz";
+            : pipeline.Transport is IJoyCon2Pair pair
+                ? $"{pair.TransportName} {pair.InputRates.Format()}"
+                : $"{pipeline.Transport.TransportName} {pipeline.Transport.InputRateHz:F0}Hz";
         string outStr = pipeline.VirtualDevice.OutputProfile == VirtualOutputProfile.Xbox360
             ? $"x360({pipeline.FaceButtonLayout}) led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}"
             : $"{pipeline.VirtualDevice.OutputProfile}(0x{pipeline.VirtualDevice.StatusCode:X2}) imu={(pipeline.VirtualDevice.ImuEnabled ? "on" : "off")} led=0x{pipeline.VirtualDevice.PlayerLedMask:X1}";

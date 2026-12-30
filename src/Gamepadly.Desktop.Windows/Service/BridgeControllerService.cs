@@ -59,7 +59,13 @@ public sealed record BridgeStatusSnapshot(
     bool JoyCon2MouseActive = false,
     bool JoyCon2SingleSideHorizontalActive = false,
     string? ActivePro1HidPath = null,
-    WirelessScanTarget? ScanTarget = null);
+    WirelessScanTarget? ScanTarget = null,
+    JoyCon2InputRates JoyCon2Rates = default)
+{
+    public string FormatInputRate() => ActiveControllerKind == ControllerKind.JoyCon2Pair
+        ? JoyCon2Rates.Format()
+        : InputRateHz >= 1 ? $"{InputRateHz:F0} Hz" : "-";
+}
 
 /// <summary>
 /// Thread-safe session controller shared by desktop UI hosts to connect, monitor, tune, and cleanly disconnect
@@ -645,6 +651,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
         }
 
         var jc2Snap = tr as JoyCon2PairBleTransport;
+        var rates = (tr as IJoyCon2Pair)?.InputRates;
         return new BridgeStatusSnapshot(
             Lifecycle: lifecycle,
             StatusDetail: detail,
@@ -659,7 +666,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
             VirtualReportMode: vd?.StatusCode ?? 0x3F,
             ImuEnabled: slots.Any(s => s.Pipeline.VirtualDevice.ImuEnabled),
             PlayerLedMask: vd?.PlayerLedMask ?? 0x01,
-            InputRateHz: tr?.InputRateHz ?? 0.0,
+            InputRateHz: rates?.AverageHz ?? tr?.InputRateHz ?? 0.0,
             TranslatedRumbles: slots.Sum(s => s.Pipeline.TranslatedRumbles),
             LatestState: jc2Snap?.CurrentState ?? first?.Pipeline.LatestState ?? ControllerState.Neutral(),
             ErrorReason: errorReason,
@@ -671,8 +678,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
             IsDevVirtualUsbip: (tr as Pro1HidTransport)?.IsDevVirtualUsbip ?? false,
             JoyCon2LeftOutput: slots.Any(s => s.Side == JoyCon2Side.Left),
             JoyCon2RightOutput: slots.Any(s => s.Side == JoyCon2Side.Right),
-            JoyCon2LeftConnected: jc2Snap?.LeftConnected ?? false,
-            JoyCon2RightConnected: jc2Snap?.RightConnected ?? false,
+            JoyCon2Rates: rates ?? default,
+            JoyCon2LeftConnected: rates?.LeftHz.HasValue == true,
+            JoyCon2RightConnected: rates?.RightHz.HasValue == true,
             JoyCon2LeftBattery: jc2Snap?.LeftBattery,
             JoyCon2RightBattery: jc2Snap?.RightBattery,
             JoyCon2MouseActive: jc2Snap?.IsMouseActiveOnSurface ?? false,

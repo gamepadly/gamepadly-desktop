@@ -69,7 +69,7 @@ Under **Separate controllers**, the default for Joy-Con 2 is **Joy-Con 2**. Each
 | Feature | Details |
 | :--- | :--- |
 | **Switch 2 Pro (BLE &amp; USB-C)** | Native WinRT BLE &amp; WinUSB/HID, read-only SPI stick calibration, native `0..9` battery readout, independent GL, GR and C inputs or local remapping, preserves console pairing |
-| **Joy-Con 2 (L + R &amp; Optical Mouse)** | Wireless BLE dual-hand pairing, single-side horizontal grip, single-side status indicator &amp; hot-join; independent wireless optical mouse smoothing ~67Hz BLE sensor deltas across ~200Hz (5ms) zero-inertia sub-ticks, with proximity + rail-gravity anti-drift gating |
+| **Joy-Con 2 (L + R &amp; Optical Mouse)** | Connect either side or both over Bluetooth, use a single controller sideways, and reconnect one side mid-session. Each side supports optical mouse input with 5 ms smoothing, immediate stops, and distance and orientation checks. |
 | **Switch 1 Pro (Bluetooth &amp; USB-C)** | Classic Bluetooth in-app discovery &amp; pairing (skips stale Windows Bluetooth cache) plus USB-C HID, with read-only factory/user SPI stick &amp; IMU calibration |
 | **Interactive Pairing Guides** | Built-in vector blueprint animations inside the main window for Switch 2 Pro (wireless &amp; USB-C), Switch Pro (wireless &amp; USB-C), and Joy-Con 2 (wireless) |
 | **Live output switching** | Switch profiles without reconnecting the physical controller. Xbox 360 output supports ABXY by position or by label |
@@ -84,8 +84,8 @@ Under **Separate controllers**, the default for Joy-Con 2 is **Joy-Con 2**. Each
 - **Read-only &amp; motor-safe**: Never writes to controller Flash or NVRAM, and always sends a zero-amplitude stop-rumble packet on disconnect, sleep, or shutdown. Switch 2 Pro / Joy-Con 2 wireless BLE and USB-C across all controllers preserve console pairing; Switch 1 Pro over Classic Bluetooth uses standard Windows pairing, which replaces its single console pairing slot (use USB-C to keep console pairing).
 - **Loopback-only &amp; zero telemetry**: The local USB/IP bridge binds strictly to `127.0.0.1` and sends zero analytics. Optional update checks query GitHub Releases over HTTPS only and can be disabled in-app.
 - **Unsigned binary (SmartScreen)**: Prebuilt releases (~82 MB, .NET 10 bundled) are currently unsigned. On first run, click **More info -> Run anyway**, verify `SHA256SUMS.txt`, or build from source below.
-- **Switch 2 Pro over Bluetooth** on Windows 11 targets 133 Hz by requesting a 7.5 ms connection interval. If the request fails or input stays slow or unstable, the app automatically falls back to the Windows preset. The rate shown in the app measures valid reports from the physical controller.
-- **Troubleshooting logs** are in `%LocalAppData%\GamepadlyDesktop\desktop.log` or next to the portable executable. Look for `[BLE] FD2` to check the negotiated interval (`interval`) and measured input rate (`parsedHz`). Remove device addresses before sharing logs.
+- **Switch 2 Pro and Joy-Con 2 over Bluetooth** target 133 Hz on Windows 11. The app requests a 7.5 ms interval for each controller and falls back to a Windows preset if the request fails or input stays slow or unstable. Joy-Con 2 controllers negotiate independently. The app shows the measured rate for each side, even when both control one virtual gamepad.
+- **Troubleshooting logs** are in `%LocalAppData%\GamepadlyDesktop\desktop.log` or next to the portable executable. Look for `[BLE] FD2` (Switch 2 Pro), `[JC2-L] FD2` or `[JC2-R] FD2` to check the negotiated interval (`interval`) and valid reports per second (`parsedHz`). Remove device addresses before sharing logs.
 - **Full threat model**: See [`SECURITY.md`](./SECURITY.md) for driver verification, update validation, and vulnerability reporting.
 
 <details>
@@ -100,7 +100,7 @@ Switch 1 Pro / Switch 2 Pro / Joy-Con 2 (WinRT BLE / Classic BT / USB-C)
         │     ├─► Virtual Joy-Con   (L 057E:2006 / R 057E:2007)
         │     ├─► Virtual Xbox 360 (045E:028E -> Windows xusb22.sys / XInput)
         │     └─► Virtual Switch Pro (057E:2009 -> Steam, SDL, Emulators & WebHID)
-        └─► Joy-Con 2 Optical Mouse (~67Hz BLE deltas -> ~200Hz / 5ms zero-inertia Windows mouse input)
+        └─► Joy-Con 2 Optical Mouse (BLE movement -> ~200 Hz / 5 ms Windows mouse input)
 ```
 
 - **Portable mode**: By default, `GamepadlyDesktop.exe` standardizes into `%LocalAppData%\Gamepadly\Desktop\` to keep one Windows 11 tray entry across upgrades. Place an empty `gamepadly-desktop.portable` file (or `portable` in a dedicated folder) next to the EXE, or pass `--portable` to run strictly in place.

@@ -11,6 +11,19 @@ internal sealed class Pro2BleRateMeter(long startTicks)
     private long? _last;
     private uint? _motionClock;
     private int _raw, _valid, _advances, _count;
+    private int _windows, _over200;
+    private ushort? _lastInterval;
+
+    // Each physical link has one watchdog. Keep the diagnostic cadence local to that link.
+    internal Pro2BleWindow SampleAndLog(long now, ushort? interval, string preference, Action<string> log, string tag = "BLE")
+    {
+        var sample = Sample(now);
+        _over200 = sample.Over200Candidate ? _over200 + 1 : 0;
+        if (++_windows <= 6 || _windows % 30 == 0 || interval != _lastInterval || _over200 == 5)
+            log($"[{tag}] {sample.Describe(preference, interval)} over200Windows={_over200}");
+        _lastInterval = interval;
+        return sample;
+    }
 
     // A null clock means that the notification failed to read or parse. Keep it in the raw rate.
     public void Record(long now, uint? motionClock)
@@ -79,6 +92,6 @@ internal readonly record struct Pro2BleWindow(
     internal string Describe(string preference, ushort? interval)
     {
         string link = interval is > 0 ? FormattableString.Invariant($"{interval * 1.25:F2}ms") : "unknown";
-        return FormattableString.Invariant($"[BLE] FD2 preference={preference} interval={link} rawHz={RawHz:F2} parsedHz={ParsedHz:F2} clockHz={ClockHz:F2} invalid={Invalid} p50Ms={P50:F2} p95Ms={P95:F2} maxMs={Max:F2} jitterMs={Jitter:F2} gapsOver20ms={Gaps} burstsUnder1ms={Bursts}");
+        return FormattableString.Invariant($"FD2 preference={preference} interval={link} rawHz={RawHz:F2} parsedHz={ParsedHz:F2} clockHz={ClockHz:F2} invalid={Invalid} p50Ms={P50:F2} p95Ms={P95:F2} maxMs={Max:F2} jitterMs={Jitter:F2} gapsOver20ms={Gaps} burstsUnder1ms={Bursts}");
     }
 }

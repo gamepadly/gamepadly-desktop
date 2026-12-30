@@ -572,7 +572,6 @@ public partial class MainWindow : Window
         FontFamily = new System.Windows.Media.FontFamily(UiText.PreferredFontFamily);
         Title = App.AppDisplayName;
         MetricBatteryLabel.Text = UiText.MetricBattery;
-        MetricRateLabel.Text = UiText.MetricRate;
         MetricVirtualLabel.Text = UiText.MetricVirtual;
         MetricGyroLabel.Text = UiText.MetricGyro;
 
@@ -1122,7 +1121,10 @@ public partial class MainWindow : Window
                 ? snap.ActiveOutputProfile.Value
                 : _settings.GetOutputProfile(outputKind);
         bool isJoyCon2 = snap.ActiveControllerKind == ControllerKind.JoyCon2Pair;
-        MetricBatteryColumn.MinWidth = isJoyCon2 && snap.JoyCon2LeftConnected && snap.JoyCon2RightConnected ? 106 : 0;
+        bool paired = isJoyCon2 && snap.JoyCon2LeftConnected && snap.JoyCon2RightConnected;
+        MetricBatteryColumn.MinWidth = paired ? 106 : 0;
+        MetricRateColumn.MinWidth = paired ? 86 : 0;
+        MetricRateLabel.Text = paired ? $"{UiText.MetricRate} (Hz)" : UiText.MetricRate;
         if (snap.Lifecycle == BridgeLifecycleState.Connected)
         {
             HeaderSubtitleText.Text = snap.ActiveControllerKind switch
@@ -1160,7 +1162,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            MetricRateValue.Text = snap.InputRateHz >= 1 ? $"{snap.InputRateHz:F0} Hz" : "—";
+            MetricRateValue.Text = paired ? snap.JoyCon2Rates.Format(includeUnit: false) : snap.FormatInputRate();
 
             bool isXbox360 = displayedOutput == VirtualOutputProfile.Xbox360;
             string virtualTag = displayedOutput switch

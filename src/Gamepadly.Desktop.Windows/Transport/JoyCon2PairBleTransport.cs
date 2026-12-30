@@ -13,7 +13,34 @@ namespace Gamepadly.Desktop.Windows.Transport;
 internal interface IJoyCon2Pair : IControllerTransport
 {
     IControllerTransport? GetSide(JoyCon2Side side);
+    JoyCon2InputRates InputRates { get; }
     event Action<string?, string?>? PairMembershipChanged;
+}
+
+/// <summary>Physical FD2 rates. Null means absent, zero means connected without a valid sample.</summary>
+public readonly record struct JoyCon2InputRates(double? LeftHz, double? RightHz)
+{
+    internal static JoyCon2InputRates Read(IControllerTransport? left, IControllerTransport? right) =>
+        new(left is { IsConnected: true } ? left.InputRateHz : null,
+            right is { IsConnected: true } ? right.InputRateHz : null);
+
+    // Keep the single-value transport contract for callers that cannot represent both sides.
+    internal double AverageHz => LeftHz is > 0 && RightHz is > 0
+        ? (LeftHz.Value + RightHz.Value) * 0.5
+        : Math.Max(LeftHz ?? 0, RightHz ?? 0);
+
+    public string Format(bool includeUnit = true)
+    {
+        static string Rate(double hz) => hz >= 1 ? $"{hz:F0}" : "-";
+        string values = (LeftHz, RightHz) switch
+        {
+            (double l, double r) => $"L {Rate(l)}  R {Rate(r)}",
+            (double l, null) => $"L {Rate(l)}",
+            (null, double r) => $"R {Rate(r)}",
+            _ => "-"
+        };
+        return includeUnit && (LeftHz >= 1 || RightHz >= 1) ? $"{values} Hz" : values;
+    }
 }
 
 /// <summary>
@@ -99,23 +126,15 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
         }
     }
 
-    public double InputRateHz
+    public JoyCon2InputRates InputRates
     {
         get
         {
-            JoyCon2SideBleLink? l;
-            JoyCon2SideBleLink? r;
-            lock (_gate)
-            {
-                l = _leftLink;
-                r = _rightLink;
-            }
-            double lHz = l is not null && l.IsConnected ? l.InputRateHz : 0.0;
-            double rHz = r is not null && r.IsConnected ? r.InputRateHz : 0.0;
-            if (lHz > 0 && rHz > 0) return (lHz + rHz) * 0.5;
-            return Math.Max(lHz, rHz);
+            lock (_gate) return JoyCon2InputRates.Read(_leftLink, _rightLink);
         }
     }
+
+    public double InputRateHz => InputRates.AverageHz;
 
     public long RumblePacketsSent
     {

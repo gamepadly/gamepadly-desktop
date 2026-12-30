@@ -1,7 +1,7 @@
 namespace Gamepadly.Desktop.Core.JoyCon2;
 
 /// <summary>
-/// Pure-core sub-frame optical mouse motion distributor that smooths ~67Hz BLE optical deltas
+/// Pure-core sub-frame optical mouse motion distributor that smooths variable-rate BLE optical deltas
 /// across high-refresh sub-ticks (~200Hz / 5ms) with exact integer delta conservation and
 /// zero stop-inertia (any zero-motion packet, lift-off, or disconnect cancels pending ticks immediately).
 /// </summary>

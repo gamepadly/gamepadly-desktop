@@ -280,6 +280,15 @@ public partial class App : WpfApp
             Visible = true
         };
         _trayIcon.DoubleClick += (_, _) => Dispatcher.BeginInvoke(ShowMainWindow);
+        // The window stops polling while hidden. Refresh the physical rates on hover.
+        long lastHover = 0;
+        _trayIcon.MouseMove += (_, _) =>
+        {
+            long now = Environment.TickCount64;
+            if (now - lastHover < 500 || _service?.Lifecycle != BridgeLifecycleState.Connected) return;
+            lastHover = now;
+            UpdateTrayState();
+        };
         _trayIcon.BalloonTipClicked += (_, _) =>
         {
             Dispatcher.BeginInvoke(async () =>
@@ -322,7 +331,7 @@ public partial class App : WpfApp
         }
         string stateText = snap.Lifecycle switch
         {
-            BridgeLifecycleState.Connected => $"{AppDisplayName} · {UiText.Connected} ({snap.InputRateHz:F0} Hz)",
+            BridgeLifecycleState.Connected => $"{AppDisplayName} · {UiText.Connected} ({snap.FormatInputRate()})",
             BridgeLifecycleState.Connecting => $"{AppDisplayName} · {UiText.Connecting}",
             BridgeLifecycleState.Error => $"{AppDisplayName} · {UiText.ErrorTitle}",
             _ => $"{AppDisplayName} · {UiText.Disconnected}"
@@ -475,7 +484,8 @@ public partial class App : WpfApp
                 VirtualReportMode: 0x30,
                 ImuEnabled: true,
                 PlayerLedMask: 0x01,
-                InputRateHz: 74.0,
+                InputRateHz: 133.0,
+                JoyCon2Rates: new(133, 133),
                 TranslatedRumbles: 0,
                 LatestState: sampleState,
                 ActiveControllerKind: ControllerKind.JoyCon2Pair,
@@ -499,7 +509,8 @@ public partial class App : WpfApp
                 VirtualReportMode: 0x30,
                 ImuEnabled: true,
                 PlayerLedMask: 0x01,
-                InputRateHz: 74.0,
+                InputRateHz: 133.0,
+                JoyCon2Rates: new(133, null),
                 TranslatedRumbles: 0,
                 LatestState: sampleState,
                 ActiveControllerKind: ControllerKind.JoyCon2Pair,
@@ -523,7 +534,8 @@ public partial class App : WpfApp
                 VirtualReportMode: 0x30,
                 ImuEnabled: true,
                 PlayerLedMask: 0x01,
-                InputRateHz: 74.0,
+                InputRateHz: 67.0,
+                JoyCon2Rates: new(null, 67),
                 TranslatedRumbles: 0,
                 LatestState: sampleState,
                 ActiveControllerKind: ControllerKind.JoyCon2Pair,

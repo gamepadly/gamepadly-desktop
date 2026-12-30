@@ -5,7 +5,7 @@ namespace Gamepadly.Desktop.Windows.Transport;
 /// <summary>
 /// When the Desktop window is covered, Windows 11 can ignore the virtual controller's
 /// existing timeBeginPeriod request and turn its 4 ms timer into a ~15.6 ms timer.
-/// Honor that request only while bridging Pro 2 BLE. This does not raise the timer
+/// Honor that request while bridging Switch 2 Pro or Joy-Con 2 BLE. This does not raise the timer
 /// resolution on its own or change the power plan.
 /// </summary>
 internal sealed class Pro2BleTimerPolicy : IDisposable

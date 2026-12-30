@@ -26,7 +26,9 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
 
     private BluetoothLEDevice? _device;
     private GattSession? _gattSession;
-    private BluetoothLEPreferredConnectionParametersRequest? _connParamsRequest;
+    private Pro2BleLink? _link;
+    private Pro2BleTimerPolicy? _timerPolicy;
+    private Pro2BleRateMeter? _rateMeter;
     private readonly List<GattDeviceService> _services = [];
 
     private GattCharacteristic? _cmdChar;
@@ -56,8 +58,6 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
     private byte _rumbleSeq;
     private long _rumblePacketsSent;
 
-    private long _rateWindowStartTicks;
-    private long _rateWindowCount;
     private long _lastFd2Ticks;
     private double _inputRateHz;
     private bool _isConnected;
@@ -70,7 +70,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
     public ulong BluetoothAddress { get; private set; }
     public string? FormattedAddress { get; private set; }
     public bool IsConnected => Volatile.Read(ref _isConnected);
-    public double InputRateHz => Volatile.Read(ref _inputRateHz);
+    public double InputRateHz => IsConnected ? Volatile.Read(ref _inputRateHz) : 0;
     public long RumblePacketsSent => Interlocked.Read(ref _rumblePacketsSent);
 
     public ControllerKind ControllerKind => ControllerKind.JoyCon2Pair;
@@ -133,7 +133,6 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         handshakeCts.CancelAfter(TimeSpan.FromSeconds(handshakeSeconds));
         CancellationToken hct = handshakeCts.Token;
 
-        string connParamsSummary = $"UnsupportedOS({Environment.OSVersion.Version})";
         long gattMs = 0;
         int initAcked = 0;
         int initTotal = 0;
@@ -164,21 +163,9 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
                 _log($"[{Tag}] GattSession.MaintainConnection warning: {ex.Message}");
             }
 
-            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
-            {
-                try
-                {
-                    _connParamsRequest = _device.RequestPreferredConnectionParameters(
-                        BluetoothLEPreferredConnectionParameters.ThroughputOptimized);
-                    connParamsSummary = _connParamsRequest.Status.ToString();
-                    _log($"[{Tag}] Requested ThroughputOptimized connection parameters: {_connParamsRequest.Status}");
-                }
-                catch (Exception ex)
-                {
-                    connParamsSummary = $"Error({ex.GetType().Name})";
-                    _log($"[{Tag}] Connection parameter request skipped: {ex.Message}");
-                }
-            }
+            // The radio can grant different intervals to each side. A hot join starts a fresh trial.
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+                _link = Pro2BleLink.Open(_device, _log, Tag);
 
             long gattStart = Stopwatch.GetTimestamp();
             await DiscoverCharacteristicsAsync(hct).ConfigureAwait(false);
@@ -249,7 +236,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         }
 
         long connectedNow = Stopwatch.GetTimestamp();
-        _rateWindowStartTicks = connectedNow;
+        Volatile.Write(ref _rateMeter, new Pro2BleRateMeter(connectedNow));
         Volatile.Write(ref _lastFd2Ticks, connectedNow);
         Volatile.Write(ref _isConnected, true);
 
@@ -266,14 +253,15 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
             _rumbleLoopTask = Task.Run(() => RunRumbleWriterLoopAsync(_rumbleLoopCts.Token));
         }
 
+        _timerPolicy = Pro2BleTimerPolicy.Acquire();
         _watchdogCts = new CancellationTokenSource();
-        _watchdogTask = Task.Run(() => RunSilentLinkWatchdogAsync(_watchdogCts.Token));
+        _watchdogTask = Task.Run(() => RunWatchdogAsync(_watchdogCts.Token));
 
         string timedOutTag = initTimedOut is not null ? $" (timedOut=[{string.Join(",", initTimedOut)}])" : string.Empty;
         string rumbleDesc = _rumbleChar is null
             ? "False"
             : (_rumbleChar.CharacteristicProperties & GattCharacteristicProperties.WriteWithoutResponse) != 0 ? "True(WNR)" : "True(WR)";
-        _log($"[{Tag}] Connected {FormattedAddress} | os={Environment.OSVersion.Version} winPaired={_isWindowsPaired} connParams={connParamsSummary} gattMs={gattMs} initAck={initAcked}/{initTotal}{timedOutTag} spiCal={spiCalSummary} fd2Rate={fd2RateSummary} rumble={rumbleDesc} primary={_primaryChar is not null} dis=[{disSummary}]");
+        _log($"[{Tag}] Connected {FormattedAddress} | os={Environment.OSVersion.Version} winPaired={_isWindowsPaired} connParams={_link?.Preference ?? "system"} gattMs={gattMs} initAck={initAcked}/{initTotal}{timedOutTag} spiCal={spiCalSummary} fd2Rate={fd2RateSummary} rumble={rumbleDesc} primary={_primaryChar is not null} dis=[{disSummary}]");
     }
 
     private async Task DiscoverCharacteristicsAsync(CancellationToken ct)
@@ -578,6 +566,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
     private void OnFd2ValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
     {
         long now = Stopwatch.GetTimestamp();
+        var meter = Volatile.Read(ref _rateMeter);
         byte[] payload;
         try
         {
@@ -585,23 +574,27 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         }
         catch
         {
+            meter?.Record(now, null);
             return;
         }
 
         if (!_parser.TryParseFd2Payload(payload, out JoyCon2SideFrame frame, now))
         {
+            meter?.Record(now, null);
             return;
         }
 
         Volatile.Write(ref _lastFd2Ticks, now);
-        if (UpdateRateCounter(now) && Interlocked.CompareExchange(ref _firstSecondTelemetryLogged, 1, 0) == 0)
+        meter?.Record(now, frame.MotionTimestampUs);
+        if (Volatile.Read(ref _firstSecondTelemetryLogged) == 0 && InputRateHz > 0 &&
+            Interlocked.CompareExchange(ref _firstSecondTelemetryLogged, 1, 0) == 0)
         {
             _log($"[{Tag}] First-second telemetry: rate={InputRateHz:F1}Hz, fd2Len={payload.Length}, rawStick=({frame.RawStickX},{frame.RawStickY}), imuValid={frame.ImuValid}, accel=({frame.Imu.AccelX},{frame.Imu.AccelY},{frame.Imu.AccelZ}), optValid={frame.Optical.Valid}, optDist={frame.Optical.Distance}, optQual={frame.Optical.Quality}, bat={frame.Battery.ApproximatePercent}%({frame.Battery.VoltageMillivolts}mV)");
         }
         FrameReceived?.Invoke(this, frame);
     }
 
-    private async Task RunSilentLinkWatchdogAsync(CancellationToken ct)
+    private async Task RunWatchdogAsync(CancellationToken ct)
     {
         try
         {
@@ -609,6 +602,12 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
             {
                 await Task.Delay(1000, ct).ConfigureAwait(false);
                 if (!Volatile.Read(ref _isConnected) || Volatile.Read(ref _disposed)) break;
+
+                var interval = Pro2BleLink.ReadInterval(_device);
+                var sample = _rateMeter!.SampleAndLog(Stopwatch.GetTimestamp(), interval, _link?.Preference ?? "system", _log, Tag);
+                if (ct.IsCancellationRequested || !IsConnected) break;
+                Volatile.Write(ref _inputRateHz, sample.ParsedHz);
+                _link?.Observe(sample);
 
                 long last = Volatile.Read(ref _lastFd2Ticks);
                 double silentSec = Stopwatch.GetElapsedTime(last).TotalSeconds;
@@ -627,23 +626,6 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         }
         catch (OperationCanceledException) { }
         catch { /* non-fatal watchdog */ }
-    }
-
-    private bool UpdateRateCounter(long nowTicks)
-    {
-        Interlocked.Increment(ref _rateWindowCount);
-        long start = Volatile.Read(ref _rateWindowStartTicks);
-        double elapsed = Stopwatch.GetElapsedTime(start, nowTicks).TotalSeconds;
-        if (elapsed >= 1.0)
-        {
-            if (Interlocked.CompareExchange(ref _rateWindowStartTicks, nowTicks, start) == start)
-            {
-                long delta = Interlocked.Exchange(ref _rateWindowCount, 0);
-                Volatile.Write(ref _inputRateHz, delta / elapsed);
-                return true;
-            }
-        }
-        return false;
     }
 
     private void OnDeviceConnectionStatusChanged(BluetoothLEDevice sender, object args)
@@ -915,6 +897,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         _disposed = true;
         Volatile.Write(ref _isConnected, false);
         Volatile.Write(ref _inputRateHz, 0.0);
+        _timerPolicy?.Dispose();
 
         if (_watchdogCts is not null)
         {
@@ -963,7 +946,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
             _device.ConnectionStatusChanged -= OnDeviceConnectionStatusChanged;
         }
 
-        _connParamsRequest?.Dispose();
+        _link?.Dispose();
         _gattSession?.Dispose();
         foreach (GattDeviceService s in _services) s.Dispose();
         _services.Clear();

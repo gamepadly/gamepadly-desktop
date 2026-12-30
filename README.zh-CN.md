@@ -69,7 +69,7 @@
 | 功能 | 说明 |
 | :--- | :--- |
 | **Switch 2 Pro（BLE 与 USB-C）** | 原生 WinRT BLE 与 WinUSB/HID 直连，只读 SPI 摇杆校准，原生 `0..9` 电量显示，GL、GR 和 C 键可独立输出或映射为标准按键，保留主机原有配对 |
-| **Joy-Con 2（双柄与光学鼠标）** | 无线 BLE 双柄协同配对、单边横握、单侧连接状态提示与热加入；左右独立无线光学鼠标（将约 67Hz BLE 位移平滑插值至约 200Hz / 5ms 零惯性输出，支持距离与导轨重力双重手持防误触） |
+| **Joy-Con 2（双柄与光学鼠标）** | 支持单侧横握、双柄连接、分侧状态显示和中途加入。左右柄可独立用作光学鼠标，按 5 ms 间隔平滑移动，停手即停，并结合距离和导轨朝向防止误触。 |
 | **Switch 1 Pro（蓝牙与 USB-C）** | 应用内经典蓝牙一键发现配对（自动跳过 Windows 过期经典蓝牙缓存）及 USB-C HID，支持只读出厂/用户 SPI 摇杆与陀螺仪校准 |
 | **交互式配对引导动画** | 主界面内置 Switch 2 Pro（无线/有线）、Switch Pro（无线/有线）与 Joy-Con 2（无线）实时矢量配对演示 |
 | **在线切换输出** | 切换时保留蓝牙连接。Xbox 360 模式可按位置或字母切换 ABXY 布局 |
@@ -84,8 +84,8 @@
 - **严格只读与马达保护**：绝不向手柄 Flash 或 NVRAM 写入数据，并在断开、休眠或退出程序前固定发送零振幅停震包保护马达。Switch 2 Pro / Joy-Con 2 无线 BLE 及各型号 USB-C 连接均保留主机配对；Switch 1 Pro 经典蓝牙会使用 Windows 标准蓝牙配对并替换其唯一的主机配对槽位（如需保留主机配对，请使用 USB-C）。
 - **仅本机回环与零遥测**：本地 USB/IP 服务严格绑定 `127.0.0.1`，不收集任何遥测数据。可选版本检查仅通过 HTTPS 只读访问 GitHub Releases，可在设置内关闭。
 - **未签名安装包提示（SmartScreen）**：当前预编译发布包（约 82 MB，内置 .NET 10）暂未购买商业代码签名证书。首次运行如遇 Windows 提示，点击 **更多信息 -> 仍要运行** 即可，也可核对 `SHA256SUMS.txt` 或自行从源码构建。
-- **Switch 2 Pro 蓝牙回报率**　Windows 11 下优先请求 7.5 ms 连接间隔，目标为 133 Hz。请求失败、持续低速或输入不稳定时，自动回退到 Windows 预设。窗口显示实体手柄每秒传来的有效报告数。
-- **排障日志**　打开 `%LocalAppData%\GamepadlyDesktop\desktop.log`，便携版的日志在程序旁边。搜索 `[BLE] FD2` 查看实际连接间隔（`interval`）和有效输入频率（`parsedHz`）。分享日志前请隐去设备地址。
+- **Switch 2 Pro 和 Joy-Con 2 蓝牙回报率**　Windows 11 下，每只手柄优先请求 7.5 ms 连接间隔，目标为 133 Hz。请求失败、持续低速或输入不稳定时，该手柄会自动回退到 Windows 预设。Joy-Con 2 左右柄独立协商，合体输出时也分别显示每侧的实测回报率。
+- **排障日志**　打开 `%LocalAppData%\GamepadlyDesktop\desktop.log`，便携版的日志在程序旁边。搜索 `[BLE] FD2`（Switch 2 Pro）、`[JC2-L] FD2`（左柄）或 `[JC2-R] FD2`（右柄），查看实际连接间隔（`interval`）和每秒有效报告数（`parsedHz`）。分享日志前请隐去设备地址。
 - **完整安全模型**：驱动校验、更新验证与漏洞反馈见 [`SECURITY.md`](./SECURITY.md)。
 
 <details>
@@ -100,7 +100,7 @@ Switch 1 Pro / Switch 2 Pro / Joy-Con 2（WinRT BLE / 经典蓝牙 / USB-C）
         │     ├─► 虚拟 Joy-Con   (L 057E:2006 / R 057E:2007)
         │     ├─► 虚拟 Xbox 360（045E:028E -> Windows xusb22.sys / XInput）
         │     └─► 虚拟 Switch Pro（057E:2009 -> Steam、SDL、模拟器与 WebHID）
-        └─► Joy-Con 2 光学鼠标（约 67Hz BLE 位移 -> 约 200Hz / 5ms 零惯性 Windows 鼠标输入）
+        └─► Joy-Con 2 光学鼠标（BLE 位移 -> 约 200 Hz / 5 ms Windows 鼠标输入）
 ```
 
 - **便携模式**：默认情况下 `GamepadlyDesktop.exe` 会归位到 `%LocalAppData%\Gamepadly\Desktop\`，以便在版本升级时保持 Windows 11 托盘图标唯一。如需原地绿色运行，在 EXE 同级目录放置空文件 `gamepadly-desktop.portable`（或在独立文件夹内放 `portable`），也可加 `--portable` 参数启动。

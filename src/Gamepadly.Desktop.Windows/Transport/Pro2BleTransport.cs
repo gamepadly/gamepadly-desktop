@@ -1352,17 +1352,8 @@ public sealed class Pro2BleTransport : IPro2Transport
         StateReceived?.Invoke(state);
     }
 
-    private ushort? ReadInterval()
-    {
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return null;
-        try { return _device?.GetConnectionParameters()?.ConnectionInterval; }
-        catch { return null; } // Some drivers accept a preference but expose no link telemetry.
-    }
-
     private async Task RunWatchdogAsync(CancellationToken ct)
     {
-        int windows = 0, over200 = 0;
-        ushort? lastInterval = null;
         try
         {
             while (!ct.IsCancellationRequested && Volatile.Read(ref _isConnected))
@@ -1370,13 +1361,9 @@ public sealed class Pro2BleTransport : IPro2Transport
                 await Task.Delay(1000, ct).ConfigureAwait(false);
                 if (!Volatile.Read(ref _isConnected)) break;
 
-                var sample = _rateMeter!.Sample(Stopwatch.GetTimestamp());
+                var interval = Pro2BleLink.ReadInterval(_device);
+                var sample = _rateMeter!.SampleAndLog(Stopwatch.GetTimestamp(), interval, _link?.Preference ?? "system", _log);
                 Volatile.Write(ref _inputRateHz, sample.ParsedHz);
-                ushort? interval = ReadInterval();
-                over200 = sample.Over200Candidate ? over200 + 1 : 0;
-                if (++windows <= 6 || windows % 30 == 0 || interval != lastInterval || over200 == 5)
-                    _log(sample.Describe(_link?.Preference ?? "system", interval) + $" over200Windows={over200}");
-                lastInterval = interval;
                 if (ct.IsCancellationRequested || !IsConnected) break;
                 _link?.Observe(sample);
 
