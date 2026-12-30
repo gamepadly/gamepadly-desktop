@@ -60,7 +60,7 @@
    - **Switch 2 Pro（无线 BLE / USB-C）**：长按顶部 **配对键（Sync）** 至顶部指示灯闪烁，在软件内点击 **连接**（或 **扫描**）即可。无需在 Windows 系统蓝牙里添加设备，也不会覆盖 Switch 2 主机原有配对。使用 USB-C 有线模式时请先关闭 Steam，避免其独占硬件接口。
    - **Joy-Con 2（仅无线 BLE：双柄 L + R / 单边横握 / 光学鼠标）**：拆下左右手柄，先后或同时长按内侧滑轨 **配对键**，然后点击 **连接**。支持双柄合体、单边横握、单侧热加入，也可在主界面直接打开 **光学鼠标** 开关。
    - **Switch 1 Pro（经典蓝牙 / USB-C）**：首次配对时，长按顶部 **配对键**，点击 **连接**。如需替换 Windows 中已有的配对记录，长按配对键后点击 **扫描**，选中标有 **SYNC** 的目标手柄，再点 **连接**。用 USB-C 直连可保留主机配对。软件会过滤过期蓝牙记录，只读获取 SPI 校准数据。
-4. **选择输出模式**。当前源码版按手柄型号分别记住选择。Switch 2 Pro 默认输出同型号，一代 Switch Pro 默认输出 Switch Pro。所有型号均可选择 **Switch Pro** 或 **Xbox 360（XInput）**。可在 [gamepadly.com/zh](https://gamepadly.com/zh) 测试输入。
+4. **选择输出模式**。软件会按手柄型号分别记住选择。Switch 2 Pro 默认输出同型号，一代 Switch Pro 默认输出 Switch Pro。所有型号均可选择 **Switch Pro** 或 **Xbox 360（XInput）**。可在 [gamepadly.com/zh](https://gamepadly.com/zh) 测试输入。
 
 **Joy-Con 2** 默认使用「左右独立」下的 **Joy-Con 2**。连接一只就输出一只，左右都连接时显示为两个独立设备。模拟器只识别一代时，选 **Joy-Con（模拟器推荐）**。两种独立模式都保留各自的摇杆、SL、SR、体感和震动。在「合体输出」下选 **Switch 2 Pro**、**Switch Pro** 或 **Xbox 360** 可将左右合为一只，单独连接一侧时可开启横握。Joy-Con 2 和 Switch 2 Pro 两种输出都保留独立的右柄 C 键。
 
