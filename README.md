@@ -84,7 +84,8 @@ Under **Separate controllers**, the default for Joy-Con 2 is **Joy-Con 2**. Each
 - **Read-only &amp; motor-safe**: Never writes to controller Flash or NVRAM, and always sends a zero-amplitude stop-rumble packet on disconnect, sleep, or shutdown. Switch 2 Pro / Joy-Con 2 wireless BLE and USB-C across all controllers preserve console pairing; Switch 1 Pro over Classic Bluetooth uses standard Windows pairing, which replaces its single console pairing slot (use USB-C to keep console pairing).
 - **Loopback-only &amp; zero telemetry**: The local USB/IP bridge binds strictly to `127.0.0.1` and sends zero analytics. Optional update checks query GitHub Releases over HTTPS only and can be disabled in-app.
 - **Unsigned binary (SmartScreen)**: Prebuilt releases (~82 MB, .NET 10 bundled) are currently unsigned. On first run, click **More info -> Run anyway**, verify `SHA256SUMS.txt`, or build from source below.
-- **Troubleshooting logs**: Local diagnostic logs are rotated automatically at `%LocalAppData%\GamepadlyDesktop\desktop.log` (attach when reporting Bluetooth discovery issues).
+- **Switch 2 Pro over Bluetooth** on Windows 11 targets 133 Hz by requesting a 7.5 ms connection interval. If the request fails or input stays slow or unstable, the app automatically falls back to the Windows preset. The rate shown in the app measures valid reports from the physical controller.
+- **Troubleshooting logs** are in `%LocalAppData%\GamepadlyDesktop\desktop.log` or next to the portable executable. Look for `[BLE] FD2` to check the negotiated interval (`interval`) and measured input rate (`parsedHz`). Remove device addresses before sharing logs.
 - **Full threat model**: See [`SECURITY.md`](./SECURITY.md) for driver verification, update validation, and vulnerability reporting.
 
 <details>

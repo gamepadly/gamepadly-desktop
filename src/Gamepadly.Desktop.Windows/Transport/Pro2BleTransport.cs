@@ -72,7 +72,9 @@ public sealed class Pro2BleTransport : IPro2Transport
 
     private BluetoothLEDevice? _device;
     private GattSession? _gattSession;
-    private BluetoothLEPreferredConnectionParametersRequest? _connParamsRequest;
+    private Pro2BleLink? _link;
+    private Pro2BleTimerPolicy? _timerPolicy;
+    private Pro2BleRateMeter? _rateMeter;
     private readonly List<GattDeviceService> _services = [];
 
     private GattCharacteristic? _cmdChar;
@@ -102,8 +104,6 @@ public sealed class Pro2BleTransport : IPro2Transport
     private byte _rumbleSeq;
     private long _rumblePacketsSent;
 
-    private long _rateWindowStartTicks;
-    private long _rateWindowCount;
     private long _lastFd2Ticks;
     private double _inputRateHz;
     private bool _isConnected;
@@ -857,7 +857,6 @@ public sealed class Pro2BleTransport : IPro2Transport
         handshakeCts.CancelAfter(TimeSpan.FromSeconds(Math.Max(14.0, scanTimeout.TotalSeconds)));
         CancellationToken hct = handshakeCts.Token;
 
-        string connParamsSummary = $"UnsupportedOS({Environment.OSVersion.Version})";
         long gattMs = 0;
         int initAcked = 0;
         List<int>? initTimedOut = null;
@@ -898,21 +897,8 @@ public sealed class Pro2BleTransport : IPro2Transport
                 _log($"[BLE] GattSession.MaintainConnection warning: {ex.Message}");
             }
 
-            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
-            {
-                try
-                {
-                    _connParamsRequest = _device.RequestPreferredConnectionParameters(
-                        BluetoothLEPreferredConnectionParameters.ThroughputOptimized);
-                    connParamsSummary = _connParamsRequest.Status.ToString();
-                    _log($"[BLE] Requested ThroughputOptimized connection parameters: {_connParamsRequest.Status}");
-                }
-                catch (Exception ex)
-                {
-                    connParamsSummary = $"Error({ex.GetType().Name})";
-                    _log($"[BLE] Connection parameter request skipped: {ex.Message}");
-                }
-            }
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+                _link = Pro2BleLink.Open(_device, _log);
 
             long gattStart = Stopwatch.GetTimestamp();
             await DiscoverCharacteristicsAsync(hct).ConfigureAwait(false);
@@ -970,8 +956,10 @@ public sealed class Pro2BleTransport : IPro2Transport
                 $"Timed out connecting to Switch 2 Pro BLE device {FormatBluetoothAddress(address)}{pairedHint}. Hold the top sync button (or wake the controller) and retry.");
         }
 
+        _timerPolicy = Pro2BleTimerPolicy.Acquire();
+        _log($"[BLE] Background timer preference: {(_timerPolicy is null ? "system" : "honor existing requests")}");
         long connectedNow = Stopwatch.GetTimestamp();
-        _rateWindowStartTicks = connectedNow;
+        Volatile.Write(ref _rateMeter, new Pro2BleRateMeter(connectedNow));
         Volatile.Write(ref _lastFd2Ticks, connectedNow);
         Volatile.Write(ref _isConnected, true);
 
@@ -982,13 +970,13 @@ public sealed class Pro2BleTransport : IPro2Transport
         }
 
         _watchdogCts = new CancellationTokenSource();
-        _watchdogTask = Task.Run(() => RunUsbHandoffWatchdogAsync(_watchdogCts.Token));
+        _watchdogTask = Task.Run(() => RunWatchdogAsync(_watchdogCts.Token));
 
         string timedOutTag = initTimedOut is not null ? $" (timedOut=[{string.Join(",", initTimedOut)}])" : string.Empty;
         string rumbleDesc = _rumbleChar is null
             ? "False"
             : (_rumbleChar.CharacteristicProperties & GattCharacteristicProperties.WriteWithoutResponse) != 0 ? "True(WNR)" : "True(WR)";
-        _log($"[BLE] Connected {FormatBluetoothAddress(address)} | os={Environment.OSVersion.Version} winPaired={_isWindowsPaired} connParams={connParamsSummary} gattMs={gattMs} initAck={initAcked}/{Pro2ProtocolConstants.SafeBleInitCommands.Length}{timedOutTag} spiCal={spiCalSummary} fd2Rate={fd2RateSummary} rumble={rumbleDesc} dis=[{disSummary}]");
+        _log($"[BLE] Connected {FormatBluetoothAddress(address)} | os={Environment.OSVersion.Version} winPaired={_isWindowsPaired} connParams={_link?.Preference ?? "system"} gattMs={gattMs} initAck={initAcked}/{Pro2ProtocolConstants.SafeBleInitCommands.Length}{timedOutTag} spiCal={spiCalSummary} fd2Rate={fd2RateSummary} rumble={rumbleDesc} dis=[{disSummary}]");
     }
 
     private async Task DiscoverCharacteristicsAsync(CancellationToken ct)
@@ -1336,6 +1324,7 @@ public sealed class Pro2BleTransport : IPro2Transport
     private void OnFd2ValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
     {
         long now = Stopwatch.GetTimestamp();
+        var meter = Volatile.Read(ref _rateMeter);
         byte[] payload;
         try
         {
@@ -1343,41 +1332,37 @@ public sealed class Pro2BleTransport : IPro2Transport
         }
         catch
         {
+            meter?.Record(now, null);
             return;
         }
 
         if (!_parser.TryParseFd2Payload(payload, out ControllerState state, now))
         {
+            meter?.Record(now, null);
             return;
         }
 
         Volatile.Write(ref _lastFd2Ticks, now);
-        if (UpdateRateCounter(now) && Interlocked.CompareExchange(ref _firstSecondTelemetryLogged, 1, 0) == 0)
+        meter?.Record(now, state.MotionTimestampUs);
+        if (Volatile.Read(ref _firstSecondTelemetryLogged) == 0 && InputRateHz > 0 &&
+            Interlocked.CompareExchange(ref _firstSecondTelemetryLogged, 1, 0) == 0)
         {
             _log($"[BLE] First-second telemetry: rate={InputRateHz:F1}Hz, fd2Len={payload.Length}, rawL=({state.RawSticks.LeftX},{state.RawSticks.LeftY}), rawR=({state.RawSticks.RightX},{state.RawSticks.RightY}), imuValid={state.ImuValid}, bat={state.Battery.ApproximatePercent}%");
         }
         StateReceived?.Invoke(state);
     }
 
-    private bool UpdateRateCounter(long nowTicks)
+    private ushort? ReadInterval()
     {
-        Interlocked.Increment(ref _rateWindowCount);
-        long start = Volatile.Read(ref _rateWindowStartTicks);
-        double elapsed = Stopwatch.GetElapsedTime(start, nowTicks).TotalSeconds;
-        if (elapsed >= 1.0)
-        {
-            if (Interlocked.CompareExchange(ref _rateWindowStartTicks, nowTicks, start) == start)
-            {
-                long delta = Interlocked.Exchange(ref _rateWindowCount, 0);
-                Volatile.Write(ref _inputRateHz, delta / elapsed);
-                return true;
-            }
-        }
-        return false;
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return null;
+        try { return _device?.GetConnectionParameters()?.ConnectionInterval; }
+        catch { return null; } // Some drivers accept a preference but expose no link telemetry.
     }
 
-    private async Task RunUsbHandoffWatchdogAsync(CancellationToken ct)
+    private async Task RunWatchdogAsync(CancellationToken ct)
     {
+        int windows = 0, over200 = 0;
+        ushort? lastInterval = null;
         try
         {
             while (!ct.IsCancellationRequested && Volatile.Read(ref _isConnected))
@@ -1385,18 +1370,31 @@ public sealed class Pro2BleTransport : IPro2Transport
                 await Task.Delay(1000, ct).ConfigureAwait(false);
                 if (!Volatile.Read(ref _isConnected)) break;
 
+                var sample = _rateMeter!.Sample(Stopwatch.GetTimestamp());
+                Volatile.Write(ref _inputRateHz, sample.ParsedHz);
+                ushort? interval = ReadInterval();
+                over200 = sample.Over200Candidate ? over200 + 1 : 0;
+                if (++windows <= 6 || windows % 30 == 0 || interval != lastInterval || over200 == 5)
+                    _log(sample.Describe(_link?.Preference ?? "system", interval) + $" over200Windows={over200}");
+                lastInterval = interval;
+                if (ct.IsCancellationRequested || !IsConnected) break;
+                _link?.Observe(sample);
+
                 long last = Volatile.Read(ref _lastFd2Ticks);
                 double silentSec = Stopwatch.GetElapsedTime(last).TotalSeconds;
-                if (silentSec >= 2.5 && Pro2UsbTransport.EnumerateDevices().Count > 0)
+                if (silentSec < 2.5) continue;
+                try
                 {
-                    if (Volatile.Read(ref _isConnected))
-                    {
-                        Volatile.Write(ref _isConnected, false);
-                        _log("[BLE] BLE FD2 stream paused while USB-C Switch 2 Pro is connected; releasing BLE link.");
-                        Disconnected?.Invoke("Controller switched to USB-C");
-                    }
-                    break;
+                    if (Pro2UsbTransport.EnumerateDevices().Count == 0) continue;
                 }
+                catch { continue; } // A transient USB enumeration error must not stop rate sampling.
+                if (Volatile.Read(ref _isConnected))
+                {
+                    Volatile.Write(ref _isConnected, false);
+                    _log("[BLE] BLE FD2 stream paused while USB-C Switch 2 Pro is connected; releasing BLE link.");
+                    Disconnected?.Invoke("Controller switched to USB-C");
+                }
+                break;
             }
         }
         catch (OperationCanceledException) { }
@@ -1653,6 +1651,7 @@ public sealed class Pro2BleTransport : IPro2Transport
         if (_disposed) return;
         _disposed = true;
         Volatile.Write(ref _isConnected, false);
+        _timerPolicy?.Dispose();
 
         if (_watchdogCts is not null)
         {
@@ -1701,7 +1700,7 @@ public sealed class Pro2BleTransport : IPro2Transport
             _device.ConnectionStatusChanged -= OnDeviceConnectionStatusChanged;
         }
 
-        _connParamsRequest?.Dispose();
+        _link?.Dispose();
         _gattSession?.Dispose();
         foreach (GattDeviceService s in _services) s.Dispose();
         _services.Clear();

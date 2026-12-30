@@ -84,7 +84,8 @@
 - **严格只读与马达保护**：绝不向手柄 Flash 或 NVRAM 写入数据，并在断开、休眠或退出程序前固定发送零振幅停震包保护马达。Switch 2 Pro / Joy-Con 2 无线 BLE 及各型号 USB-C 连接均保留主机配对；Switch 1 Pro 经典蓝牙会使用 Windows 标准蓝牙配对并替换其唯一的主机配对槽位（如需保留主机配对，请使用 USB-C）。
 - **仅本机回环与零遥测**：本地 USB/IP 服务严格绑定 `127.0.0.1`，不收集任何遥测数据。可选版本检查仅通过 HTTPS 只读访问 GitHub Releases，可在设置内关闭。
 - **未签名安装包提示（SmartScreen）**：当前预编译发布包（约 82 MB，内置 .NET 10）暂未购买商业代码签名证书。首次运行如遇 Windows 提示，点击 **更多信息 -> 仍要运行** 即可，也可核对 `SHA256SUMS.txt` 或自行从源码构建。
-- **排障日志**：如在特定蓝牙网卡上遇到扫描异常，提交 Issue 时请附上 `%LocalAppData%\GamepadlyDesktop\desktop.log`。
+- **Switch 2 Pro 蓝牙回报率**　Windows 11 下优先请求 7.5 ms 连接间隔，目标为 133 Hz。请求失败、持续低速或输入不稳定时，自动回退到 Windows 预设。窗口显示实体手柄每秒传来的有效报告数。
+- **排障日志**　打开 `%LocalAppData%\GamepadlyDesktop\desktop.log`，便携版的日志在程序旁边。搜索 `[BLE] FD2` 查看实际连接间隔（`interval`）和有效输入频率（`parsedHz`）。分享日志前请隐去设备地址。
 - **完整安全模型**：驱动校验、更新验证与漏洞反馈见 [`SECURITY.md`](./SECURITY.md)。
 
 <details>
