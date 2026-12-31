@@ -10,7 +10,7 @@ using Gamepadly.Desktop.Core.Rumble;
 using Gamepadly.Desktop.Core.Transport;
 using Microsoft.Win32.SafeHandles;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 public enum Pro1ConnectionBus
 {

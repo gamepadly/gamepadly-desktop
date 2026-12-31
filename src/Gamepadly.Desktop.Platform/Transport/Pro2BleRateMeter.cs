@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 /// <summary>Measures physical FD2 notifications only. No USB clock, ACK or battery traffic.</summary>
 internal sealed class Pro2BleRateMeter(long startTicks)

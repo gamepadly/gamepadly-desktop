@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Gamepadly.Desktop.Windows.Runtime;
+namespace Gamepadly.Desktop.Platform.Runtime;
 
 /// <summary>
 /// Read-only runtime process checks for:

@@ -4,7 +4,7 @@ using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Transport;
 using Gamepadly.Desktop.Core.Usbip;
 using Gamepadly.Desktop.Core.VirtualPro1;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Xunit;
 

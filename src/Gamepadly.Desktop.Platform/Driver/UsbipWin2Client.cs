@@ -1,14 +1,14 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 
-namespace Gamepadly.Desktop.Windows.Driver;
+namespace Gamepadly.Desktop.Platform.Driver;
 
 public sealed record UsbipCommandResult(int ExitCode, string StdOut, string StdErr)
 {
     public bool Success => ExitCode == 0;
 }
 
-internal interface IBridgeUsbipDriver
+public interface IBridgeUsbipDriver
 {
     Task<IReadOnlyList<int>> FindAttachedPortsForLocalServerAsync(int tcpPort, CancellationToken ct);
     Task<(bool Success, int? VhciPort, string Output)> AttachLocalAsync(int tcpPort, string busId, CancellationToken ct);

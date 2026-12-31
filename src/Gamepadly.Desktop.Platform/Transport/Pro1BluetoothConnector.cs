@@ -2,7 +2,7 @@ using System.Diagnostics;
 using Gamepadly.Desktop.Core.Pro1;
 using Gamepadly.Desktop.Core.Transport;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 /// <summary>Probe paired Switch Pro devices without treating a sleeping node as a user cancellation.</summary>
 public static class Pro1BluetoothConnector

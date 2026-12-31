@@ -9,7 +9,7 @@ using Gamepadly.Desktop.Core.Transport;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 internal readonly record struct JoyCon2ConnectAttempt(
     TimeSpan Timeout, bool IsRememberedFallback, CancellationToken CallerToken, CancellationToken ProbeToken)

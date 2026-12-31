@@ -4,7 +4,7 @@ using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 
-namespace Gamepadly.Desktop.Windows.Driver;
+namespace Gamepadly.Desktop.Platform.Driver;
 
 public enum DriverInstallOutcome
 {

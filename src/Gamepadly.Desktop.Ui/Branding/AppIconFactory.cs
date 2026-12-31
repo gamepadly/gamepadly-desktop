@@ -9,13 +9,13 @@ using System.Windows.Media.Imaging;
 using DrawingColor = System.Drawing.Color;
 using DrawingSolidBrush = System.Drawing.SolidBrush;
 
-namespace Gamepadly.Desktop.App;
+namespace Gamepadly.Desktop.Ui.Branding;
 
 /// <summary>
 /// Renders the Gamepadly pixel-pulse brand mark on an Apple Obsidian (#1C1C1E) rounded surface
 /// using a 14u x 10u integer grid and orthogonal 90-degree pulse coordinates.
 /// </summary>
-internal static class AppIconFactory
+public static class AppIconFactory
 {
     private static readonly DrawingColor ObsidianBg = DrawingColor.FromArgb(28, 28, 30);      // #1C1C1E
     private static readonly DrawingColor BrandBlueDark = DrawingColor.FromArgb(10, 132, 255); // #0A84FF

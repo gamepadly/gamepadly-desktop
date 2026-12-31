@@ -1,9 +1,10 @@
 using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Platform.Runtime;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Xunit;
 

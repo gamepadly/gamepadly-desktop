@@ -2,7 +2,7 @@ using System.Globalization;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.PairingGuide;
 using Gamepadly.Desktop.Windows.Settings;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 
 namespace Gamepadly.Desktop.App;
 

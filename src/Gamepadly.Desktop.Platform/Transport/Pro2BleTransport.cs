@@ -14,7 +14,7 @@ using Windows.Devices.Radios;
 using Windows.Foundation;
 using Windows.Storage.Streams;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 public enum BleScanFailureReason
 {

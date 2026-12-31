@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using Gamepadly.Desktop.Core.PairingGuide;
 
-namespace Gamepadly.Desktop.App.PairingGuide;
+namespace Gamepadly.Desktop.Ui.PairingGuide;
 
 /// <summary>
 /// Crisp monochrome hardware silhouette thumbnail rendered inside each controller selector card.

@@ -1,10 +1,11 @@
 using System.Security.Cryptography;
 using Gamepadly.Desktop.Core.Model;
-using Gamepadly.Desktop.Windows.Driver;
+using Gamepadly.Desktop.Platform.Driver;
+using Gamepadly.Desktop.Platform.Runtime;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
 using Xunit;

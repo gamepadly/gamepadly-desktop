@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Windows.Devices.Bluetooth;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 /// <summary>
 /// WinRT exposes only system presets. Project a fixed, process-owned preference using the

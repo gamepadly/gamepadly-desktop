@@ -1,7 +1,7 @@
 using System.IO;
 using System.Text;
 
-namespace Gamepadly.Desktop.Windows.Runtime;
+namespace Gamepadly.Desktop.Platform.Runtime;
 
 /// <summary>
 /// Thread-safe, bounded rolling text log writer for local diagnostics (%LOCALAPPDATA%\GamepadlyDesktop\desktop.log).

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using Windows.Devices.Enumeration;
 using Windows.Foundation;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 internal enum RePairPreflightStatus
 {

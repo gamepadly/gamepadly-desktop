@@ -4,9 +4,9 @@ using Gamepadly.Desktop.Core.Pro1;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Transport;
 using Gamepadly.Desktop.Core.Usbip;
-using Gamepadly.Desktop.Windows.Driver;
+using Gamepadly.Desktop.Platform.Driver;
 using Gamepadly.Desktop.Windows.Service;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 
 namespace Gamepadly.Desktop.Cli;
 

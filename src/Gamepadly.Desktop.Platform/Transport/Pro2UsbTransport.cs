@@ -9,7 +9,7 @@ using Gamepadly.Desktop.Core.Transport;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 public sealed record PhysicalPro2UsbDevice(
     string HidPath,

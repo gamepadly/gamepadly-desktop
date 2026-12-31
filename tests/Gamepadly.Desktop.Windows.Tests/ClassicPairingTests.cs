@@ -1,4 +1,4 @@
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 using Windows.Devices.Enumeration;
 using Xunit;
 

@@ -9,7 +9,7 @@ using WpfFontFamily = System.Windows.Media.FontFamily;
 using WpfPen = System.Windows.Media.Pen;
 using WpfPoint = System.Windows.Point;
 
-namespace Gamepadly.Desktop.App.PairingGuide;
+namespace Gamepadly.Desktop.Ui.PairingGuide;
 
 /// <summary>
 /// Shared monochrome industrial-blueprint vector art matching Gamepadly's homepage HeroControllerTrio
@@ -17,7 +17,7 @@ namespace Gamepadly.Desktop.App.PairingGuide;
 /// - Left zone: full hardware silhouette context (with animated L+R split for Joy-Con 2) and synced live LEDs.
 /// - Right zone: clipped magnified edge/rail detail loupe with unified finger / USB-C plug choreography.
 /// </summary>
-internal static class ControllerVectorGeometry
+public static class ControllerVectorGeometry
 {
     public const double CardIconWidth = 240.0;
     public const double CardIconHeight = 160.0;

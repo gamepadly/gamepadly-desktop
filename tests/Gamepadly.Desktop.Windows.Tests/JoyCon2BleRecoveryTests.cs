@@ -5,8 +5,9 @@ using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Transport;
 using Gamepadly.Desktop.Core.Usbip;
 using Gamepadly.Desktop.Core.VirtualPro1;
+using Gamepadly.Desktop.Platform.Runtime;
 using Gamepadly.Desktop.Windows.Runtime;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 using Xunit;
 
 namespace Gamepadly.Desktop.Windows.Tests;

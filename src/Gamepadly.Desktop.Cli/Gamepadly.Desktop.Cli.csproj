@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gamepadly.Desktop.Core\Gamepadly.Desktop.Core.csproj" />
+    <ProjectReference Include="..\Gamepadly.Desktop.Platform\Gamepadly.Desktop.Platform.csproj" />
     <ProjectReference Include="..\Gamepadly.Desktop.Windows\Gamepadly.Desktop.Windows.csproj" />
   </ItemGroup>
 

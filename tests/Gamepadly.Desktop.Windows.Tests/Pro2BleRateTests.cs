@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 using Windows.Devices.Bluetooth;
 using Xunit;
 

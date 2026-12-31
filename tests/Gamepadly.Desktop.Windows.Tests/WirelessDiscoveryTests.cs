@@ -1,7 +1,7 @@
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Transport;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 using static Gamepadly.Desktop.Windows.Service.BridgeControllerService;
 using FakePad = Gamepadly.Desktop.Windows.Tests.WindowsRuntimeTests.FakeControllerTransport;
 using Xunit;

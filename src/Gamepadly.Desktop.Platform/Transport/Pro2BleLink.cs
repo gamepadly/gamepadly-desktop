@@ -2,7 +2,7 @@ using System.Runtime.Versioning;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 /// <summary>
 /// One optional interval trial per physical connection. Driven by the transport watchdog,

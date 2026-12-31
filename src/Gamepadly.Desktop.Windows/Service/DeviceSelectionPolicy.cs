@@ -1,7 +1,7 @@
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Windows.Settings;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 
 namespace Gamepadly.Desktop.Windows.Service;
 

@@ -4,13 +4,13 @@ using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
 using Gamepadly.Desktop.Core.Rumble;
 using Gamepadly.Desktop.Core.Transport;
-using Gamepadly.Desktop.Windows.Runtime;
+using Gamepadly.Desktop.Platform.Runtime;
 using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Foundation;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
-internal interface IJoyCon2Pair : IControllerTransport
+public interface IJoyCon2Pair : IControllerTransport
 {
     IControllerTransport? GetSide(JoyCon2Side side);
     JoyCon2InputRates InputRates { get; }

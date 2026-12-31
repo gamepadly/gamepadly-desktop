@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Gamepadly.Desktop.Core.JoyCon2;
 
-namespace Gamepadly.Desktop.Windows.Runtime;
+namespace Gamepadly.Desktop.Platform.Runtime;
 
 /// <summary>
 /// Abstraction over OS mouse injection so optical mouse logic can be tested without touching the host cursor.

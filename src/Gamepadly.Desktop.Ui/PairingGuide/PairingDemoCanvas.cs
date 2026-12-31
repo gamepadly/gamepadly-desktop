@@ -4,7 +4,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Gamepadly.Desktop.Core.PairingGuide;
 
-namespace Gamepadly.Desktop.App.PairingGuide;
+namespace Gamepadly.Desktop.Ui.PairingGuide;
 
 /// <summary>
 /// ~60fps vector pairing animation stage powered by <see cref="PairingAnimationCatalog"/>.

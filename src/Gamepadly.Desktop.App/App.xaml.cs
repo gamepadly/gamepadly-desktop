@@ -1,3 +1,4 @@
+using Gamepadly.Desktop.Ui.Branding;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -5,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.PairingGuide;
+using Gamepadly.Desktop.Platform.Runtime;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;

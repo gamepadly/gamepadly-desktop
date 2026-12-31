@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Gamepadly.Desktop.Windows.Transport;
+namespace Gamepadly.Desktop.Platform.Transport;
 
 /// <summary>
 /// When the Desktop window is covered, Windows 11 can ignore the virtual controller's

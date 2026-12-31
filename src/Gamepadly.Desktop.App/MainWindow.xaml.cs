@@ -1,3 +1,4 @@
+using Gamepadly.Desktop.Ui.Branding;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -13,11 +14,12 @@ using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.PairingGuide;
 using Gamepadly.Desktop.Core.Pro2;
-using Gamepadly.Desktop.Windows.Driver;
+using Gamepadly.Desktop.Platform.Driver;
+using Gamepadly.Desktop.Platform.Runtime;
 using Gamepadly.Desktop.Windows.Runtime;
 using Gamepadly.Desktop.Windows.Service;
 using Gamepadly.Desktop.Windows.Settings;
-using Gamepadly.Desktop.Windows.Transport;
+using Gamepadly.Desktop.Platform.Transport;
 using WpfBrush = System.Windows.Media.Brush;
 
 namespace Gamepadly.Desktop.App;
