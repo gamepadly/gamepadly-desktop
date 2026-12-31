@@ -126,11 +126,19 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
 
         // If a remembered controller wasn't heard advertising, cap the direct GATT probe to 5-8s
         // so swapping to a different Joy-Con 2 pair falls back to live scanning promptly.
-        double handshakeSeconds = waitForAdvertisementFirst && !heardAd
-            ? Math.Clamp(timeout.TotalSeconds, 5.0, 8.0)
-            : Math.Max(12.0, timeout.TotalSeconds);
+        var budget = TimeSpan.FromSeconds(heardAd ? Math.Max(12.0, timeout.TotalSeconds)
+            : Math.Clamp(timeout.TotalSeconds, 5.0, 8.0));
+        long started = Stopwatch.GetTimestamp();
+        await Pro2BleLink.HandshakeAsync(
+            fast => ConnectGattAsync(address, fast || heardAd ? budget : budget - Stopwatch.GetElapsedTime(started), fast, ct),
+            () => _link, ReleaseGatt, ct).ConfigureAwait(false);
+    }
+
+    private async Task ConnectGattAsync(ulong address, TimeSpan timeout, bool tryFast, CancellationToken ct)
+    {
         using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        handshakeCts.CancelAfter(TimeSpan.FromSeconds(handshakeSeconds));
+        if (timeout > TimeSpan.Zero) handshakeCts.CancelAfter(timeout);
+        else handshakeCts.Cancel();
         CancellationToken hct = handshakeCts.Token;
 
         long gattMs = 0;
@@ -143,6 +151,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
 
         try
         {
+            hct.ThrowIfCancellationRequested();
             _device = await BluetoothLEDevice.FromBluetoothAddressAsync(address).AsTask(hct).ConfigureAwait(false)
                 ?? throw new IOException($"Failed to open Joy-Con 2 ({(_side == JoyCon2Side.Left ? "L" : "R")}) BLE device {FormattedAddress}.");
 
@@ -165,10 +174,10 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
 
             // The radio can grant different intervals to each side. A hot join starts a fresh trial.
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
-                _link = Pro2BleLink.Open(_device, _log, Tag);
+                _link = Pro2BleLink.Open(_device, _log, tryFast, Tag);
 
             long gattStart = Stopwatch.GetTimestamp();
-            await DiscoverCharacteristicsAsync(hct).ConfigureAwait(false);
+            var discoveryStatus = await DiscoverCharacteristicsAsync(hct).ConfigureAwait(false);
             gattMs = (long)Math.Round(Stopwatch.GetElapsedTime(gattStart).TotalMilliseconds);
 
             if (_cmdChar is null || _ackChar is null || _fd2Char is null)
@@ -176,7 +185,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
                 string pairedHint = _isWindowsPaired
                     ? Pro2BleTransport.FormatGattFailureHint(GattCommunicationStatus.Unreachable, isWindowsPaired: true, isJoyCon2: true)
                     : string.Empty;
-                throw new IOException(
+                throw Pro2BleLink.GattFailure(discoveryStatus,
                     $"Target Joy-Con 2 BLE device {FormattedAddress} is missing required GATT characteristics " +
                     $"(cmd={_cmdChar is not null}, ack={_ackChar is not null}, fd2={_fd2Char is not null}){pairedHint}.");
             }
@@ -225,6 +234,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
             _fd2Char.ValueChanged += OnFd2ValueChanged;
             await WriteCccdWithRetryAsync(_fd2Char, GattClientCharacteristicConfigurationDescriptorValue.Notify, "fd2", hct)
                 .ConfigureAwait(false);
+            hct.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -241,10 +251,11 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         Volatile.Write(ref _isConnected, true);
 
         // Verify the BLE link did not drop between FD2 CCCD write and flipping _isConnected = true.
-        if (_device.ConnectionStatus != BluetoothConnectionStatus.Connected)
+        if (_device.ConnectionStatus != BluetoothConnectionStatus.Connected || !IsConnected)
         {
             Volatile.Write(ref _isConnected, false);
-            throw new IOException($"Joy-Con 2 ({(_side == JoyCon2Side.Left ? "L" : "R")}) BLE link dropped during handshake.");
+            throw Pro2BleLink.GattFailure(GattCommunicationStatus.Unreachable,
+                $"Joy-Con 2 ({(_side == JoyCon2Side.Left ? "L" : "R")}) BLE link dropped during handshake.");
         }
 
         if (_rumbleChar is not null)
@@ -264,22 +275,28 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         _log($"[{Tag}] Connected {FormattedAddress} | os={Environment.OSVersion.Version} winPaired={_isWindowsPaired} connParams={_link?.Preference ?? "system"} gattMs={gattMs} initAck={initAcked}/{initTotal}{timedOutTag} spiCal={spiCalSummary} fd2Rate={fd2RateSummary} rumble={rumbleDesc} primary={_primaryChar is not null} dis=[{disSummary}]");
     }
 
-    private async Task DiscoverCharacteristicsAsync(CancellationToken ct)
+    private async Task<GattCommunicationStatus> DiscoverCharacteristicsAsync(CancellationToken ct)
     {
         GattDeviceServicesResult svcResult = await _device!.GetGattServicesAsync(BluetoothCacheMode.Uncached)
             .AsTask(ct).ConfigureAwait(false);
         if (svcResult.Status != GattCommunicationStatus.Success)
         {
             string hint = Pro2BleTransport.FormatGattFailureHint(svcResult.Status, _isWindowsPaired, isJoyCon2: true);
-            throw new IOException($"BLE GATT service discovery failed on {Tag}: {svcResult.Status}{hint}");
+            throw Pro2BleLink.GattFailure(svcResult.Status, $"BLE GATT service discovery failed on {Tag}: {svcResult.Status}{hint}");
         }
 
-        foreach (GattDeviceService service in svcResult.Services)
+        var failure = GattCommunicationStatus.Success;
+        _services.AddRange(svcResult.Services);
+        foreach (GattDeviceService service in _services)
         {
-            _services.Add(service);
             GattCharacteristicsResult charResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached)
                 .AsTask(ct).ConfigureAwait(false);
-            if (charResult.Status != GattCommunicationStatus.Success) continue;
+            if (charResult.Status != GattCommunicationStatus.Success)
+            {
+                if (failure is GattCommunicationStatus.Success or GattCommunicationStatus.Unreachable)
+                    failure = charResult.Status;
+                continue;
+            }
 
             foreach (GattCharacteristic ch in charResult.Characteristics)
             {
@@ -293,6 +310,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
                 else if (ch.Uuid == Pro2ProtocolConstants.DisPnpIdUuid) _disPnpChar = ch;
             }
         }
+        return failure;
     }
 
     private async Task<byte[]?> SendCommandWaitAckAsync(byte[] command, string label, CancellationToken ct, int timeoutMs = 1200)
@@ -311,7 +329,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
                 .AsTask(ct).ConfigureAwait(false);
             if (status != GattCommunicationStatus.Success)
             {
-                throw new IOException($"{Tag} command '{label}' write failed: {status}");
+                throw Pro2BleLink.GattFailure(status, $"{Tag} command '{label}' write failed: {status}");
             }
 
             using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -542,14 +560,16 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
             {
                 return;
             }
+            if (lastStatus == GattCommunicationStatus.AccessDenied) break;
             await Task.Delay(250 * attempt, ct).ConfigureAwait(false);
         }
         string hint = Pro2BleTransport.FormatGattFailureHint(lastStatus, _isWindowsPaired, isJoyCon2: true);
-        throw new IOException($"Failed to subscribe {Tag} characteristic '{label}': {lastStatus}{hint}");
+        throw Pro2BleLink.GattFailure(lastStatus, $"Failed to subscribe {Tag} characteristic '{label}': {lastStatus}{hint}");
     }
 
     private void OnAckValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
     {
+        if (sender != _ackChar) return;
         PendingAckWaiter? waiter = Volatile.Read(ref _pendingAck);
         if (waiter is null) return;
         try
@@ -565,6 +585,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
 
     private void OnFd2ValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
     {
+        if (!IsConnected || sender != _fd2Char) return;
         long now = Stopwatch.GetTimestamp();
         var meter = Volatile.Read(ref _rateMeter);
         byte[] payload;
@@ -630,7 +651,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
 
     private void OnDeviceConnectionStatusChanged(BluetoothLEDevice sender, object args)
     {
-        if (sender.ConnectionStatus == BluetoothConnectionStatus.Disconnected &&
+        if (sender == _device && sender.ConnectionStatus == BluetoothConnectionStatus.Disconnected &&
             Volatile.Read(ref _isConnected))
         {
             Volatile.Write(ref _isConnected, false);
@@ -926,7 +947,6 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
 
         if (_fd2Char is not null)
         {
-            _fd2Char.ValueChanged -= OnFd2ValueChanged;
             try
             {
                 using var unsubCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
@@ -936,23 +956,26 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
             catch { /* ignored */ }
         }
 
-        if (_ackChar is not null)
-        {
-            _ackChar.ValueChanged -= OnAckValueChanged;
-        }
-
-        if (_device is not null)
-        {
-            _device.ConnectionStatusChanged -= OnDeviceConnectionStatusChanged;
-        }
-
-        _link?.Dispose();
-        _gattSession?.Dispose();
-        foreach (GattDeviceService s in _services) s.Dispose();
-        _services.Clear();
-        _device?.Dispose();
+        ReleaseGatt();
         _rumbleSignal.Dispose();
         _rumbleWriteGate.Dispose();
         _cmdWriteGate.Dispose();
+    }
+
+    private void ReleaseGatt()
+    {
+        _link?.Dispose();
+        _link = null;
+        if (_fd2Char is not null) _fd2Char.ValueChanged -= OnFd2ValueChanged;
+        if (_ackChar is not null) _ackChar.ValueChanged -= OnAckValueChanged;
+        if (_device is not null) _device.ConnectionStatusChanged -= OnDeviceConnectionStatusChanged;
+        _cmdChar = _ackChar = _fd2Char = _primaryChar = _rumbleChar = null;
+        _disFwChar = _disHwChar = _disPnpChar = null;
+        _gattSession?.Dispose();
+        _gattSession = null;
+        foreach (GattDeviceService s in _services) s.Dispose();
+        _services.Clear();
+        _device?.Dispose();
+        _device = null;
     }
 }

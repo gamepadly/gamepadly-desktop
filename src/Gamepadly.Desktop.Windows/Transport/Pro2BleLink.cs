@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
 
 namespace Gamepadly.Desktop.Windows.Transport;
 
@@ -15,7 +16,7 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
     internal string Preference => _lease is null ? "system" : _fast ? "7.5ms" : "ThroughputOptimized";
 
     [SupportedOSPlatform("windows10.0.22000.0")]
-    public static Pro2BleLink Open(BluetoothLEDevice device, Action<string> log, string tag = "BLE")
+    public static Pro2BleLink Open(BluetoothLEDevice device, Action<string> log, bool tryFast, string tag = "BLE")
     {
         void Log(string message) => log($"[{tag}] {message}");
         var link = new Pro2BleLink(fast =>
@@ -37,8 +38,33 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
                 if (!accepted) lease.Dispose();
             }
         }, Log);
-        link.Start();
+        link.Start(tryFast);
         return link;
+    }
+
+    private sealed class LinkLostException(string message) : IOException(message);
+
+    internal static IOException GattFailure(GattCommunicationStatus status, string message) =>
+        status == GattCommunicationStatus.Unreachable ? new LinkLostException(message) : new IOException(message);
+
+    // Windows may grant 7.5 ms but lose the link before FD2 notifications start. Retry the
+    // same address once, with fresh GATT handles and no second fast request. The companion
+    // Joy-Con, the scan, and the virtual outputs are outside this per-device operation.
+    internal static async Task HandshakeAsync(Func<bool, Task> connect, Func<Pro2BleLink?> current,
+        Action releaseGatt, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            await connect(true).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TimeoutException or LinkLostException &&
+                                   !ct.IsCancellationRequested && current() is { _fast: true })
+        {
+            releaseGatt();
+            ct.ThrowIfCancellationRequested();
+            await connect(false).ConfigureAwait(false);
+        }
     }
 
     internal static ushort? ReadInterval(BluetoothLEDevice? device)
@@ -50,9 +76,10 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
 
     // Request once during the handshake. Switching preferences after input starts can
     // briefly return the connection to the driver's slow default interval.
-    internal void Start()
+    internal void Start(bool tryFast = true)
     {
-        if (!Apply(fast: true)) FallBack("request unavailable");
+        if (!tryFast) FallBack("handshake retry");
+        else if (!Apply(fast: true)) FallBack("request unavailable");
         else _settling = true;
     }
 
