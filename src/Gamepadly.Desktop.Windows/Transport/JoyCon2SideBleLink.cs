@@ -11,6 +11,20 @@ using Windows.Devices.Bluetooth.GenericAttributeProfile;
 
 namespace Gamepadly.Desktop.Windows.Transport;
 
+internal readonly record struct JoyCon2ConnectAttempt(
+    TimeSpan Timeout, bool IsRememberedFallback, CancellationToken CallerToken, CancellationToken ProbeToken)
+{
+    internal Task HandshakeAsync(bool advertised, Func<bool, TimeSpan, CancellationToken, Task> connect,
+        Func<Pro2BleLink?> current, Action releaseGatt)
+    {
+        // ProbeToken also expires when the other side comes online. A fresh scan or a
+        // matching advertisement proves this side is awake, so only the caller can cancel it.
+        var ct = advertised ? CallerToken : ProbeToken;
+        return Pro2BleLink.HandshakeAsync((fast, budget) => connect(fast, budget, ct),
+            current, releaseGatt, ct, Timeout, minimumSeconds: 12, briefProbe: IsRememberedFallback && !advertised);
+    }
+}
+
 /// <summary>
 /// Manages one Nintendo Switch 2 Joy-Con 2 WinRT BLE GATT session (Left 057E:2067 or Right 057E:2066).
 /// Uses strictly read-only session initialization (zero pairing-commit / zero Flash writes),
@@ -106,8 +120,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         ulong address,
         bool waitForAdvertisementFirst,
         bool preferExtendedAdvertising,
-        TimeSpan timeout,
-        CancellationToken ct)
+        JoyCon2ConnectAttempt attempt)
     {
         BluetoothAddress = address;
         FormattedAddress = Pro2BleTransport.FormatBluetoothAddress(address);
@@ -118,18 +131,17 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
             _log($"[{Tag}] Waiting for advertisement from {FormattedAddress}...");
             heardAd = await Pro2BleTransport.WaitForAdvertisementAsync(
                 address,
-                TimeSpan.FromSeconds(Math.Min(3.5, Math.Max(2.0, timeout.TotalSeconds))),
+                TimeSpan.FromSeconds(Math.Clamp(attempt.Timeout.TotalSeconds, 2.0, 3.5)),
                 preferExtendedAdvertising,
                 _log,
-                ct).ConfigureAwait(false);
+                attempt.ProbeToken).ConfigureAwait(false);
             _log(heardAd
                 ? $"[{Tag}] Heard advertisement from {FormattedAddress}; opening GATT..."
-                : $"[{Tag}] No advertisement heard yet for {FormattedAddress}; attempting brief direct GATT connect...");
+                : $"[{Tag}] No advertisement heard yet for {FormattedAddress}; attempting direct GATT connect...");
         }
 
-        await Pro2BleLink.HandshakeAsync(
-            (fast, budget) => ConnectGattAsync(address, budget, fast, ct),
-            () => _link, ReleaseGatt, ct, timeout, minimumSeconds: 12, briefProbe: !heardAd).ConfigureAwait(false);
+        await attempt.HandshakeAsync(heardAd, (fast, budget, ct) => ConnectGattAsync(address, budget, fast, ct),
+            () => _link, ReleaseGatt).ConfigureAwait(false);
     }
 
     private async Task ConnectGattAsync(ulong address, TimeSpan timeout, bool tryFast, CancellationToken ct)

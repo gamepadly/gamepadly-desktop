@@ -164,9 +164,12 @@ public sealed class Pro2BleRecoveryTests
 
     [Theory]
     [InlineData(14, 8, true, 2100, 8000, 5600)]
+    [InlineData(14, 8, true, 7680, 8000, 0)]
     [InlineData(14, 8, true, 7700, 8000, 0)]
     [InlineData(14, 8, true, 8100, 8000, 0)]
     [InlineData(12, 6, true, 3200, 6000, 2500)]
+    [InlineData(12, 6, true, 4700, 6000, 1000)]
+    [InlineData(12, 6, true, 4701, 6000, 0)]
     [InlineData(12, 1, true, 5000, 5000, 0)]
     [InlineData(14, 20, true, 100, 8000, 7600)]
     [InlineData(14, 8, false, 14000, 14000, 14000)]

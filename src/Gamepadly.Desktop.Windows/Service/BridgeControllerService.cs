@@ -747,18 +747,14 @@ public sealed class BridgeControllerService : IAsyncDisposable
                 settings,
                 explicitJoyCon2,
                 addressesFromFreshScan);
-            TimeSpan connectTimeout = allowFallbackScan
-                ? TimeSpan.FromSeconds(6)
-                : TimeSpan.FromSeconds(10);
-
             try
             {
                 return await ConnectJoyCon2Async(
                     leftMac,
                     rightMac,
-                    connectTimeout,
                     explicitJoyCon2.AllowCompanionHotJoin,
                     addressesFromFreshScan: addressesFromFreshScan,
+                    isRememberedFallback: allowFallbackScan,
                     ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (allowFallbackScan && ex is not BleScanException && !ct.IsCancellationRequested)
@@ -858,9 +854,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
                         return await ConnectJoyCon2Async(
                             prefLeftMac,
                             prefRightMac,
-                            TimeSpan.FromSeconds(6),
                             allowCompanionHotJoin: true,
                             addressesFromFreshScan: false,
+                            isRememberedFallback: true,
                             ct).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (ex is not BleScanException && !ct.IsCancellationRequested)
@@ -999,9 +995,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
                     return await ConnectJoyCon2Async(
                         jc2Left?.Address,
                         jc2Right?.Address,
-                        TimeSpan.FromSeconds(10),
                         allowCompanionHotJoin: true,
                         addressesFromFreshScan: true,
+                        isRememberedFallback: false,
                         ct).ConfigureAwait(false);
                 }
 
@@ -1036,9 +1032,9 @@ public sealed class BridgeControllerService : IAsyncDisposable
     private async Task<IControllerTransport> ConnectJoyCon2Async(
         ulong? leftAddress,
         ulong? rightAddress,
-        TimeSpan timeout,
         bool allowCompanionHotJoin,
         bool addressesFromFreshScan,
+        bool isRememberedFallback,
         CancellationToken ct)
     {
         string sideTag = leftAddress.HasValue && rightAddress.HasValue
@@ -1075,10 +1071,11 @@ public sealed class BridgeControllerService : IAsyncDisposable
             await jc2.ConnectAsync(
                 leftAddress,
                 rightAddress,
-                timeout,
+                TimeSpan.FromSeconds(isRememberedFallback ? 6 : 10),
                 ct,
                 allowCompanionHotJoin: allowCompanionHotJoin,
-                addressesFromFreshScan: addressesFromFreshScan).ConfigureAwait(false);
+                addressesFromFreshScan: addressesFromFreshScan,
+                isRememberedFallback: isRememberedFallback).ConfigureAwait(false);
             return jc2;
         }
         catch

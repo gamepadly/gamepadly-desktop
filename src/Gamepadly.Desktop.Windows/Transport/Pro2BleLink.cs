@@ -78,7 +78,8 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
             if (briefProbe)
             {
                 budget -= clock.GetElapsedTime(started);
-                if (budget <= TimeSpan.Zero) throw;
+                // Don't reopen GATT just to time out during setup. Preserve the original failure.
+                if (budget < TimeSpan.FromSeconds(1)) throw;
             }
             await connect(false, budget).ConfigureAwait(false);
         }

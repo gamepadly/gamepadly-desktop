@@ -15,6 +15,68 @@ public sealed class JoyCon2BleRecoveryTests
 {
     private static long Ms(int ms) => Stopwatch.Frequency * ms / 1000;
 
+    [Theory]
+    [InlineData(false, false, 12)]
+    [InlineData(false, true, 12)]
+    [InlineData(true, false, 6)]
+    [InlineData(true, true, 12)]
+    public async Task ShortProbeRequiresAutomaticReconnectAndNoAdvertisement(
+        bool rememberedFallback, bool advertised, int expectedSeconds)
+    {
+        using var caller = new CancellationTokenSource();
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
+        var attempt = new JoyCon2ConnectAttempt(TimeSpan.FromSeconds(rememberedFallback ? 6 : 10),
+            rememberedFallback, caller.Token, probe.Token);
+        var budgets = new List<TimeSpan>();
+        using var link = new Pro2BleLink(_ => new MemoryStream(), _ => { });
+        link.Start();
+        await attempt.HandshakeAsync(advertised, (fast, budget, _) =>
+        {
+            budgets.Add(budget);
+            return fast ? Task.FromException(new TimeoutException()) : Task.CompletedTask;
+        }, () => link, link.Dispose);
+
+        Assert.Equal(2, budgets.Count);
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), budgets[0]);
+        if (expectedSeconds == 12) Assert.Equal(budgets[0], budgets[1]);
+        else Assert.InRange(budgets[1], TimeSpan.FromSeconds(1), budgets[0]);
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    public async Task CompanionDeadlineOnlyStopsSilentSidesAndCallerCanAlwaysCancel(
+        bool advertised, bool cancelCaller, bool expectRetry)
+    {
+        using var caller = new CancellationTokenSource();
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
+        var attempt = new JoyCon2ConnectAttempt(TimeSpan.FromSeconds(6), true, caller.Token, probe.Token);
+        using var link = new Pro2BleLink(_ => new MemoryStream(), _ => { });
+        link.Start();
+        var requests = new List<bool>();
+        var error = await Record.ExceptionAsync(() => attempt.HandshakeAsync(advertised, (fast, _, ct) =>
+        {
+            requests.Add(fast);
+            if (cancelCaller) caller.Cancel();
+            else probe.Cancel(); // The other side connected three seconds ago.
+            ct.ThrowIfCancellationRequested();
+            return fast ? Task.FromException(new TimeoutException()) : Task.CompletedTask;
+        }, () => link, link.Dispose));
+
+        if (expectRetry)
+        {
+            Assert.Null(error);
+            Assert.Equal([true, false], requests);
+        }
+        else
+        {
+            Assert.IsAssignableFrom<OperationCanceledException>(error);
+            Assert.Equal([true], requests);
+        }
+    }
+
     private static JoyCon2SideBleLink Attach(JoyCon2PairBleTransport pair, JoyCon2Side side)
     {
         var link = new JoyCon2SideBleLink(side, new JoyCon2ReportParser(side));

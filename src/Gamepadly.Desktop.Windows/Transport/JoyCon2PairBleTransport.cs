@@ -281,13 +281,19 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
         }
     }
 
-    public async Task ConnectAsync(
+    public Task ConnectAsync(
         ulong? leftAddress,
         ulong? rightAddress,
         TimeSpan scanTimeout,
         CancellationToken ct,
         bool allowCompanionHotJoin = true,
-        bool addressesFromFreshScan = false)
+        bool addressesFromFreshScan = false) =>
+        ConnectAsync(leftAddress, rightAddress, scanTimeout, ct, allowCompanionHotJoin,
+            addressesFromFreshScan, isRememberedFallback: false);
+
+    internal async Task ConnectAsync(
+        ulong? leftAddress, ulong? rightAddress, TimeSpan scanTimeout, CancellationToken ct,
+        bool allowCompanionHotJoin, bool addressesFromFreshScan, bool isRememberedFallback)
     {
         BleAdapterStatus adapterStatus = await Pro2BleTransport.ProbeAdapterAsync(ct).ConfigureAwait(false);
         _log($"[JC2] Adapter: {adapterStatus.Summary}");
@@ -333,7 +339,8 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
             _sessionCts = new CancellationTokenSource();
         }
 
-        using var pairConnectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var silentProbeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var attempt = new JoyCon2ConnectAttempt(scanTimeout, isRememberedFallback, ct, silentProbeCts.Token);
         var connectTasks = new List<Task<(JoyCon2Side Side, JoyCon2SideBleLink? Link, Exception? Error)>>();
         if (resolvedLeft.HasValue)
         {
@@ -341,8 +348,7 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
                 JoyCon2Side.Left,
                 resolvedLeft.Value,
                 waitForAd: !freshLeft,
-                scanTimeout,
-                pairConnectCts.Token));
+                attempt));
         }
         if (resolvedRight.HasValue)
         {
@@ -350,12 +356,11 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
                 JoyCon2Side.Right,
                 resolvedRight.Value,
                 waitForAd: !freshRight,
-                scanTimeout,
-                pairConnectCts.Token));
+                attempt));
         }
 
-        // When connecting both sides in parallel, if one side succeeds while the other is powered off,
-        // wait at most 3s for the companion before bringing the active side online and letting hot-join finish later.
+        // Only a silent companion is subject to the short wait. An advertised side can finish
+        // its own bounded GATT handshake and retry before we attach the virtual controllers.
         int connectedCount = 0;
         Exception? firstError = null;
         if (connectTasks.Count == 2 && allowCompanionHotJoin)
@@ -370,14 +375,12 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
                 if (AttachSideLink(firstRes.Side, firstRes.Link, requireConnectedSession: false))
                 {
                     connectedCount++;
+                    silentProbeCts.CancelAfter(TimeSpan.FromSeconds(3));
                 }
                 else
                 {
                     await firstRes.Link.DisposeAsync().ConfigureAwait(false);
                 }
-
-                // Cap remaining wait for companion so a powered-off side never stalls initial connect for 15s.
-                pairConnectCts.CancelAfter(TimeSpan.FromSeconds(3));
             }
             else if (firstRes.Error is not null)
             {
@@ -466,15 +469,14 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
         JoyCon2Side side,
         ulong address,
         bool waitForAd,
-        TimeSpan timeout,
-        CancellationToken ct)
+        JoyCon2ConnectAttempt attempt)
     {
         JoyCon2ReportParser parser = side == JoyCon2Side.Left ? _leftParser : _rightParser;
         parser.ResetSession();
         var link = new JoyCon2SideBleLink(side, parser, _log);
         try
         {
-            await link.ConnectAsync(address, waitForAd, _preferExtendedAdvertising, timeout, ct).ConfigureAwait(false);
+            await link.ConnectAsync(address, waitForAd, _preferExtendedAdvertising, attempt).ConfigureAwait(false);
             return (side, link, null);
         }
         catch (Exception ex)
@@ -948,8 +950,7 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
                 side,
                 address,
                 waitForAd: false,
-                TimeSpan.FromSeconds(10),
-                ct).ConfigureAwait(false);
+                new JoyCon2ConnectAttempt(TimeSpan.FromSeconds(10), false, ct, ct)).ConfigureAwait(false);
 
             if (link is null)
             {
