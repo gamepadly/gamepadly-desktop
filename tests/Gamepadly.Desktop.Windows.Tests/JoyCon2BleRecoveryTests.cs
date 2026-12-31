@@ -1,0 +1,164 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using Gamepadly.Desktop.Core.JoyCon2;
+using Gamepadly.Desktop.Core.Model;
+using Gamepadly.Desktop.Core.Transport;
+using Gamepadly.Desktop.Core.Usbip;
+using Gamepadly.Desktop.Core.VirtualPro1;
+using Gamepadly.Desktop.Windows.Runtime;
+using Gamepadly.Desktop.Windows.Transport;
+using Xunit;
+
+namespace Gamepadly.Desktop.Windows.Tests;
+
+public sealed class JoyCon2BleRecoveryTests
+{
+    private static long Ms(int ms) => Stopwatch.Frequency * ms / 1000;
+
+    private static JoyCon2SideBleLink Attach(JoyCon2PairBleTransport pair, JoyCon2Side side)
+    {
+        var link = new JoyCon2SideBleLink(side, new JoyCon2ReportParser(side));
+        link.BeginInput(0);
+        Assert.True(pair.AttachSideLink(side, link, requireConnectedSession: false));
+        return link;
+    }
+
+    private static byte[] Input(JoyCon2Side side, bool mouse = false)
+    {
+        var bytes = new byte[63];
+        bool right = side == JoyCon2Side.Right;
+        // Right A, left D-pad down. Mouse mode also holds R + ZR or L.
+        bytes[right ? 4 : 6] = right ? (byte)(mouse ? 0xc8 : 8) : (byte)(mouse ? 0x41 : 1);
+        SwitchPro1HidReport.Pack12BitPair(bytes.AsSpan(right ? 13 : 10), 3300, 2048);
+        if (mouse)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(22), 150);
+            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(48), (short)(right ? 4096 : -4096));
+        }
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(31), 3810);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(52), (short)(right ? 3900 : 4000));
+        return bytes;
+    }
+
+    [Theory]
+    [InlineData(VirtualOutputProfile.JoyCon2, JoyCon2Side.Left, 0x07, 3, 6)]
+    [InlineData(VirtualOutputProfile.JoyCon2, JoyCon2Side.Right, 0x08, 3, 6)]
+    [InlineData(VirtualOutputProfile.JoyCon2, JoyCon2Side.Left, 0x05, 7, 11)]
+    [InlineData(VirtualOutputProfile.JoyCon2, JoyCon2Side.Right, 0x05, 5, 14)]
+    [InlineData(VirtualOutputProfile.JoyCon1, JoyCon2Side.Left, 0x30, 5, 6)]
+    [InlineData(VirtualOutputProfile.JoyCon1, JoyCon2Side.Right, 0x30, 3, 9)]
+    public async Task SilentSideReleasesOnceAndResumesOnSameDevice(
+        VirtualOutputProfile profile, JoyCon2Side side, int id, int button, int stick)
+    {
+        await using var pair = new JoyCon2PairBleTransport(mouseInjector: new Mouse());
+        pair.SetOutputProfile(profile);
+        var link = Attach(pair, side);
+        using var device = VirtualControllerFactory.CreateJoyCon(profile, side);
+        await using var pipeline = new ControllerBridgePipeline(link, device);
+        byte[] Report() => device.HandleControlTransfer(new(0xA1, 1, (ushort)(0x100 | id), 0, 64), []).Data;
+        var input = Input(side);
+        link.ProcessFd2Payload(input, Ms(10));
+        var held = Report();
+        Assert.Equal(id, held[0]);
+        Assert.NotEqual(0, held[button]);
+        Assert.NotEqual(new byte[] { 0, 8, 128 }, held[stick..(stick + 3)]);
+        link.ProcessFd2Payload([1, 2], Ms(1008));
+        link.WatchdogTick(Ms(1009), null);
+        Assert.Equal(1, pipeline.ForwardedFrames);
+        link.WatchdogTick(Ms(1010), null);
+        Assert.True(link.IsConnected);
+        Assert.Equal(0, link.InputRateHz);
+        var neutral = Report();
+        Assert.Equal(id, neutral[0]);
+        Assert.Equal(0, neutral[button]);
+        Assert.Equal(new byte[] { 0, 8, 128 }, neutral[stick..(stick + 3)]);
+        Assert.False(pipeline.LatestState.ImuValid);
+        Assert.Equal(3810, pipeline.LatestState.Battery.VoltageMillivolts);
+
+        link.ProcessFd2Payload(input, Ms(1009)); // Delayed callback started before release.
+        link.WatchdogTick(Ms(2010), null);
+        Assert.Equal(2, pipeline.ForwardedFrames);
+        link.ProcessFd2Payload(input, Ms(2500));
+        link.WatchdogTick(Ms(3010), null);
+        Assert.Equal(1, link.InputRateHz);
+        Assert.Equal(held[button], Report()[button]);
+        Assert.Equal(3, pipeline.ForwardedFrames);
+        Assert.Same(link, ((IJoyCon2Pair)pair).GetSide(side));
+    }
+
+    [Theory]
+    [InlineData(VirtualOutputProfile.Switch2Pro)]
+    [InlineData(VirtualOutputProfile.SwitchPro1)]
+    [InlineData(VirtualOutputProfile.Xbox360)]
+    public async Task CombinedModeKeepsLiveSideAndOrientationUntilActualDisconnect(VirtualOutputProfile profile)
+    {
+        await using var pair = new JoyCon2PairBleTransport(mouseInjector: new Mouse());
+        pair.SetOutputProfile(profile);
+        var left = Attach(pair, JoyCon2Side.Left);
+        var right = Attach(pair, JoyCon2Side.Right);
+        using var device = VirtualControllerFactory.Create(profile, "1-1", FaceButtonLayout.PositionalXbox);
+        await using var bridge = new ControllerBridgePipeline(pair, device);
+        int membershipChanges = 0;
+        pair.PairMembershipChanged += (_, _) => membershipChanges++;
+        right.ProcessFd2Payload(Input(right.Side), Ms(1));
+        left.ProcessFd2Payload(Input(left.Side), Ms(990));
+        Assert.Equal(ControllerButtons.A | ControllerButtons.DPadDown, bridge.LatestState.Buttons);
+        Assert.Equal(3900, bridge.LatestState.Imu.AccelZ);
+
+        right.WatchdogTick(Ms(1001), null);
+        Assert.Equal(0, right.InputRateHz);
+        Assert.Equal(ControllerButtons.DPadDown, bridge.LatestState.Buttons);
+        Assert.Equal(ControllerState.AxisCenter, bridge.LatestState.RightX);
+        Assert.NotEqual(ControllerState.AxisCenter, bridge.LatestState.LeftX);
+        Assert.Equal(4000, bridge.LatestState.Imu.AccelZ);
+        left.ProcessFd2Payload(Input(left.Side), Ms(4900));
+        right.WatchdogTick(Ms(5000), null);
+        Assert.True(pair.LeftConnected && pair.RightConnected);
+        Assert.False(pair.IsSingleSideHorizontalActive);
+        Assert.Equal(0, membershipChanges);
+        Assert.Equal(ControllerButtons.DPadDown, bridge.LatestState.Buttons);
+
+        right.WatchdogTick(Ms(5001), null);
+        right.ProcessFd2Payload(Input(right.Side), Ms(5100));
+        Assert.False(pair.RightConnected);
+        Assert.True(pair.LeftConnected && pair.IsSingleSideHorizontalActive);
+        Assert.Equal(1, membershipChanges);
+    }
+
+    [Fact]
+    public async Task SilentMouseReleasesOnlyItsOwnButtonsAndRestartsWithoutJumping()
+    {
+        var mouse = new Mouse();
+        await using var pair = new JoyCon2PairBleTransport(mouseInjector: mouse);
+        var left = Attach(pair, JoyCon2Side.Left);
+        var right = Attach(pair, JoyCon2Side.Right);
+        var data = Input(right.Side, mouse: true);
+        right.ProcessFd2Payload(data, Ms(10));
+        left.ProcessFd2Payload(Input(left.Side, mouse: true), Ms(880));
+        Assert.Equal(OpticalMouseButtons.Left | OpticalMouseButtons.Right, mouse.Held);
+        right.WatchdogTick(Ms(1010), null);
+        Assert.Equal(OpticalMouseButtons.Left, mouse.Held);
+        Assert.True(pair.IsMouseActiveOnSurface);
+        left.WatchdogTick(Ms(1880), null);
+        Assert.Equal(OpticalMouseButtons.None, mouse.Held);
+        Assert.False(pair.IsMouseActiveOnSurface);
+        BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(16), 1200);
+        right.ProcessFd2Payload(data, Ms(2000));
+        Assert.Equal(OpticalMouseButtons.Left | OpticalMouseButtons.Right, mouse.Held);
+        Assert.Equal(0, mouse.Motion);
+    }
+
+    private sealed class Mouse : IMouseInjector
+    {
+        public OpticalMouseButtons Held { get; private set; }
+        public int Motion { get; private set; }
+
+        public void Apply(OpticalMouseOutput output)
+        {
+            Held = (Held | output.PressedButtons) & ~output.ReleasedButtons;
+            Motion += Math.Abs(output.DeltaX) + Math.Abs(output.DeltaY);
+        }
+
+        public void ReleaseAllButtons() => Held = OpticalMouseButtons.None;
+    }
+}

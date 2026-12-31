@@ -896,7 +896,8 @@ public sealed class BridgeControllerService : IAsyncDisposable
                     parsedAddr,
                     TimeSpan.FromSeconds(8),
                     ct,
-                    skipAdvertisementWait: addressesFromFreshScan && explicitBleAddress is not null).ConfigureAwait(false);
+                    skipAdvertisementWait: addressesFromFreshScan && explicitBleAddress is not null,
+                    isRememberedFallback: isRememberedFallback).ConfigureAwait(false);
                 return directBle;
             }
             catch (Exception ex) when (isRememberedFallback && ex is not BleScanException && !ct.IsCancellationRequested)

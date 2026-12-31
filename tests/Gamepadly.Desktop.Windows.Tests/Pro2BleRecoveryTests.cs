@@ -123,17 +123,97 @@ public sealed class Pro2BleRecoveryTests
     }
 
     [Fact]
+    public async Task SilentRateStaysZeroEvenWhenTheWindowContainsEarlyPackets()
+    {
+        await using var ble = new Pro2BleTransport(new Pro2ReportParser());
+        ble.BeginInput(0);
+        ble.ProcessFd2Payload(HeldInput(), Ms(5));
+        ble.ProcessFd2Payload(HeldInput(), Ms(12));
+        ble.CheckInputSilence(Ms(1012), () => false);
+        var measured = ble.SampleInputRate(Ms(1013), null);
+        Assert.True(measured.ParsedHz > 0); // Still available to diagnostics and interval selection.
+        Assert.Equal(0, ble.InputRateHz);
+        ble.ProcessFd2Payload(HeldInput(), Ms(1011));
+        ble.ProcessFd2Payload([1], Ms(1100));
+        Assert.Equal(0, ble.SampleInputRate(Ms(2013), null).ParsedHz);
+        ble.ProcessFd2Payload(HeldInput(), Ms(2500));
+        ble.CheckInputSilence(Ms(3013), () => false);
+        Assert.Equal(1, ble.SampleInputRate(Ms(3013), null).ParsedHz);
+        Assert.Equal(1, ble.InputRateHz);
+    }
+
+    [Theory]
+    [InlineData(GattCommunicationStatus.AccessDenied)]
+    [InlineData(GattCommunicationStatus.ProtocolError)]
+    public void RestrictedServicesCannotHideASeparateLinkFailure(GattCommunicationStatus error)
+    {
+        const GattCommunicationStatus lost = GattCommunicationStatus.Unreachable;
+        var first = Pro2BleLink.MergeDiscoveryStatus(GattCommunicationStatus.Success, error);
+        Assert.Equal(error, first);
+        Assert.Equal(error, Pro2BleLink.MergeDiscoveryStatus(first, GattCommunicationStatus.Success));
+        Assert.Equal(lost, Pro2BleLink.MergeDiscoveryStatus(first, lost));
+        Assert.Equal(lost, Pro2BleLink.MergeDiscoveryStatus(lost, error));
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        public long Milliseconds { get; set; }
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => Milliseconds;
+    }
+
+    [Theory]
+    [InlineData(14, 8, true, 2100, 8000, 5600)]
+    [InlineData(14, 8, true, 7700, 8000, 0)]
+    [InlineData(14, 8, true, 8100, 8000, 0)]
+    [InlineData(12, 6, true, 3200, 6000, 2500)]
+    [InlineData(12, 1, true, 5000, 5000, 0)]
+    [InlineData(14, 20, true, 100, 8000, 7600)]
+    [InlineData(14, 8, false, 14000, 14000, 14000)]
+    [InlineData(12, 10, false, 12000, 12000, 12000)]
+    [InlineData(14, 20, false, 20000, 20000, 20000)]
+    public async Task OnlySilentRememberedProbesShareTimeAcrossAttempts(
+        int minimum, int scan, bool brief, int elapsed, int firstMs, int retryMs)
+    {
+        var clock = new TestClock();
+        var attempts = new List<(bool Fast, TimeSpan Timeout)>();
+        using var link = new Pro2BleLink(_ => new MemoryStream(), _ => { });
+        link.Start();
+        var failure = new TimeoutException();
+        var error = await Record.ExceptionAsync(() => Pro2BleLink.HandshakeAsync((fast, timeout) =>
+        {
+            attempts.Add((fast, timeout));
+            clock.Milliseconds += elapsed;
+            return fast ? Task.FromException(failure) : Task.CompletedTask;
+        }, () => link, () => { link.Dispose(); clock.Milliseconds += 300; },
+            CancellationToken.None, TimeSpan.FromSeconds(scan), minimum, brief, clock));
+
+        Assert.Equal((true, TimeSpan.FromMilliseconds(firstMs)), attempts[0]);
+        if (retryMs == 0)
+        {
+            Assert.Single(attempts);
+            Assert.Same(failure, error);
+        }
+        else
+        {
+            Assert.Null(error);
+            Assert.Equal(2, attempts.Count);
+            Assert.Equal((false, TimeSpan.FromMilliseconds(retryMs)), attempts[1]);
+        }
+    }
+
+    [Fact]
     public async Task CancellationDuringCleanupPreventsOpeningAnotherSession()
     {
         using var ct = new CancellationTokenSource();
         using var link = new Pro2BleLink(_ => new MemoryStream(), _ => { });
         link.Start();
         int attempts = 0;
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Pro2BleLink.HandshakeAsync(_ =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Pro2BleLink.HandshakeAsync((_, _) =>
         {
             attempts++;
             return Task.FromException(new TimeoutException());
-        }, () => link, () => { link.Dispose(); ct.Cancel(); }, ct.Token));
+        }, () => link, () => { link.Dispose(); ct.Cancel(); }, ct.Token, TimeSpan.FromSeconds(8), 14, briefProbe: true));
         Assert.Equal(1, attempts);
     }
 
@@ -149,7 +229,7 @@ public sealed class Pro2BleRecoveryTests
         using var first = new MemoryStream();
         using var preset = new MemoryStream();
         Pro2BleLink? link = null;
-        await Pro2BleLink.HandshakeAsync(fast =>
+        await Pro2BleLink.HandshakeAsync((fast, _) =>
         {
             if (!fast) Assert.False(first.CanRead);
             link = new Pro2BleLink(requestFast =>
@@ -161,7 +241,7 @@ public sealed class Pro2BleRecoveryTests
             if (!fast) return Task.CompletedTask;
             return Task.FromException(timeout ? new TimeoutException() :
                 Pro2BleLink.GattFailure(GattCommunicationStatus.Unreachable, "FD2 subscription"));
-        }, () => link, () => link!.Dispose(), CancellationToken.None);
+        }, () => link, () => link!.Dispose(), CancellationToken.None, TimeSpan.FromSeconds(8), 14);
 
         Assert.Equal([true, false], requests);
         Assert.Equal("ThroughputOptimized", link!.Preference);
@@ -193,12 +273,12 @@ public sealed class Pro2BleRecoveryTests
             "missing-characteristic" => Pro2BleLink.GattFailure(GattCommunicationStatus.Success, "missing"),
             _ => (Exception)new TimeoutException()
         };
-        var thrown = await Record.ExceptionAsync(() => Pro2BleLink.HandshakeAsync(fast =>
+        var thrown = await Record.ExceptionAsync(() => Pro2BleLink.HandshakeAsync((fast, _) =>
         {
             attempts++;
             if (scenario == "cancel") cancellation.Cancel();
             return Task.FromException(error);
-        }, () => scenario == "no-interval-api" ? null : link, link.Dispose, cancellation.Token));
+        }, () => scenario == "no-interval-api" ? null : link, link.Dispose, cancellation.Token, TimeSpan.FromSeconds(8), 14));
         Assert.Same(error, thrown);
         Assert.Equal(expectedAttempts, attempts);
     }

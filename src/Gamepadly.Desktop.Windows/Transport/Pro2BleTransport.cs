@@ -806,7 +806,11 @@ public sealed class Pro2BleTransport : IPro2Transport
         return string.Join(':', bytes[2..].ToArray().Select(b => b.ToString("X2")));
     }
 
-    public async Task ConnectAsync(ulong? targetAddress, TimeSpan scanTimeout, CancellationToken ct, bool skipAdvertisementWait = false)
+    public Task ConnectAsync(ulong? targetAddress, TimeSpan scanTimeout, CancellationToken ct, bool skipAdvertisementWait = false) =>
+        ConnectAsync(targetAddress, scanTimeout, ct, skipAdvertisementWait, isRememberedFallback: false);
+
+    internal async Task ConnectAsync(ulong? targetAddress, TimeSpan scanTimeout, CancellationToken ct,
+        bool skipAdvertisementWait, bool isRememberedFallback)
     {
         BleAdapterStatus adapterStatus = await ProbeAdapterAsync(ct).ConfigureAwait(false);
         _log($"[BLE] Adapter: {adapterStatus.Summary}");
@@ -814,6 +818,7 @@ public sealed class Pro2BleTransport : IPro2Transport
 
         ulong address;
         string? scannedName = null;
+        bool briefProbe = false;
         if (targetAddress.HasValue)
         {
             address = targetAddress.Value;
@@ -831,6 +836,7 @@ public sealed class Pro2BleTransport : IPro2Transport
                     adapterStatus.ExtendedAdvertisingSupported,
                     _log,
                     ct).ConfigureAwait(false);
+                briefProbe = isRememberedFallback && !heard;
                 _log(heard
                     ? $"[BLE] Heard advertisement from {FormatBluetoothAddress(address)}; opening GATT..."
                     : $"[BLE] No advertisement heard yet for {FormatBluetoothAddress(address)}; attempting direct GATT connect...");
@@ -856,14 +862,14 @@ public sealed class Pro2BleTransport : IPro2Transport
         }
 
         await Pro2BleLink.HandshakeAsync(
-            fast => ConnectGattAsync(address, scannedName, scanTimeout, fast, ct),
-            () => _link, ReleaseGatt, ct).ConfigureAwait(false);
+            (fast, timeout) => ConnectGattAsync(address, scannedName, timeout, fast, ct),
+            () => _link, ReleaseGatt, ct, scanTimeout, minimumSeconds: 14, briefProbe: briefProbe).ConfigureAwait(false);
     }
 
-    private async Task ConnectGattAsync(ulong address, string? scannedName, TimeSpan scanTimeout, bool tryFast, CancellationToken ct)
+    private async Task ConnectGattAsync(ulong address, string? scannedName, TimeSpan timeout, bool tryFast, CancellationToken ct)
     {
         using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        handshakeCts.CancelAfter(TimeSpan.FromSeconds(Math.Max(14.0, scanTimeout.TotalSeconds)));
+        handshakeCts.CancelAfter(timeout);
         CancellationToken hct = handshakeCts.Token;
 
         long gattMs = 0;
@@ -875,6 +881,7 @@ public sealed class Pro2BleTransport : IPro2Transport
 
         try
         {
+            hct.ThrowIfCancellationRequested();
             _device = await BluetoothLEDevice.FromBluetoothAddressAsync(address).AsTask(hct).ConfigureAwait(false)
                 ?? throw new IOException($"Failed to open BLE device {FormatBluetoothAddress(address)}.");
 
@@ -1010,8 +1017,7 @@ public sealed class Pro2BleTransport : IPro2Transport
                 .AsTask(ct).ConfigureAwait(false);
             if (charResult.Status != GattCommunicationStatus.Success)
             {
-                if (failure is GattCommunicationStatus.Success or GattCommunicationStatus.Unreachable)
-                    failure = charResult.Status;
+                failure = Pro2BleLink.MergeDiscoveryStatus(failure, charResult.Status);
                 continue;
             }
 
@@ -1407,14 +1413,22 @@ public sealed class Pro2BleTransport : IPro2Transport
                 if (ct.IsCancellationRequested || !IsConnected) break;
 
                 var interval = Pro2BleLink.ReadInterval(_device);
-                var sample = _rateMeter!.SampleAndLog(Stopwatch.GetTimestamp(), interval, _link?.Preference ?? "system", _log);
-                Volatile.Write(ref _inputRateHz, sample.ParsedHz);
+                var sample = SampleInputRate(Stopwatch.GetTimestamp(), interval);
                 if (ct.IsCancellationRequested || !IsConnected) break;
                 _link?.Observe(sample);
             }
         }
         catch (OperationCanceledException) { }
         catch { /* non-fatal watchdog error */ }
+    }
+
+    internal Pro2BleWindow SampleInputRate(long now, ushort? interval)
+    {
+        var sample = _rateMeter!.SampleAndLog(now, interval, _link?.Preference ?? "system", _log);
+        // The window can include packets received before the watchdog released the controls.
+        lock (_inputGate)
+            Volatile.Write(ref _inputRateHz, _neutralSince.HasValue ? 0 : sample.ParsedHz);
+        return sample;
     }
 
     internal void CheckInputSilence(long now, Func<bool> usbConnected)

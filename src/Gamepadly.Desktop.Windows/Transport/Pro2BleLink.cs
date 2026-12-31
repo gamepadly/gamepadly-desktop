@@ -47,23 +47,40 @@ internal sealed class Pro2BleLink(Func<bool, IDisposable?> request, Action<strin
     internal static IOException GattFailure(GattCommunicationStatus status, string message) =>
         status == GattCommunicationStatus.Unreachable ? new LinkLostException(message) : new IOException(message);
 
+    // Consulted only if a required characteristic is missing. A restricted service
+    // must not mask a link failure seen elsewhere, regardless of enumeration order.
+    internal static GattCommunicationStatus MergeDiscoveryStatus(GattCommunicationStatus previous, GattCommunicationStatus next) =>
+        previous == GattCommunicationStatus.Success || next == GattCommunicationStatus.Unreachable ? next : previous;
+
     // Windows may grant 7.5 ms but lose the link before FD2 notifications start. Retry the
     // same address once, with fresh GATT handles and no second fast request. The companion
     // Joy-Con, the scan, and the virtual outputs are outside this per-device operation.
-    internal static async Task HandshakeAsync(Func<bool, Task> connect, Func<Pro2BleLink?> current,
-        Action releaseGatt, CancellationToken ct)
+    internal static async Task HandshakeAsync(Func<bool, TimeSpan, Task> connect, Func<Pro2BleLink?> current,
+        Action releaseGatt, CancellationToken ct, TimeSpan scanTimeout, int minimumSeconds,
+        bool briefProbe = false, TimeProvider? clock = null)
     {
         ct.ThrowIfCancellationRequested();
+        // A silent remembered address gets one short probe, including GATT cleanup.
+        // An advertised or explicitly selected device gets a full handshake per attempt.
+        var budget = TimeSpan.FromSeconds(briefProbe ? Math.Clamp(scanTimeout.TotalSeconds, 5, 8)
+            : Math.Max(minimumSeconds, scanTimeout.TotalSeconds));
+        clock ??= TimeProvider.System;
+        long started = clock.GetTimestamp();
         try
         {
-            await connect(true).ConfigureAwait(false);
+            await connect(true, budget).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TimeoutException or LinkLostException &&
                                    !ct.IsCancellationRequested && current() is { _fast: true })
         {
             releaseGatt();
             ct.ThrowIfCancellationRequested();
-            await connect(false).ConfigureAwait(false);
+            if (briefProbe)
+            {
+                budget -= clock.GetElapsedTime(started);
+                if (budget <= TimeSpan.Zero) throw;
+            }
+            await connect(false, budget).ConfigureAwait(false);
         }
     }
 

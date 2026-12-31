@@ -195,7 +195,10 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
         set => _mouseEngine.Sensitivity = value;
     }
 
-    internal void SetOutputProfile(VirtualOutputProfile profile) => PublishCombined(_combiner.SetOutputProfile(profile));
+    internal void SetOutputProfile(VirtualOutputProfile profile)
+    {
+        lock (_mouseGate) PublishCombined(_combiner.SetOutputProfile(profile));
+    }
 
     public bool SingleSideHorizontalMode
     {
@@ -205,7 +208,7 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
             _combiner.SingleSideHorizontalMode = value;
             if (IsConnected)
             {
-                PublishCombined(_combiner.GetCurrentCombinedState());
+                lock (_mouseGate) PublishCombined(_combiner.GetCurrentCombinedState());
             }
         }
     }
@@ -481,7 +484,7 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
         }
     }
 
-    private bool AttachSideLink(JoyCon2Side side, JoyCon2SideBleLink link, bool requireConnectedSession)
+    internal bool AttachSideLink(JoyCon2Side side, JoyCon2SideBleLink link, bool requireConnectedSession)
     {
         link.FrameReceived += OnSideFrameReceived;
         link.LinkDisconnected += OnSideDisconnected;
@@ -539,13 +542,12 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
 
     private void OnSideFrameReceived(JoyCon2SideBleLink link, JoyCon2SideFrame frame)
     {
-        bool sideActiveOnSurface;
         bool shouldSignalMousePump = false;
         lock (_mouseGate)
         {
             if (Volatile.Read(ref _disposed)) return;
             OpticalMouseOutput mouseOut = _mouseEngine.ProcessFrame(frame);
-            sideActiveOnSurface = mouseOut.IsSideActiveOnSurface;
+            bool sideActiveOnSurface = mouseOut.IsSideActiveOnSurface;
             OpticalMouseInterpolator sideInterp = frame.Side == JoyCon2Side.Left
                 ? _leftMouseInterpolator
                 : _rightMouseInterpolator;
@@ -590,15 +592,16 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
                     ReleasedButtons: mouseOut.ReleasedButtons,
                     IsSideActiveOnSurface: sideActiveOnSurface));
             }
+
+            // Publish in frame order so a concurrent companion report cannot restore a released button.
+            link.PublishSideState(frame, sideActiveOnSurface);
+            PublishCombined(_combiner.UpdateSideFrame(frame, suppressMouseActionButtons: sideActiveOnSurface));
         }
 
         if (shouldSignalMousePump)
         {
             SignalMousePump();
         }
-
-        link.PublishSideState(frame, sideActiveOnSurface);
-        PublishCombined(_combiner.UpdateSideFrame(frame, suppressMouseActionButtons: sideActiveOnSurface));
     }
 
     private void PublishCombined(ControllerState state)
@@ -750,9 +753,8 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
             {
                 _mouseInjector.ReleaseAllButtons();
             }
+            PublishCombined(_combiner.SetSideConnected(side, false));
         }
-
-        PublishCombined(_combiner.SetSideConnected(side, false));
 
         if (otherSideAlive)
         {

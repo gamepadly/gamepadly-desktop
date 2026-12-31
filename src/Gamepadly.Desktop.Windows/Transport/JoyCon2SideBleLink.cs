@@ -58,7 +58,10 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
     private byte _rumbleSeq;
     private long _rumblePacketsSent;
 
+    private readonly object _inputGate = new();
     private long _lastFd2Ticks;
+    private long? _neutralSince;
+    private BatteryInfo _lastBattery = BatteryInfo.Empty;
     private double _inputRateHz;
     private bool _isConnected;
     private bool _disposed;
@@ -124,21 +127,15 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
                 : $"[{Tag}] No advertisement heard yet for {FormattedAddress}; attempting brief direct GATT connect...");
         }
 
-        // If a remembered controller wasn't heard advertising, cap the direct GATT probe to 5-8s
-        // so swapping to a different Joy-Con 2 pair falls back to live scanning promptly.
-        var budget = TimeSpan.FromSeconds(heardAd ? Math.Max(12.0, timeout.TotalSeconds)
-            : Math.Clamp(timeout.TotalSeconds, 5.0, 8.0));
-        long started = Stopwatch.GetTimestamp();
         await Pro2BleLink.HandshakeAsync(
-            fast => ConnectGattAsync(address, fast || heardAd ? budget : budget - Stopwatch.GetElapsedTime(started), fast, ct),
-            () => _link, ReleaseGatt, ct).ConfigureAwait(false);
+            (fast, budget) => ConnectGattAsync(address, budget, fast, ct),
+            () => _link, ReleaseGatt, ct, timeout, minimumSeconds: 12, briefProbe: !heardAd).ConfigureAwait(false);
     }
 
     private async Task ConnectGattAsync(ulong address, TimeSpan timeout, bool tryFast, CancellationToken ct)
     {
         using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (timeout > TimeSpan.Zero) handshakeCts.CancelAfter(timeout);
-        else handshakeCts.Cancel();
+        handshakeCts.CancelAfter(timeout);
         CancellationToken hct = handshakeCts.Token;
 
         long gattMs = 0;
@@ -245,10 +242,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
                 $"Timed out connecting to Joy-Con 2 ({(_side == JoyCon2Side.Left ? "L" : "R")}) {FormattedAddress}{pairedHint}. Long-press the sync button on the magnetic rail and retry.");
         }
 
-        long connectedNow = Stopwatch.GetTimestamp();
-        Volatile.Write(ref _rateMeter, new Pro2BleRateMeter(connectedNow));
-        Volatile.Write(ref _lastFd2Ticks, connectedNow);
-        Volatile.Write(ref _isConnected, true);
+        BeginInput(Stopwatch.GetTimestamp());
 
         // Verify the BLE link did not drop between FD2 CCCD write and flipping _isConnected = true.
         if (_device.ConnectionStatus != BluetoothConnectionStatus.Connected || !IsConnected)
@@ -293,8 +287,7 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
                 .AsTask(ct).ConfigureAwait(false);
             if (charResult.Status != GattCommunicationStatus.Success)
             {
-                if (failure is GattCommunicationStatus.Success or GattCommunicationStatus.Unreachable)
-                    failure = charResult.Status;
+                failure = Pro2BleLink.MergeDiscoveryStatus(failure, charResult.Status);
                 continue;
             }
 
@@ -583,11 +576,22 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         catch { /* ignored */ }
     }
 
+    internal void BeginInput(long now)
+    {
+        lock (_inputGate)
+        {
+            _lastFd2Ticks = now;
+            _neutralSince = null;
+            _lastBattery = BatteryInfo.Empty;
+            Volatile.Write(ref _rateMeter, new Pro2BleRateMeter(now));
+            Volatile.Write(ref _isConnected, true);
+        }
+    }
+
     private void OnFd2ValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
     {
         if (!IsConnected || sender != _fd2Char) return;
         long now = Stopwatch.GetTimestamp();
-        var meter = Volatile.Read(ref _rateMeter);
         byte[] payload;
         try
         {
@@ -595,24 +599,35 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
         }
         catch
         {
-            meter?.Record(now, null);
+            Volatile.Read(ref _rateMeter)?.Record(now, null);
             return;
         }
+        ProcessFd2Payload(payload, now);
+    }
 
-        if (!_parser.TryParseFd2Payload(payload, out JoyCon2SideFrame frame, now))
+    internal void ProcessFd2Payload(ReadOnlySpan<byte> payload, long now)
+    {
+        JoyCon2SideFrame frame;
+        lock (_inputGate)
         {
-            meter?.Record(now, null);
-            return;
+            if (!IsConnected || now < _lastFd2Ticks || now <= _neutralSince) return;
+            if (!_parser.TryParseFd2Payload(payload, out frame, now))
+            {
+                _rateMeter!.Record(now, null);
+                return;
+            }
+            _lastFd2Ticks = now;
+            _neutralSince = null;
+            _lastBattery = frame.Battery;
+            _rateMeter!.Record(now, frame.MotionTimestampUs);
+            FrameReceived?.Invoke(this, frame);
         }
 
-        Volatile.Write(ref _lastFd2Ticks, now);
-        meter?.Record(now, frame.MotionTimestampUs);
         if (Volatile.Read(ref _firstSecondTelemetryLogged) == 0 && InputRateHz > 0 &&
             Interlocked.CompareExchange(ref _firstSecondTelemetryLogged, 1, 0) == 0)
         {
             _log($"[{Tag}] First-second telemetry: rate={InputRateHz:F1}Hz, fd2Len={payload.Length}, rawStick=({frame.RawStickX},{frame.RawStickY}), imuValid={frame.ImuValid}, accel=({frame.Imu.AccelX},{frame.Imu.AccelY},{frame.Imu.AccelZ}), optValid={frame.Optical.Valid}, optDist={frame.Optical.Distance}, optQual={frame.Optical.Quality}, bat={frame.Battery.ApproximatePercent}%({frame.Battery.VoltageMillivolts}mV)");
         }
-        FrameReceived?.Invoke(this, frame);
     }
 
     private async Task RunWatchdogAsync(CancellationToken ct)
@@ -625,45 +640,59 @@ internal sealed class JoyCon2SideBleLink : IControllerTransport
                 if (!Volatile.Read(ref _isConnected) || Volatile.Read(ref _disposed)) break;
 
                 var interval = Pro2BleLink.ReadInterval(_device);
-                var sample = _rateMeter!.SampleAndLog(Stopwatch.GetTimestamp(), interval, _link?.Preference ?? "system", _log, Tag);
-                if (ct.IsCancellationRequested || !IsConnected) break;
-                Volatile.Write(ref _inputRateHz, sample.ParsedHz);
-                _link?.Observe(sample);
-
-                long last = Volatile.Read(ref _lastFd2Ticks);
-                double silentSec = Stopwatch.GetElapsedTime(last).TotalSeconds;
-                if (silentSec >= SilentLinkTimeoutSeconds)
-                {
-                    if (Volatile.Read(ref _isConnected))
-                    {
-                        Volatile.Write(ref _isConnected, false);
-                        Volatile.Write(ref _inputRateHz, 0.0);
-                        _log($"[{Tag}] FD2 stream silent for {silentSec:F1}s; treating BLE link as disconnected.");
-                        NotifyDisconnected($"{Tag} BLE stream timed out");
-                    }
-                    break;
-                }
+                WatchdogTick(Stopwatch.GetTimestamp(), interval);
             }
         }
         catch (OperationCanceledException) { }
         catch { /* non-fatal watchdog */ }
     }
 
+    internal void WatchdogTick(long now, ushort? interval)
+    {
+        var sample = _rateMeter!.SampleAndLog(now, interval, _link?.Preference ?? "system", _log, Tag);
+        double seconds;
+        lock (_inputGate)
+        {
+            if (!IsConnected) return;
+            seconds = Stopwatch.GetElapsedTime(_lastFd2Ticks, now).TotalSeconds;
+            Volatile.Write(ref _inputRateHz, seconds >= 1 ? 0 : sample.ParsedHz);
+            if (seconds >= 1 && !_neutralSince.HasValue)
+            {
+                // Use the normal side path to clear split input, combined input and
+                // optical mouse holds without changing pair membership or input counts.
+                _neutralSince = now;
+                const ushort center = ControllerState.AxisCenter;
+                FrameReceived?.Invoke(this, new JoyCon2SideFrame(_side, ControllerButtons.None,
+                    center, center, center, center, false, default, 0, _lastBattery, default, now));
+            }
+            if (seconds >= SilentLinkTimeoutSeconds)
+                Volatile.Write(ref _isConnected, false);
+        }
+
+        if (seconds >= SilentLinkTimeoutSeconds)
+        {
+            _log($"[{Tag}] FD2 stream silent for {seconds:F1}s; treating BLE link as disconnected.");
+            NotifyDisconnected($"{Tag} BLE stream timed out");
+        }
+        else if (IsConnected) _link?.Observe(sample);
+    }
+
     private void OnDeviceConnectionStatusChanged(BluetoothLEDevice sender, object args)
     {
-        if (sender == _device && sender.ConnectionStatus == BluetoothConnectionStatus.Disconnected &&
-            Volatile.Read(ref _isConnected))
+        if (sender != _device || sender.ConnectionStatus != BluetoothConnectionStatus.Disconnected) return;
+        lock (_inputGate)
         {
+            if (!IsConnected) return;
             Volatile.Write(ref _isConnected, false);
-            Volatile.Write(ref _inputRateHz, 0.0);
-            _log($"[{Tag}] Link disconnected.");
-            NotifyDisconnected($"{Tag} BLE link disconnected");
+            Volatile.Write(ref _inputRateHz, 0);
+            if (!_neutralSince.HasValue) StateReceived?.Invoke(ControllerState.Neutral());
         }
+        _log($"[{Tag}] Link disconnected.");
+        NotifyDisconnected($"{Tag} BLE link disconnected");
     }
 
     private void NotifyDisconnected(string reason)
     {
-        StateReceived?.Invoke(ControllerState.Neutral());
         Disconnected?.Invoke(reason);
         LinkDisconnected?.Invoke(this, reason);
     }
