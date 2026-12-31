@@ -125,6 +125,44 @@ public sealed class JoyCon2BleRecoveryTests
         Assert.Equal(1, membershipChanges);
     }
 
+    [Theory]
+    [InlineData(VirtualOutputProfile.JoyCon2)]
+    [InlineData(VirtualOutputProfile.JoyCon1)]
+    public async Task MixedReportRatesKeepMouseControlsSeparateFromBothGamepads(VirtualOutputProfile profile)
+    {
+        var mouse = new Mouse();
+        await using var pair = new JoyCon2PairBleTransport(mouseInjector: mouse);
+        pair.SetOutputProfile(profile);
+        var left = Attach(pair, JoyCon2Side.Left);
+        var right = Attach(pair, JoyCon2Side.Right);
+        using var leftDevice = VirtualControllerFactory.CreateJoyCon(profile, left.Side);
+        using var rightDevice = VirtualControllerFactory.CreateJoyCon(profile, right.Side);
+        await using var leftPipe = new ControllerBridgePipeline(left, leftDevice);
+        await using var rightPipe = new ControllerBridgePipeline(right, rightDevice);
+
+        var l = Input(left.Side, mouse: true);
+        var r = Input(right.Side, mouse: true);
+        SwitchPro1HidReport.Pack12BitPair(l.AsSpan(10), ControllerState.AxisCenter, 0);
+        SwitchPro1HidReport.Pack12BitPair(r.AsSpan(13), ControllerState.AxisCenter, 0);
+        for (int i = 0; i <= 200; i++)
+        {
+            long ticks = i * Stopwatch.Frequency * 3 / 400;
+            BinaryPrimitives.WriteInt16LittleEndian(l.AsSpan(16), (short)(2 * i));
+            BinaryPrimitives.WriteInt16LittleEndian(r.AsSpan(16), (short)(2 * i));
+            if (i % 2 == 0) left.ProcessFd2Payload(l, ticks);
+            right.ProcessFd2Payload(r, ticks);
+        }
+
+        Assert.Equal(-2800, mouse.Wheel);
+        Assert.Equal(60, mouse.Motion);
+        Assert.Equal(OpticalMouseButtons.Left | OpticalMouseButtons.Right, mouse.Held);
+        Assert.Equal(ControllerButtons.DPadDown, leftPipe.LatestState.Buttons);
+        Assert.Equal(ControllerButtons.A, rightPipe.LatestState.Buttons);
+        Assert.Equal(ControllerState.AxisCenter, leftPipe.LatestState.LeftY);
+        Assert.Equal(ControllerState.AxisCenter, rightPipe.LatestState.RightY);
+        Assert.Equal(ControllerButtons.DPadDown | ControllerButtons.A, pair.CurrentState.Buttons);
+    }
+
     [Fact]
     public async Task SilentMouseReleasesOnlyItsOwnButtonsAndRestartsWithoutJumping()
     {
@@ -152,11 +190,13 @@ public sealed class JoyCon2BleRecoveryTests
     {
         public OpticalMouseButtons Held { get; private set; }
         public int Motion { get; private set; }
+        public int Wheel { get; private set; }
 
         public void Apply(OpticalMouseOutput output)
         {
             Held = (Held | output.PressedButtons) & ~output.ReleasedButtons;
             Motion += Math.Abs(output.DeltaX) + Math.Abs(output.DeltaY);
+            Wheel += output.WheelDelta;
         }
 
         public void ReleaseAllButtons() => Held = OpticalMouseButtons.None;

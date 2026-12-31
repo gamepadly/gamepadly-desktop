@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Gamepadly.Desktop.Core.Model;
 
 namespace Gamepadly.Desktop.Core.JoyCon2;
@@ -29,7 +30,8 @@ public sealed class JoyCon2OpticalMouseEngine
 
     // Smooth vertical scroll wheel parameters (120 = 1 standard Windows detent; 40 = 1/3 smooth step).
     private const double ScrollStickDeadzone = 0.28;
-    private const double ScrollWheelStepPerFrameAtFullTilt = 14.0;
+    private const double WheelUnitsPerMsAtFullTilt = 14.0 / 15.0;
+    private const double MaxScrollIntervalMs = 30.0;
     private const int WheelEmitQuantum = 40;
 
     private readonly object _gate = new();
@@ -99,22 +101,17 @@ public sealed class JoyCon2OpticalMouseEngine
             {
                 // First frame touching down: seed reference counters without emitting a jump delta.
                 tracker.OnSurface = true;
-                tracker.HasPrevOptical = true;
-                tracker.PrevRawX = frame.Optical.RawX;
-                tracker.PrevRawY = frame.Optical.RawY;
+                tracker.LastReportTicks = frame.ReceivedTicks;
+                tracker.AnchorX = frame.Optical.RawX;
+                tracker.AnchorY = frame.Optical.RawY;
                 tracker.AccumX = 0.0;
                 tracker.AccumY = 0.0;
                 tracker.AccumWheel = 0.0;
             }
-            else if (tracker.HasPrevOptical)
+            else
             {
-                int rawDx = unchecked((short)(frame.Optical.RawX - tracker.PrevRawX));
-                int rawDy = unchecked((short)(frame.Optical.RawY - tracker.PrevRawY));
-                tracker.PrevRawX = frame.Optical.RawX;
-                tracker.PrevRawY = frame.Optical.RawY;
-
-                if (Math.Abs(rawDx) <= RawMicroJitterDeadzone) rawDx = 0;
-                if (Math.Abs(rawDy) <= RawMicroJitterDeadzone) rawDy = 0;
+                int rawDx = ReadMotion(ref tracker.AnchorX, frame.Optical.RawX);
+                int rawDy = ReadMotion(ref tracker.AnchorY, frame.Optical.RawY);
 
                 if (Math.Abs(rawDx) <= MaxPlausibleSingleFrameDelta &&
                     Math.Abs(rawDy) <= MaxPlausibleSingleFrameDelta &&
@@ -136,14 +133,19 @@ public sealed class JoyCon2OpticalMouseEngine
             tracker.HeldButtons = ReadMouseButtons(frame.Side, frame.Buttons);
             var (pressed, released) = RecomputeEffectiveButtonsLocked();
 
-            // Stick Y scrolls smoothly while controller is standing on the magnetic rail (+Y = scroll up).
+            // Integrate each side's elapsed time, including when the radio switches intervals.
+            // Keep the baseline current at rest and bound any catch-up after a delayed notification.
+            long now = Math.Max(frame.ReceivedTicks, tracker.LastReportTicks);
+            double elapsedMs = Stopwatch.GetElapsedTime(tracker.LastReportTicks, now).TotalMilliseconds;
+            tracker.LastReportTicks = now;
             int wheelDelta = 0;
             double stickYNorm = (frame.StickY - ControllerState.AxisCenter) / 2048.0;
             double absY = Math.Abs(stickYNorm);
             if (absY > ScrollStickDeadzone)
             {
                 double effective = (absY - ScrollStickDeadzone) / (1.0 - ScrollStickDeadzone);
-                tracker.AccumWheel += Math.CopySign(effective * ScrollWheelStepPerFrameAtFullTilt, stickYNorm);
+                double units = effective * WheelUnitsPerMsAtFullTilt * Math.Min(elapsedMs, MaxScrollIntervalMs);
+                tracker.AccumWheel += Math.CopySign(units, stickYNorm);
                 if (Math.Abs(tracker.AccumWheel) >= WheelEmitQuantum)
                 {
                     int steps = (int)Math.Truncate(tracker.AccumWheel / WheelEmitQuantum);
@@ -214,7 +216,6 @@ public sealed class JoyCon2OpticalMouseEngine
     private static void ClearTrackerLocked(SideTracker tracker)
     {
         tracker.OnSurface = false;
-        tracker.HasPrevOptical = false;
         tracker.HeldButtons = OpticalMouseButtons.None;
         tracker.AccumX = 0.0;
         tracker.AccumY = 0.0;
@@ -228,6 +229,16 @@ public sealed class JoyCon2OpticalMouseEngine
         OpticalMouseButtons released = _effectiveHeldButtons & ~combined;
         _effectiveHeldButtons = combined;
         return (pressed, released);
+    }
+
+    private static int ReadMotion(ref short anchor, short position)
+    {
+        // Each cumulative counter can wrap. Keep its anchor through small oscillations so
+        // consecutive 1-2 count movements still cross the noise threshold at high rates.
+        int delta = unchecked((short)(position - anchor));
+        if (Math.Abs(delta) <= RawMicroJitterDeadzone) return 0;
+        anchor = position;
+        return delta;
     }
 
     private static bool IsRailGravityAligned(JoyCon2Side side, short accelX, short minAbsGravity) =>
@@ -256,9 +267,9 @@ public sealed class JoyCon2OpticalMouseEngine
     private sealed class SideTracker
     {
         public bool OnSurface;
-        public bool HasPrevOptical;
-        public short PrevRawX;
-        public short PrevRawY;
+        public long LastReportTicks;
+        public short AnchorX;
+        public short AnchorY;
         public double AccumX;
         public double AccumY;
         public double AccumWheel;

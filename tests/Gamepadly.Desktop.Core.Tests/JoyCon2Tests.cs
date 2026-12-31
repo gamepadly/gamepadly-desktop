@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using Gamepadly.Desktop.Core.JoyCon2;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.Pro2;
@@ -506,10 +507,76 @@ public class JoyCon2Tests
         _ = engine.ProcessFrame(MakeOpticalFrame(JoyCon2Side.Right, rawX: 100, rawY: 100, dist: 140, accelX: 4100, accelZ: 10));
 
         // +/-2 raw sensor counts must be treated as hand rest noise and produce zero cursor movement.
-        OpticalMouseOutput jitter = engine.ProcessFrame(MakeOpticalFrame(JoyCon2Side.Right, rawX: 102, rawY: 98, dist: 140, accelX: 4100, accelZ: 10));
-        Assert.True(jitter.IsSideActiveOnSurface);
-        Assert.Equal(0, jitter.DeltaX);
-        Assert.Equal(0, jitter.DeltaY);
+        for (int i = 0; i < 100; i++)
+        {
+            int noise = i % 2 == 0 ? 2 : -2;
+            var jitter = engine.ProcessFrame(MakeOpticalFrame(
+                JoyCon2Side.Right, (short)(100 + noise), (short)(100 - noise), 140, 4100, 10));
+            Assert.True(jitter.IsSideActiveOnSurface);
+            Assert.False(jitter.HasRawMotion);
+            Assert.False(jitter.HasAnyAction);
+        }
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(200)]
+    [InlineData(400)]
+    public void OpticalMouseEngine_PreservesSlowMotionAlongsideFastMotionAcrossCounterWrap(int reports)
+    {
+        var engine = new JoyCon2OpticalMouseEngine();
+        int x = 0, y = 0;
+        for (int i = 0; i <= reports; i++)
+        {
+            var frame = MakeOpticalFrame(JoyCon2Side.Right,
+                unchecked((short)(32760 + 400 * i / reports)), (short)(-4000 * i / reports), 140, 4100, 10);
+            var output = engine.ProcessFrame(frame with { ReceivedTicks = i * Stopwatch.Frequency * 3 / (2 * reports) });
+            x += output.DeltaX;
+            y += output.DeltaY;
+        }
+        Assert.Equal(30, x);
+        Assert.Equal(-307, y);
+    }
+
+    [Fact]
+    public void OpticalMouseEngine_ScrollSpeedIsIndependentOfSideRateAndMidScrollFallback()
+    {
+        var engine = new JoyCon2OpticalMouseEngine();
+        var left = MakeOpticalFrame(JoyCon2Side.Left, 0, 0, 140, -4100, 0, stickY: 0);
+        var right = MakeOpticalFrame(JoyCon2Side.Right, 0, 0, 140, 4100, 0, stickY: 0);
+        int leftWheel = 0, rightWheel = 0;
+        // 1.5s at 15ms on the left, 7.5ms on the right, then both at 15ms.
+        for (int i = 0; i <= 400; i++)
+        {
+            long ticks = i * Stopwatch.Frequency * 3 / 400;
+            if (i % 2 == 0)
+                leftWheel += engine.ProcessFrame(left with { ReceivedTicks = ticks }).WheelDelta;
+            if (i <= 200 || i % 2 == 0)
+                rightWheel += engine.ProcessFrame(right with { ReceivedTicks = ticks }).WheelDelta;
+            if (i == 200) Assert.Equal((-1400, -1400), (leftWheel, rightWheel));
+        }
+        Assert.Equal((-2800, -2800), (leftWheel, rightWheel));
+    }
+
+    [Fact]
+    public void OpticalMouseEngine_ScrollDoesNotCatchUpAfterIdleOrRelease()
+    {
+        var engine = new JoyCon2OpticalMouseEngine();
+        var frame = MakeOpticalFrame(JoyCon2Side.Right, 0, 0, 140, 4100, 0, stickY: 4095);
+        int Scroll(int ms) => engine.ProcessFrame(frame with { ReceivedTicks = ms * Stopwatch.Frequency / 1000 }).WheelDelta;
+        Assert.Equal(0, Scroll(0));
+        Assert.Equal(0, Scroll(15));
+        Assert.Equal(0, Scroll(30));
+        Assert.Equal(0, Scroll(30));
+        Assert.Equal(40, Scroll(45));
+        Assert.Equal(0, Scroll(1045));
+        engine.ProcessFrame(frame with { StickY = ControllerState.AxisCenter, ReceivedTicks = 2 * Stopwatch.Frequency });
+        Assert.Equal(0, Scroll(4000));
+        engine.ReleaseSide(JoyCon2Side.Right);
+        Assert.Equal(0, Scroll(6000));
+        Assert.Equal(0, Scroll(6015));
+        Assert.Equal(0, Scroll(6030));
+        Assert.Equal(40, Scroll(6045));
     }
 
     [Fact]
