@@ -34,6 +34,9 @@ public partial class App : WpfApp
     private BridgeControllerService? _service;
     private RollingFileLogger? _fileLogger;
     private bool _powerModeSubscribed;
+    private bool _userPreferenceSubscribed;
+    private bool _lastTrayLightTaskbar;
+    private int _lastTrayIconSize;
     private MainWindow? _mainWindow;
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _trayOpenItem;
@@ -217,8 +220,12 @@ public partial class App : WpfApp
 
     private void SetupTrayIcon()
     {
-        _idleIcon = AppIconFactory.CreateTrayIcon(connected: false);
-        _connectedIcon = AppIconFactory.CreateTrayIcon(connected: true);
+        RefreshTrayIcons(force: true);
+        if (!_userPreferenceSubscribed)
+        {
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+            _userPreferenceSubscribed = true;
+        }
 
         var menu = new Forms.ContextMenuStrip();
         _trayOpenItem = new Forms.ToolStripMenuItem(UiText.TrayOpen, null, (_, _) => ShowMainWindow());
@@ -316,6 +323,69 @@ public partial class App : WpfApp
                 Forms.ToolTipIcon.Info);
         }
         catch { /* non-fatal if shell notification area is unavailable */ }
+    }
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (Volatile.Read(ref _exiting) != 0) return;
+        if (e.Category is not (UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle))
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                RefreshTrayIcons(force: false);
+            }
+            catch (Exception ex)
+            {
+                _fileLogger?.WriteLine($"[APP] Non-fatal tray icon refresh error: {ex.Message}");
+            }
+        });
+    }
+
+    private void RefreshTrayIcons(bool force)
+    {
+        if (Volatile.Read(ref _exiting) != 0) return;
+        bool isLight = AppIconFactory.IsLightTaskbar();
+        int size = AppIconFactory.GetSystemTrayIconSize();
+        if (!force && isLight == _lastTrayLightTaskbar && size == _lastTrayIconSize)
+        {
+            return;
+        }
+
+        System.Drawing.Icon? newIdle = null;
+        System.Drawing.Icon? newConnected = null;
+        try
+        {
+            newIdle = AppIconFactory.CreateTrayIcon(connected: false, lightTaskbar: isLight, targetSize: size);
+            newConnected = AppIconFactory.CreateTrayIcon(connected: true, lightTaskbar: isLight, targetSize: size);
+        }
+        catch
+        {
+            newIdle?.Dispose();
+            newConnected?.Dispose();
+            throw;
+        }
+
+        System.Drawing.Icon? oldIdle = _idleIcon;
+        System.Drawing.Icon? oldConnected = _connectedIcon;
+
+        _idleIcon = newIdle;
+        _connectedIcon = newConnected;
+        _lastTrayLightTaskbar = isLight;
+        _lastTrayIconSize = size;
+
+        if (_trayIcon is not null)
+        {
+            bool isConnected = _service?.GetSnapshot().Lifecycle == BridgeLifecycleState.Connected;
+            _trayIcon.Icon = isConnected ? newConnected : newIdle;
+        }
+
+        oldIdle?.Dispose();
+        oldConnected?.Dispose();
     }
 
     private void UpdateTrayState()
@@ -725,6 +795,11 @@ public partial class App : WpfApp
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             _powerModeSubscribed = false;
         }
+        if (_userPreferenceSubscribed)
+        {
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+            _userPreferenceSubscribed = false;
+        }
         if (_fileLogger is not null)
         {
             if (_service is not null)
@@ -733,6 +808,12 @@ public partial class App : WpfApp
             }
             _fileLogger.Dispose();
             _fileLogger = null;
+        }
+        if (_trayIcon is not null)
+        {
+            try { _trayIcon.Visible = false; } catch { /* ignored */ }
+            _trayIcon.Dispose();
+            _trayIcon = null;
         }
         _idleIcon?.Dispose();
         _idleIcon = null;

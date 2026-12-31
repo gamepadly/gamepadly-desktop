@@ -55,8 +55,21 @@
                             <Canvas Width="512" Height="512">
                                 <Path Data="F0 M 220,178 V 200 H 264 V 178 H 330 V 200 H 352 V 222 H 374 V 266 H 396 V 376 H 374 V 398 H 308 V 354 H 286 V 332 H 198 V 354 H 176 V 398 H 110 V 376 H 88 V 266 H 110 V 222 H 132 V 200 H 154 V 178 Z M 198,244 H 176 V 266 H 154 V 288 H 176 V 310 H 198 V 288 H 220 V 266 H 198 Z M 330,288 V 266 H 308 V 244 H 286 V 266 H 264 V 288 H 286 V 310 H 308 V 288 Z M 286,266 H 308 V 288 H 286 Z"
                                       Fill="#FFFFFF" />
-                                <Path Data="F0 M 374,156 H 396 V 178 H 374 Z M 396,134 H 418 V 156 H 396 Z M 330,112 H 352 V 156 H 330 Z M 396,200 H 440 V 222 H 396 Z"
-                                      Fill="#0A84FF" />
+                                <Rectangle Canvas.Left="333.95" Canvas.Top="114.57" Width="41.8" Height="19.8" RadiusX="4.84" RadiusY="4.84" Fill="#0A84FF" RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
+                                        <RotateTransform Angle="-68" />
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
+                                <Rectangle Canvas.Left="366.32" Canvas.Top="135.29" Width="46.2" Height="19.8" RadiusX="4.84" RadiusY="4.84" Fill="#0A84FF" RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
+                                        <RotateTransform Angle="-44" />
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
+                                <Rectangle Canvas.Left="388.03" Canvas.Top="170.57" Width="41.8" Height="19.8" RadiusX="4.84" RadiusY="4.84" Fill="#0A84FF" RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
+                                        <RotateTransform Angle="-20" />
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
                             </Canvas>
                         </Viewbox>
                     </Border>

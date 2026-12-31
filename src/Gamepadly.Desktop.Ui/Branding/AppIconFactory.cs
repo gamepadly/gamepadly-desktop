@@ -6,20 +6,70 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 using DrawingColor = System.Drawing.Color;
 using DrawingSolidBrush = System.Drawing.SolidBrush;
 
 namespace Gamepadly.Desktop.Ui.Branding;
 
 /// <summary>
-/// Renders the Gamepadly pixel-pulse brand mark on an Apple Obsidian (#1C1C1E) rounded surface
-/// using a 14u x 10u integer grid and orthogonal 90-degree pulse coordinates.
+/// Renders Gamepadly's pixel-pulse icons from the canonical 14u x 10u integer grid:
+/// - Window / taskbar / EXE icons use the Apple Obsidian (#1C1C1E) rounded app surface.
+/// - System tray icons use a transparent, taskbar-theme-adaptive silhouette rendered at exact
+///   Windows SM_CXSMICON DPI dimensions with integer pixel snapping for razor-sharp readability.
 /// </summary>
 public static class AppIconFactory
 {
-    private static readonly DrawingColor ObsidianBg = DrawingColor.FromArgb(28, 28, 30);      // #1C1C1E
-    private static readonly DrawingColor BrandBlueDark = DrawingColor.FromArgb(10, 132, 255); // #0A84FF
-    private static readonly DrawingColor ConnectedGreen = DrawingColor.FromArgb(52, 199, 89); // #34C759
+    private const int SmCxSmIcon = 49;
+
+    private static readonly DrawingColor ObsidianBg = DrawingColor.FromArgb(28, 28, 30);           // #1C1C1E
+    private static readonly DrawingColor BrandBlueLight = DrawingColor.FromArgb(0, 122, 255);      // #007AFF
+    private static readonly DrawingColor BrandBlueDark = DrawingColor.FromArgb(10, 132, 255);      // #0A84FF
+    private static readonly DrawingColor ConnectedGreenDark = DrawingColor.FromArgb(52, 199, 89);  // #34C759
+    private static readonly DrawingColor ConnectedGreenLight = DrawingColor.FromArgb(36, 138, 61); // #248A3D
+
+    // Canonical 14u x 10u pixel grid (matches the official Gamepadly brand mark)
+    private static readonly string[] GamepadSolidRows =
+    [
+        "   ###  ###   ",
+        "  ##########  ",
+        " ############ ",
+        " ###C####C### ",
+        "###CCC##C#C###",
+        "####C####C####",
+        "##############",
+        "#####    #####",
+        "####      ####",
+        " ###      ### "
+    ];
+
+    // 1px-grid opaque pulse hints for 16px/20px (avoids <1px rotated AA washout)
+    private static readonly (int X, int Y)[] SmallGridPulseCells =
+    [
+        (11, -3), (11, -2),
+        (13, -1), (14, -2),
+        (14, 1),  (15, 1)
+    ];
+
+    private static readonly (int X, int Y)[] CompactFramedPulseCells =
+    [
+        (10, -3), (10, -2),
+        (12, -2), (13, -3),
+        (12, 0),  (13, 0)
+    ];
+
+    // M1 angled vector pulse bars anchored in the 14u x 10u gamepad grid
+    private const float PulseFocalX = 10.5f;
+    private const float PulseFocalY = 1.6f;
+    private const float PulseInnerRadius = 3.4f;
+    private const float PulseWidth = 0.90f;
+    private const float PulseCornerRadius = 0.22f;
+    private static readonly (float AngleDeg, float LengthU)[] VectorPulseBars =
+    [
+        (-68f, 1.9f),
+        (-44f, 2.1f),
+        (-20f, 1.9f)
+    ];
 
     // Official 14u x 10u gamepad silhouette polygon on integer grid (gx in [0..14], gy in [0..10])
     private static readonly PointF[] BodyOuterGrid =
@@ -46,18 +96,32 @@ public static class AppIconFactory
 
     private static readonly RectangleF FaceCenterIslandGrid = new(9, 4, 1, 1);
 
-    // Orthogonal 90-degree pixel pulse rectangles in top-right quadrant
-    private static readonly RectangleF[] PulseRectsGrid =
-    [
-        new(11, -3, 1, 2), // top vertical pulse
-        new(13, -1, 1, 1), // diagonal step 1
-        new(14, -2, 1, 1), // diagonal step 2
-        new(14, 1, 2, 1)   // right horizontal pulse
-    ];
-
-    public static Icon CreateTrayIcon(bool connected)
+    public static bool IsLightTaskbar()
     {
-        using Bitmap bmp = RenderBitmap(64, connected, isSmallTray: true);
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            object? raw = key?.GetValue("SystemUsesLightTheme");
+            return raw is int value && value != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static int GetSystemTrayIconSize()
+    {
+        int size = GetSystemMetrics(SmCxSmIcon);
+        return size is >= 16 and <= 64 ? size : 16;
+    }
+
+    public static Icon CreateTrayIcon(bool connected, bool? lightTaskbar = null, int? targetSize = null)
+    {
+        bool isLight = lightTaskbar ?? IsLightTaskbar();
+        int size = Math.Clamp(targetSize ?? GetSystemTrayIconSize(), 16, 64);
+        using Bitmap bmp = RenderTransparentTrayBitmap(size, connected, isLight);
         IntPtr hIcon = bmp.GetHicon();
         try
         {
@@ -72,7 +136,7 @@ public static class AppIconFactory
 
     public static ImageSource CreateWindowIcon()
     {
-        using Bitmap bmp = RenderBitmap(128, connected: false, isSmallTray: false);
+        using Bitmap bmp = RenderAppBitmap(128);
         IntPtr hBitmap = bmp.GetHbitmap();
         try
         {
@@ -94,7 +158,7 @@ public static class AppIconFactory
         var pngs = new List<(int Size, byte[] Data)>(sizes.Length);
         foreach (int size in sizes)
         {
-            using Bitmap bmp = RenderBitmap(size, connected: false, isSmallTray: size <= 24);
+            using Bitmap bmp = RenderAppBitmap(size);
             using var ms = new MemoryStream();
             bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
             pngs.Add((size, ms.ToArray()));
@@ -129,7 +193,46 @@ public static class AppIconFactory
         }
     }
 
-    private static Bitmap RenderBitmap(int size, bool connected, bool isSmallTray)
+    private static Bitmap RenderTransparentTrayBitmap(int size, bool connected, bool lightTaskbar)
+    {
+        var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using Graphics g = Graphics.FromImage(bmp);
+        g.Clear(DrawingColor.Transparent);
+
+        DrawingColor bodyColor = lightTaskbar ? ObsidianBg : DrawingColor.White;
+        DrawingColor pulseColor = connected
+            ? (lightTaskbar ? ConnectedGreenLight : ConnectedGreenDark)
+            : (lightTaskbar ? BrandBlueLight : BrandBlueDark);
+
+        // Exact integer pixel-grid body + crisp pulses (opaque 1px hints at 16/20px, M1 angled bars at 32px+)
+        if (size == 16 || size == 20 || (size >= 32 && size % 16 == 0))
+        {
+            int cell = size < 32 ? 1 : size / 16;
+            int ox = (size - 16 * cell) / 2;
+            int oy = size == 20 ? 6 : 4 * cell;
+            DrawIntegerGridBody(g, cell, ox, oy, bodyColor);
+            if (cell == 1)
+            {
+                DrawIntegerGridPulses(g, cell, ox, oy, pulseColor, SmallGridPulseCells);
+            }
+            else
+            {
+                DrawVectorPulses(g, cell, ox, oy, pulseColor, VectorPulseBars, PulseFocalX, PulseFocalY, PulseInnerRadius);
+            }
+            return bmp;
+        }
+
+        // Smooth full-width vector rendering for intermediate HiDPI sizes (e.g. 24px @ 150% DPI)
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        float fCell = size / 16f;
+        float fOx = 0f;
+        float fOy = (size - 13f * fCell) / 2f + 3f * fCell;
+        DrawVectorMark(g, fCell, fOx, fOy, bodyColor, pulseColor);
+        return bmp;
+    }
+
+    private static Bitmap RenderAppBitmap(int size)
     {
         var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using Graphics g = Graphics.FromImage(bmp);
@@ -137,7 +240,7 @@ public static class AppIconFactory
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.Clear(DrawingColor.Transparent);
 
-        // Rounded Obsidian container matching favicon.svg proportions (14/64 = 21.875% radius)
+        // Rounded Obsidian container matching app icon proportions (14/64 = 21.875% radius)
         float radius = size * (14f / 64f);
         using (GraphicsPath bg = RoundedRect(0, 0, size, size, radius))
         using (var bgBrush = new DrawingSolidBrush(ObsidianBg))
@@ -145,21 +248,112 @@ public static class AppIconFactory
             g.FillPath(bgBrush, bg);
         }
 
+        // Crisp 1px integer-snapped compact body + opaque brand-blue pulses for 16px EXE/file-explorer icon layer
+        if (size == 16)
+        {
+            DrawIntegerGridBody(g, cell: 1, ox: 1, oy: 5, DrawingColor.White);
+            DrawIntegerGridPulses(g, cell: 1, ox: 1, oy: 5, BrandBlueDark, CompactFramedPulseCells);
+            return bmp;
+        }
+
         // Official optical sweet spot from gamepadly-app-icon-dark.svg (cell=22, ox=88, oy=178 on 512x512)
         float scale = size / 512f;
         float cell = 22f * scale;
         float ox = 88f * scale;
         float oy = 178f * scale;
+        DrawVectorMark(g, cell, ox, oy, DrawingColor.White, BrandBlueDark);
+        return bmp;
+    }
 
-        // Small icon override from favicon.svg (cell=3, ox=9, oy=22 on 64x64) for crisp low-res readability
-        if (size <= 24)
+    private static void DrawIntegerGridBody(Graphics g, int cell, int ox, int oy, DrawingColor bodyColor)
+    {
+        g.SmoothingMode = SmoothingMode.None;
+        g.PixelOffsetMode = PixelOffsetMode.None;
+
+        using var bodyBrush = new DrawingSolidBrush(bodyColor);
+        for (int gy = 0; gy < GamepadSolidRows.Length; gy++)
         {
-            float smallScale = size / 64f;
-            cell = 3f * smallScale;
-            ox = 9f * smallScale;
-            oy = 22f * smallScale;
+            string row = GamepadSolidRows[gy];
+            for (int gx = 0; gx < row.Length; gx++)
+            {
+                if (row[gx] == '#')
+                {
+                    g.FillRectangle(bodyBrush, ox + gx * cell, oy + gy * cell, cell, cell);
+                }
+            }
         }
+    }
 
+    private static void DrawIntegerGridPulses(
+        Graphics g,
+        int cell,
+        int ox,
+        int oy,
+        DrawingColor pulseColor,
+        (int X, int Y)[] pulseCells)
+    {
+        g.SmoothingMode = SmoothingMode.None;
+        g.PixelOffsetMode = PixelOffsetMode.None;
+
+        using var pulseBrush = new DrawingSolidBrush(pulseColor);
+        foreach (var (px, py) in pulseCells)
+        {
+            g.FillRectangle(pulseBrush, ox + px * cell, oy + py * cell, cell, cell);
+        }
+    }
+
+    private static void DrawVectorPulses(
+        Graphics g,
+        float cell,
+        float ox,
+        float oy,
+        DrawingColor pulseColor,
+        (float AngleDeg, float LengthU)[] bars,
+        float focalX,
+        float focalY,
+        float innerRadiusU)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+        float fx = ox + focalX * cell;
+        float fy = oy + focalY * cell;
+        float rIn = innerRadiusU * cell;
+        float w = PulseWidth * cell;
+        float rx = PulseCornerRadius * cell;
+
+        using var pulseBrush = new DrawingSolidBrush(pulseColor);
+        foreach (var (angleDeg, lengthU) in bars)
+        {
+            float len = lengthU * cell;
+            float rad = angleDeg * (MathF.PI / 180f);
+            float cx = fx + (rIn + len * 0.5f) * MathF.Cos(rad);
+            float cy = fy + (rIn + len * 0.5f) * MathF.Sin(rad);
+
+            GraphicsState state = g.Save();
+            g.TranslateTransform(cx, cy);
+            g.RotateTransform(angleDeg);
+            if (rx >= 0.5f)
+            {
+                using GraphicsPath bar = RoundedRect(-len * 0.5f, -w * 0.5f, len, w, rx);
+                g.FillPath(pulseBrush, bar);
+            }
+            else
+            {
+                g.FillRectangle(pulseBrush, -len * 0.5f, -w * 0.5f, len, w);
+            }
+            g.Restore(state);
+        }
+    }
+
+    private static void DrawVectorMark(
+        Graphics g,
+        float cell,
+        float ox,
+        float oy,
+        DrawingColor bodyColor,
+        DrawingColor pulseColor)
+    {
         using (var bodyPath = new GraphicsPath(FillMode.Alternate))
         {
             bodyPath.AddPolygon(TransformGrid(BodyOuterGrid, cell, ox, oy));
@@ -167,24 +361,11 @@ public static class AppIconFactory
             bodyPath.AddPolygon(TransformGrid(FaceOuterCutoutGrid, cell, ox, oy));
             bodyPath.AddRectangle(TransformRect(FaceCenterIslandGrid, cell, ox, oy));
 
-            using var whiteBrush = new DrawingSolidBrush(DrawingColor.White);
-            g.FillPath(whiteBrush, bodyPath);
+            using var bodyBrush = new DrawingSolidBrush(bodyColor);
+            g.FillPath(bodyBrush, bodyPath);
         }
 
-        // Pulses: #0A84FF brand blue (white at <=24px idle for small-icon contrast, #34C759 green when connected)
-        DrawingColor pulseColor = connected
-            ? ConnectedGreen
-            : (isSmallTray && size <= 24 ? DrawingColor.White : BrandBlueDark);
-
-        using (var pulseBrush = new DrawingSolidBrush(pulseColor))
-        {
-            foreach (RectangleF rect in PulseRectsGrid)
-            {
-                g.FillRectangle(pulseBrush, TransformRect(rect, cell, ox, oy));
-            }
-        }
-
-        return bmp;
+        DrawVectorPulses(g, cell, ox, oy, pulseColor, VectorPulseBars, PulseFocalX, PulseFocalY, PulseInnerRadius);
     }
 
     private static PointF[] TransformGrid(PointF[] gridPoints, float cell, float ox, float oy)
@@ -211,6 +392,9 @@ public static class AppIconFactory
         path.CloseFigure();
         return path;
     }
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
