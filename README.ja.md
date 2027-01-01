@@ -29,7 +29,7 @@
 <p align="center">
   <a href="https://github.com/gamepadly/gamepadly-desktop/releases/latest"><strong>最新版をダウンロード</strong></a> ·
   <a href="https://gamepadly.com/ja/desktop">日本語ガイド</a> ·
-  <a href="https://gamepadly.itch.io/gamepadly-desktop">itch.io（ミラー・任意支援）</a> ·
+  <a href="https://gamepadly.itch.io/gamepadly-desktop">itch.io ミラー</a> ·
   <a href="./SECURITY.md">セキュリティ</a>
 </p>
 
@@ -148,6 +148,6 @@ Setup の動作確認には、GitHub Actions で [Build & Release](./.github/wor
 
 ---
 
-Gamepadly Desktop は完全無料・広告なし・MIT オープンソースで提供しています。PC でのコントローラー接続に役立ったら、このリポジトリに **Star** を付けていただけると他のプレイヤーも見つけやすくなります。**[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** からの任意のご支援は、新しいコントローラー実機の検証費用に充てられます。
+Gamepadly Desktop は完全無料・広告なし・MIT オープンソースで提供しています。PC でのコントローラー接続に役立ったら、このリポジトリに **Star** を付けていただけると他のプレイヤーも見つけやすくなります。
 
 **[Gamepadly](https://gamepadly.com/ja)** エコシステム · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · [MIT ライセンス](./LICENSE)（[`NOTICE.md`](./NOTICE.md)）

@@ -29,7 +29,7 @@
 <p align="center">
   <a href="https://github.com/gamepadly/gamepadly-desktop/releases/latest"><strong>Download Latest</strong></a> ·
   <a href="https://gamepadly.com/desktop">Guide</a> ·
-  <a href="https://gamepadly.itch.io/gamepadly-desktop">itch.io (Mirror &amp; Support)</a> ·
+  <a href="https://gamepadly.itch.io/gamepadly-desktop">itch.io (Mirror)</a> ·
   <a href="./SECURITY.md">Security</a>
 </p>
 
@@ -148,6 +148,6 @@ Reference the matching project and replace the namespace prefix `Gamepadly.Deskt
 
 ---
 
-Gamepadly Desktop is free, ad-free, and MIT open source. If it helped you connect your controller on PC, giving this repository a **Star** helps other players find it, and optional support on **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** helps fund new controllers for hardware testing.
+Gamepadly Desktop is free, ad-free, and MIT open source. If it helped you connect your controller on PC, giving this repository a **Star** helps other players find it.
 
 Part of the **[Gamepadly](https://gamepadly.com)** ecosystem · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · Licensed under [MIT](./LICENSE) ([`NOTICE.md`](./NOTICE.md))

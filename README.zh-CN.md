@@ -29,7 +29,7 @@
 <p align="center">
   <a href="https://github.com/gamepadly/gamepadly-desktop/releases/latest"><strong>下载最新版</strong></a> ·
   <a href="https://gamepadly.com/zh/desktop">中文说明与在线测试</a> ·
-  <a href="https://gamepadly.itch.io/gamepadly-desktop">itch.io（镜像与自愿支持）</a> ·
+  <a href="https://gamepadly.itch.io/gamepadly-desktop">itch.io 备用下载</a> ·
   <a href="./SECURITY.md">安全说明</a>
 </p>
 
@@ -148,6 +148,6 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller joycon2
 
 ---
 
-Gamepadly Desktop 完全免费、无广告且按 MIT 开源。如果它帮你顺利在 PC 上用起了手柄，欢迎顺手给本仓库点一颗 **Star**，让更多玩家看到它；也欢迎在 **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** 自愿支持，用于添置更多新手柄做真机适配测试。
+Gamepadly Desktop 完全免费、无广告且按 MIT 开源。如果它帮你顺利在 PC 上用起了手柄，欢迎给本仓库点一颗 **Star**，让更多玩家看到它。
 
 **[Gamepadly](https://gamepadly.com/zh)** 生态成员 · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · 基于 [MIT](./LICENSE) 许可开源（[`NOTICE.md`](./NOTICE.md)）
