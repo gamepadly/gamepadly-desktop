@@ -10,10 +10,6 @@
     <AssemblyName>Gamepadly.Desktop.Windows</AssemblyName>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)' == 'Debug' or '$(GamepadlyDevBuild)' == 'true'">
-    <DefineConstants>$(DefineConstants);GAMEPADLY_DEV_BUILD</DefineConstants>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\Gamepadly.Desktop.Core\Gamepadly.Desktop.Core.csproj" />
     <ProjectReference Include="..\Gamepadly.Desktop.Platform\Gamepadly.Desktop.Platform.csproj" />
