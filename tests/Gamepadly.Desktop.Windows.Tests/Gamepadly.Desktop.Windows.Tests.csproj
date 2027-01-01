@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Gamepadly.Desktop.Platform\Gamepadly.Desktop.Platform.csproj" />
+    <ProjectReference Include="..\..\src\Gamepadly.Desktop.Ui\Gamepadly.Desktop.Ui.csproj" />
     <ProjectReference Include="..\..\src\Gamepadly.Desktop.Windows\Gamepadly.Desktop.Windows.csproj" />
   </ItemGroup>
 
