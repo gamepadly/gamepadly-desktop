@@ -73,41 +73,61 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [CustomMessages]
 AutostartTask=Launch minimized to system tray on sign-in
 InstallingUsbipDriver=Installing virtual USB controller driver (usbip-win2)...
+UsbipInstallFailed=Could not install usbip-win2 (%1). Check the driver installation and try again.
+UsbipIncomplete=USBip is incomplete. Repair its command-line tool and virtual USB controller, then try again.
 #ifdef HasChineseSimplified
 chinesesimplified.AutostartTask=登录 Windows 时最小化到系统托盘启动
 chinesesimplified.InstallingUsbipDriver=正在安装虚拟 USB 手柄驱动 (usbip-win2)...
+chinesesimplified.UsbipInstallFailed=无法安装 usbip-win2（%1）。请检查驱动安装情况后重试。
+chinesesimplified.UsbipIncomplete=USBip 安装不完整。请修复命令行工具和虚拟 USB 控制器后重试。
 #endif
 #ifdef HasChineseTraditional
 chinesetraditional.AutostartTask=登入 Windows 時最小化至系統匣啟動
 chinesetraditional.InstallingUsbipDriver=正在安裝虛擬 USB 控制器驅動程式 (usbip-win2)...
+chinesetraditional.UsbipInstallFailed=無法安裝 usbip-win2（%1）。請檢查驅動程式安裝狀態後再試一次。
+chinesetraditional.UsbipIncomplete=USBip 安裝不完整。請修復命令列工具和虛擬 USB 控制器後再試一次。
 #endif
 #ifdef HasJapanese
 japanese.AutostartTask=Windows サインイン時にシステムトレイへ最小化起動
 japanese.InstallingUsbipDriver=仮想 USB コントローラードライバー (usbip-win2) をインストールしています...
+japanese.UsbipInstallFailed=usbip-win2 をインストールできませんでした（%1）。ドライバーの状態を確認してから、もう一度お試しください。
+japanese.UsbipIncomplete=USBip のインストールが不完全です。コマンドラインツールと仮想 USB コントローラーを修復してから、もう一度お試しください。
 #endif
 #ifdef HasKorean
 korean.AutostartTask=Windows 로그인 시 시스템 트레이로 최소화 시작
 korean.InstallingUsbipDriver=가상 USB 컨트롤러 드라이버(usbip-win2) 설치 중...
+korean.UsbipInstallFailed=usbip-win2를 설치할 수 없습니다(%1). 드라이버 설치 상태를 확인하고 다시 시도하세요.
+korean.UsbipIncomplete=USBip 설치가 완료되지 않았습니다. 명령줄 도구와 가상 USB 컨트롤러를 복구한 후 다시 시도하세요.
 #endif
 #ifdef HasSpanish
 spanish.AutostartTask=Iniciar minimizado en la bandeja del sistema al iniciar sesión
 spanish.InstallingUsbipDriver=Instalando el controlador USB virtual (usbip-win2)...
+spanish.UsbipInstallFailed=No se pudo instalar usbip-win2 (%1). Comprueba la instalación del controlador e inténtalo de nuevo.
+spanish.UsbipIncomplete=La instalación de USBip está incompleta. Repara la herramienta de línea de comandos y el controlador USB virtual e inténtalo de nuevo.
 #endif
 #ifdef HasBrazilianPortuguese
 brazilianportuguese.AutostartTask=Iniciar minimizado na bandeja do sistema no login
 brazilianportuguese.InstallingUsbipDriver=Instalando o driver USB virtual (usbip-win2)...
+brazilianportuguese.UsbipInstallFailed=Não foi possível instalar o usbip-win2 (%1). Verifique a instalação do driver e tente novamente.
+brazilianportuguese.UsbipIncomplete=A instalação do USBip está incompleta. Repare a ferramenta de linha de comando e o controlador USB virtual e tente novamente.
 #endif
 #ifdef HasGerman
 german.AutostartTask=Bei Anmeldung minimiert im Infobereich starten
 german.InstallingUsbipDriver=Virtueller USB-Controller-Treiber (usbip-win2) wird installiert...
+german.UsbipInstallFailed=usbip-win2 konnte nicht installiert werden (%1). Prüfen Sie die Treiberinstallation und versuchen Sie es erneut.
+german.UsbipIncomplete=USBip ist unvollständig installiert. Reparieren Sie das Befehlszeilentool und den virtuellen USB-Controller und versuchen Sie es erneut.
 #endif
 #ifdef HasFrench
 french.AutostartTask=Démarrer réduit dans la zone de notification à la session
 french.InstallingUsbipDriver=Installation du pilote USB virtuel (usbip-win2)...
+french.UsbipInstallFailed=Impossible d’installer usbip-win2 (%1). Vérifiez l’installation du pilote et réessayez.
+french.UsbipIncomplete=L’installation d’USBip est incomplète. Réparez l’outil en ligne de commande et le contrôleur USB virtuel, puis réessayez.
 #endif
 #ifdef HasRussian
 russian.AutostartTask=Запускать свёрнутым в трее при входе в Windows
 russian.InstallingUsbipDriver=Установка виртуального USB-драйвера (usbip-win2)...
+russian.UsbipInstallFailed=Не удалось установить usbip-win2 (%1). Проверьте установку драйвера и повторите попытку.
+russian.UsbipIncomplete=USBip установлен не полностью. Восстановите утилиту командной строки и виртуальный USB-контроллер и повторите попытку.
 #endif
 
 [Tasks]
@@ -115,12 +135,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "autostart"; Description: "{cm:AutostartTask}"; Flags: unchecked
 
 [Files]
+#ifdef UsbipInstallerPath
+; Extract this prerequisite before replacing any application files in the solid archive.
+Source: "{#UsbipInstallerPath}"; DestName: "usbip-win2-setup.exe"; Flags: dontcopy
+#endif
 Source: "{#PublishDir}\GamepadlyDesktop.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
-#ifdef UsbipInstallerPath
-Source: "{#UsbipInstallerPath}"; DestDir: "{tmp}"; DestName: "usbip-win2-setup.exe"; Flags: deleteafterinstall; Check: NeedsUsbipInstall
-#endif
 
 [Icons]
 Name: "{autoprograms}\Gamepadly Desktop"; Filename: "{app}\GamepadlyDesktop.exe"; AppUserModelID: "Gamepadly.Desktop"
@@ -141,6 +162,7 @@ Filename: "{app}\GamepadlyDesktop.exe"; Description: "{cm:LaunchProgram,Gamepadl
 [Code]
 const
   EVENT_MODIFY_STATE = $0002;
+  UsbipUninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{199505b0-b93d-4521-a8c7-897818e0205a}_is1';
 
 function Win32OpenEvent(dwDesiredAccess: DWORD; bInheritHandle: BOOL; lpName: String): THandle;
   external 'OpenEventW@kernel32.dll stdcall';
@@ -150,19 +172,11 @@ function Win32CloseHandle(hObject: THandle): BOOL;
   external 'CloseHandle@kernel32.dll stdcall';
 
 var
-  UsbipExitCode: Integer;
-  UsbipRan: Boolean;
-
-function NeedsUsbipInstall(): Boolean;
-begin
-  Result :=
-    (not FileExists(ExpandConstant('{commonpf64}\USBip\usbip.exe'))) and
-    (not FileExists(ExpandConstant('{commonpf32}\USBip\usbip.exe')));
-end;
+  UsbipRebootPending: Boolean;
 
 function DriverRebootRequired(): Boolean;
 begin
-  Result := UsbipRan and (UsbipExitCode = 3010);
+  Result := UsbipRebootPending;
 end;
 
 function NeedRestart(): Boolean;
@@ -292,6 +306,8 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    // Stop the tray instance before removing its executable, settings and open log.
+    RequestRunningDesktopShutdown();
     InstalledExe := AddBackslash(RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) + 'GamepadlyDesktop.exe';
     if RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'GamepadlyDesktop', ExistingRun) then
     begin
@@ -303,46 +319,111 @@ begin
   end;
 end;
 
+#ifdef UsbipInstallerPath
+function UsbipCliPresent(): Boolean;
+var
+  InstallDir: String;
+begin
+  Result :=
+    FileExists(ExpandConstant('{commonpf64}\USBip\usbip.exe')) or
+    FileExists(ExpandConstant('{commonpf32}\USBip\usbip.exe'));
+  if not Result and RegQueryStringValue(HKLM, UsbipUninstallKey, 'InstallLocation', InstallDir) then
+  begin
+    InstallDir := RemoveQuotes(Trim(InstallDir));
+    if (Length(InstallDir) >= 3) and (Copy(InstallDir, 2, 2) = ':\') then
+      Result := FileExists(AddBackslash(InstallDir) + 'usbip.exe');
+  end;
+end;
+
+function UsbipControllerRegistered(): Boolean;
+var
+  DriverPath: String;
+begin
+  // The upstream installer runs devnode separately. Its exit code alone cannot prove
+  // that the controller was installed. The driver need not be running before reboot.
+  Result := RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Services\usbip2_ude', 'ImagePath', DriverPath)
+    and (Trim(DriverPath) <> '');
+end;
+
+function EnsureUsbip(): String;
+var
+  Code: Integer;
+  Args, Shortcut, SetupLog: String;
+  HadShortcut, HasCli, HasController: Boolean;
+begin
+  Result := '';
+  HasCli := UsbipCliPresent();
+  HasController := UsbipControllerRegistered();
+  if HasCli and HasController then
+  begin
+    Log('USBip: existing CLI and controller found. Skipping driver installation.');
+    Exit;
+  end;
+
+  // The upstream installer removes an existing package before reinstalling it.
+  // Do not silently replace a partial or nonstandard installation.
+  if HasCli or HasController or RegKeyExists(HKLM, UsbipUninstallKey) then
+  begin
+    Result := CustomMessage('UsbipIncomplete');
+    Exit;
+  end;
+
+  WizardForm.PreparingLabel.Caption := CustomMessage('InstallingUsbipDriver');
+  WizardForm.AdjustLabelHeight(WizardForm.PreparingLabel);
+  WizardForm.PreparingLabel.Visible := True;
+  WizardForm.PreparingLabel.Update;
+  ExtractTemporaryFile('usbip-win2-setup.exe');
+  Args := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RESTARTEXITCODE=3010 /SP- /MERGETASKS="!desktopicon"';
+  SetupLog := ExpandConstant('{log}');
+  if SetupLog <> '' then
+    Args := Args + ' /LOG="' + SetupLog + '.usbip.log"';
+
+  Shortcut := ExpandConstant('{commondesktop}\USBip.lnk');
+  HadShortcut := FileExists(Shortcut);
+  try
+    if not Exec(ExpandConstant('{tmp}\usbip-win2-setup.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    begin
+      Log('USBip: launch failed, Win32 error ' + IntToStr(Code));
+      Result := FmtMessage(CustomMessage('UsbipInstallFailed'), [IntToStr(Code) + ' - ' + SysErrorMessage(Code)]);
+      Exit;
+    end;
+  finally
+    if (not HadShortcut) and FileExists(Shortcut) then
+      DeleteFile(Shortcut);
+  end;
+
+  Log('USBip: installer exit code ' + IntToStr(Code));
+  if (Code <> 0) and (Code <> 3010) then
+    Result := FmtMessage(CustomMessage('UsbipInstallFailed'), [IntToStr(Code)])
+  else if (not UsbipCliPresent()) or (not UsbipControllerRegistered()) then
+    Result := CustomMessage('UsbipIncomplete')
+  else
+    UsbipRebootPending := Code = 3010;
+end;
+#endif
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  // Ask any running installed or standalone GamepadlyDesktop instance to detach virtual hardware
-  // and exit cleanly before Inno Setup touches binaries or cleans up legacy standalone files.
-  RequestRunningDesktopShutdown();
   Result := '';
+#ifdef UsbipInstallerPath
+  try
+    Result := EnsureUsbip();
+  except
+    Result := FmtMessage(CustomMessage('UsbipInstallFailed'), [GetExceptionMessage()]);
+  end;
+  WizardForm.PreparingLabel.Visible := False;
+  if Result <> '' then
+  begin
+    Log('USBip: ' + Result);
+    Exit;
+  end;
+#endif
+  // A failed prerequisite must leave the running app and any standalone copy intact.
+  RequestRunningDesktopShutdown();
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
-var
-  SetupPath: String;
-  ResultCode: Integer;
-  CommonShortcutPath: String;
-  HadCommonShortcut: Boolean;
 begin
   if CurStep = ssPostInstall then
-  begin
     CleanupLegacyStandaloneInstall();
-
-    UsbipRan := False;
-    UsbipExitCode := 0;
-    SetupPath := ExpandConstant('{tmp}\usbip-win2-setup.exe');
-    if FileExists(SetupPath) and NeedsUsbipInstall() then
-    begin
-      WizardForm.StatusLabel.Caption := ExpandConstant('{cm:InstallingUsbipDriver}');
-      CommonShortcutPath := ExpandConstant('{commondesktop}\USBip.lnk');
-      HadCommonShortcut := FileExists(CommonShortcutPath);
-      UsbipRan := True;
-      if Exec(SetupPath, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /MERGETASKS="!desktopicon"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-      begin
-        UsbipExitCode := ResultCode;
-        if (not HadCommonShortcut) and FileExists(CommonShortcutPath) then
-        begin
-          DeleteFile(CommonShortcutPath);
-        end;
-      end
-      else
-      begin
-        UsbipExitCode := -1;
-      end;
-    end;
-  end;
 end;
