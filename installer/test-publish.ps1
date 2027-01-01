@@ -1,5 +1,8 @@
 # Run after a Release build and build-installer.ps1 -SkipInstaller.
-param([switch]$AllowMissingDriver)
+param(
+    [switch]$AllowMissingDriver,
+    [string]$DiagnosticsPath
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $tfm = 'net10.0-windows10.0.22621.0'
@@ -22,30 +25,54 @@ try {
     $portable = Join-Path $tmp.FullName 'GamepadlyDesktop.exe'
     Copy-Item -LiteralPath "$root/publish/GamepadlyDesktop.exe" -Destination $portable
     $app = "$root/src/Gamepadly.Desktop.App/bin/Release/$tfm/GamepadlyDesktop.exe"
-    $cases = @{
+    # Exercise the same frame on the first and last launch of each package.
+    $cases = [ordered]@{
+        second = @('--demo-model','jc2','--demo-mode','ble','--demo-time','1.8')
         main = @('--demo-time','1.0')
         settings = @('--view','settings','--demo-time','1.0')
         first = @('--demo-model','jc2','--demo-mode','ble','--demo-time','0.1')
-        second = @('--demo-model','jc2','--demo-mode','ble','--demo-time','1.8')
     }
-    $baseline = @{}
-    foreach ($exe in $app, $portable) {
+    $cases['second-repeat'] = $cases.second
+    $packages = [ordered]@{ build = $app; portable = $portable }
+    $hashes = @{}
+    foreach ($package in $packages.Keys) {
+        $exe = $packages[$package]
         foreach ($case in $cases.Keys) {
             $flags = $cases[$case]
-            $path = Join-Path $tmp.FullName "$case-$([guid]::NewGuid()).png"
+            $id = "$package-$case"
+            $path = Join-Path $tmp.FullName "$id.png"
             & $exe --screenshot $path @flags | Out-Host
-            if ($LASTEXITCODE -or !(Test-Path -LiteralPath $path)) { throw "Render failed for $case ($LASTEXITCODE)" }
+            if ($LASTEXITCODE -or !(Test-Path -LiteralPath $path)) { throw "Render failed for $id ($LASTEXITCODE)" }
             $image = [Drawing.Image]::FromFile($path)
             try {
-                if ($image.Width -lt 100 -or $image.Height -lt 100) { throw "Invalid screenshot for $case" }
+                $hashes[$id] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+                Write-Host "$id $($image.Width)x$($image.Height) $($hashes[$id])"
+                if ($image.Width -lt 100 -or $image.Height -lt 100) { throw "Invalid screenshot for $id" }
             } finally { $image.Dispose() }
-            $hash = (Get-FileHash -LiteralPath $path).Hash
-            if ($exe -eq $app) { $baseline[$case] = $hash }
-            elseif ($baseline[$case] -ne $hash) { throw "Portable rendering mismatch for $case" }
-            Write-Host "$case $hash"
         }
-        if ($baseline.first -eq $baseline.second) { throw 'Pairing animation is static' }
     }
+
+    foreach ($package in $packages.Keys) {
+        if ($hashes["$package-second"] -ne $hashes["$package-second-repeat"]) {
+            throw "Inconsistent Joy-Con 2 frame across $package launches at 1.8s"
+        }
+        if ($hashes["$package-first"] -eq $hashes["$package-second"]) {
+            throw "Pairing animation is static in $package"
+        }
+    }
+    foreach ($case in $cases.Keys) {
+        if ($hashes["build-$case"] -ne $hashes["portable-$case"]) {
+            throw "Portable rendering mismatch for $case"
+        }
+    }
+} catch {
+    if ($DiagnosticsPath) {
+        [IO.Directory]::CreateDirectory($DiagnosticsPath) | Out-Null
+        foreach ($file in $tmp.GetFiles('*.png')) {
+            Copy-Item -LiteralPath $file.FullName -Destination $DiagnosticsPath
+        }
+    }
+    throw
 } finally {
     foreach ($file in $tmp.GetFiles()) { $file.Delete() }
     $tmp.Delete()

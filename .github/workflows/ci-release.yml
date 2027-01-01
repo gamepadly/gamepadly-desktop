@@ -69,7 +69,16 @@ jobs:
 
       - name: Verify portable build, WPF resources and CLI
         shell: pwsh
-        run: ./installer/test-publish.ps1 -AllowMissingDriver
+        run: ./installer/test-publish.ps1 -AllowMissingDriver -DiagnosticsPath "$env:RUNNER_TEMP/desktop-render-diagnostics"
+
+      - name: Preserve screenshot comparisons on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-render-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-render-diagnostics/*.png
+          if-no-files-found: ignore
+          retention-days: 3
 
       - uses: actions/upload-artifact@v7
         with:

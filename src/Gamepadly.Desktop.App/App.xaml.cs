@@ -4,6 +4,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Gamepadly.Desktop.Core.Model;
 using Gamepadly.Desktop.Core.PairingGuide;
 using Gamepadly.Desktop.Platform.Runtime;
@@ -630,16 +631,38 @@ public partial class App : WpfApp
             return;
         }
 
+        // CenterScreen would override the off-screen coordinates and allow hover styles.
+        _mainWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+        _mainWindow.ShowActivated = false;
+        _mainWindow.IsHitTestVisible = false;
         _mainWindow.ShowInTaskbar = false;
         _mainWindow.Left = -2000;
         _mainWindow.Top = -2000;
-        _mainWindow.Show();
-        await Task.Delay(250);
+
+        // A frozen animation clock doesn't guarantee that WPF has rendered the window.
+        var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnContentRendered(object? sender, EventArgs e) => rendered.TrySetResult();
+        _mainWindow.ContentRendered += OnContentRendered;
+        try
+        {
+            _mainWindow.Show();
+            await rendered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            _mainWindow.ContentRendered -= OnContentRendered;
+        }
+
         if (openSettingsAfterShow)
         {
             _mainWindow.ShowSettingsView();
-            await Task.Delay(120);
         }
+        else if (!_mainWindow.PairingDemoCanvas.FrozenTimeSeconds.HasValue)
+        {
+            // Let a live preview advance when no --demo-time was requested.
+            await Task.Delay(250);
+        }
+        await Dispatcher.InvokeAsync(_mainWindow.UpdateLayout, DispatcherPriority.ApplicationIdle);
 
         FrameworkElement target = _mainWindow.Content as FrameworkElement ?? _mainWindow;
         Thickness pad = target.Margin;
