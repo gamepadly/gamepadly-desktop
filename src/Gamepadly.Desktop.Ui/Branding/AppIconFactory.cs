@@ -117,6 +117,8 @@ public static class AppIconFactory
         return size is >= 16 and <= 64 ? size : 16;
     }
 
+    public static Icon CreateTrayIcon(bool connected) => CreateTrayIcon(connected, null, null);
+
     public static Icon CreateTrayIcon(bool connected, bool? lightTaskbar = null, int? targetSize = null)
     {
         bool isLight = lightTaskbar ?? IsLightTaskbar();
