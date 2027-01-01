@@ -75,6 +75,9 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
     private ulong? _expectedRightAddress;
     private bool _preferExtendedAdvertising;
     private bool _allowCompanionHotJoin = true;
+
+    /// <summary>Only reconnect the originally selected Bluetooth addresses. Set before connecting.</summary>
+    public bool KnownCompanionsOnly { get; set; }
     private byte _lastPlayerLedMask = 0x01;
     private double _rumbleGain;
     private long _archivedRumblePacketsSent;
@@ -195,7 +198,8 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
         set => _mouseEngine.Sensitivity = value;
     }
 
-    internal void SetOutputProfile(VirtualOutputProfile profile)
+    /// <summary>Updates sideways button mapping when the virtual output changes.</summary>
+    public void SetOutputProfile(VirtualOutputProfile profile)
     {
         lock (_mouseGate) PublishCombined(_combiner.SetOutputProfile(profile));
     }
@@ -249,6 +253,16 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
         _leftParser.StickNormalizer.Deadzones = dz;
         _rightParser.StickNormalizer.Deadzones = dz;
     }
+
+    /// <summary>Adjust one side without changing the other player's stick.</summary>
+    public void ApplyDeadzone(JoyCon2Side side, double deadzonePercent)
+    {
+        var parser = side == JoyCon2Side.Left ? _leftParser : _rightParser;
+        parser.StickNormalizer.Deadzones = new StickDeadzoneConfig(deadzonePercent, deadzonePercent).Normalize();
+    }
+
+    internal StickDeadzoneConfig GetDeadzone(JoyCon2Side side) =>
+        (side == JoyCon2Side.Left ? _leftParser : _rightParser).StickNormalizer.Deadzones;
 
     public void ResetStickCalibration()
     {
@@ -883,6 +897,9 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
         return true;
     }
 
+    internal bool CanJoin(ulong address, Switch2BleAdvertisementKind kind, ulong? expected) =>
+        KnownCompanionsOnly ? expected == address : ShouldAcceptHotJoinAdvertisement(address, kind, expected);
+
     private void HandleMissingSideAdvertisement(BluetoothLEAdvertisementReceivedEventArgs args)
     {
         if (Volatile.Read(ref _disposed) || !Volatile.Read(ref _isConnected)) return;
@@ -917,7 +934,7 @@ public sealed class JoyCon2PairBleTransport : IJoyCon2Pair
         {
             if (_disposed || !_isConnected || _sessionCts is null) return;
             ulong? expectedAddr = side == JoyCon2Side.Left ? _expectedLeftAddress : _expectedRightAddress;
-            if (!ShouldAcceptHotJoinAdvertisement(addr, advKind, expectedAddr))
+            if (!CanJoin(addr, advKind, expectedAddr))
             {
                 return;
             }
