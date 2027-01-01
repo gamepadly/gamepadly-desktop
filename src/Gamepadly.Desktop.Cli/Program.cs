@@ -83,18 +83,21 @@ internal static class Program
         Console.WriteLine($"OS: {Environment.OSVersion}");
 
         UsbipWin2Client? usbip = UsbipWin2Client.TryLocate();
+        var check = await UsbipWin2Client.CheckDriverAsync(usbip, CancellationToken.None, listPorts: true).ConfigureAwait(false);
         if (usbip is null)
         {
             Console.WriteLine("usbip-win2 CLI: NOT FOUND (install usbip-win2 to C:\\Program Files\\USBip\\usbip.exe)");
         }
+        else if (!check.Ready)
+        {
+            Console.WriteLine($"usbip-win2 CLI: {usbip.ExePath} (unavailable: {check.Error})");
+        }
         else
         {
-            var ver = await usbip.GetVersionAsync().ConfigureAwait(false);
-            Console.WriteLine($"usbip-win2 CLI: {usbip.ExePath} (version: {ver.StdOut.Trim()})");
-            var ports = await usbip.ListPortsAsync().ConfigureAwait(false);
-            Console.WriteLine(string.IsNullOrWhiteSpace(ports.StdOut)
+            Console.WriteLine($"usbip-win2 CLI: {usbip.ExePath} (version: {check.Version})");
+            Console.WriteLine(string.IsNullOrWhiteSpace(check.Ports)
                 ? "Active USB/IP virtual ports: none"
-                : $"Active USB/IP virtual ports:\n{ports.StdOut.TrimEnd()}");
+                : $"Active USB/IP virtual ports:\n{check.Ports}");
         }
 
         IReadOnlyList<PhysicalPro2UsbDevice> pro2UsbDevices = Pro2UsbTransport.EnumerateDevices();
@@ -114,7 +117,7 @@ internal static class Program
         BleAdapterStatus bleStatus = await Pro2BleTransport.ProbeAdapterAsync().ConfigureAwait(false);
         Console.WriteLine($"Bluetooth LE adapter: {bleStatus.Summary}");
 
-        return usbip is null ? 1 : 0;
+        return check.Ready ? 0 : 1;
     }
 
     private static async Task<int> RunScanAsync(string[] args)
@@ -370,10 +373,14 @@ internal static class Program
         }
 
         UsbipWin2Client? usbip = autoAttach ? UsbipWin2Client.TryLocate() : null;
-        if (autoAttach && usbip is null)
+        if (autoAttach)
         {
-            Console.Error.WriteLine("usbip-win2 CLI not found at C:\\Program Files\\USBip\\usbip.exe. Install usbip-win2 or pass --no-attach.");
-            return 1;
+            var check = await UsbipWin2Client.CheckDriverAsync(usbip, CancellationToken.None).ConfigureAwait(false);
+            if (!check.Ready)
+            {
+                Console.Error.WriteLine($"{check.Error} Check the usbip-win2 installation or pass --no-attach.");
+                return 1;
+            }
         }
 
         using var cts = new CancellationTokenSource();

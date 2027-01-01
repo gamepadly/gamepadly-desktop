@@ -2354,6 +2354,7 @@ public partial class MainWindow : Window
                 return;
             }
 
+            ClearLocalError();
             _installingDriver = true;
             DriverActionButton.IsEnabled = false;
             DriverActionButton.Content = UiText.DriverDownloading(0);
@@ -2376,6 +2377,8 @@ public partial class MainWindow : Window
             switch (result.Outcome)
             {
                 case DriverInstallOutcome.InstalledReady:
+                    if (!_service.GetSnapshot().DriverInstalled)
+                        _localErrorMessage = $"USB/IP · {UiText.DriverMissing} (usbip.exe / usbip2_ude)";
                     break;
 
                 case DriverInstallOutcome.RebootRequired:
@@ -2391,15 +2394,13 @@ public partial class MainWindow : Window
                     break;
 
                 case DriverInstallOutcome.Failed:
-                    ErrorBannerText.Text = result.ErrorMessage ?? "Driver installation failed.";
-                    ErrorBanner.Visibility = Visibility.Visible;
+                    _localErrorMessage = result.ErrorMessage ?? "Driver installation failed.";
                     break;
             }
         }
         catch (Exception ex)
         {
-            ErrorBannerText.Text = ex.Message;
-            ErrorBanner.Visibility = Visibility.Visible;
+            _localErrorMessage = ex.Message;
         }
         finally
         {

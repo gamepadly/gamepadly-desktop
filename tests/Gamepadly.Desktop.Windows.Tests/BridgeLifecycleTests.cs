@@ -16,6 +16,135 @@ public sealed class BridgeLifecycleTests
     private static readonly BridgeSettings Settings = new() { UsbipTcpPort = 0, AntiCheatAutoPause = true };
 
     [Theory]
+    [InlineData("missing-cli")]
+    [InlineData("missing-service")]
+    [InlineData("nonzero-exit")]
+    [InlineData("cannot-start")]
+    [InlineData("timeout")]
+    public async Task DriverCheckRejectsIncompleteInstallBeforeOpeningPadAndAllowsRetry(string failure)
+    {
+        var driver = new FakeDriver();
+        FakeDriver? candidate = driver;
+        await using var service = new BridgeControllerService(() => candidate, () => null);
+        await service.RefreshDriverStatusAsync();
+        Assert.Equal("0.9.8.1", service.GetSnapshot().DriverVersion);
+
+        int versionChecks = 0;
+        if (failure == "missing-cli") candidate = null;
+        driver.ControllerRegistered = failure != "missing-service";
+        driver.VersionCommand = _ =>
+        {
+            versionChecks++;
+            return failure switch
+            {
+                "timeout" => throw new OperationCanceledException(),
+                "cannot-start" => throw new System.ComponentModel.Win32Exception(5),
+                _ => Task.FromResult(new UsbipCommandResult(1, "invalid", "failed"))
+            };
+        };
+        bool opened = false;
+        await service.ConnectSessionAsync(Settings, true, _ =>
+        {
+            opened = true;
+            return Task.FromResult<IControllerTransport>(new BluetoothPad());
+        }, CancellationToken.None);
+        Assert.False(opened);
+        Assert.Equal(0, driver.Attempts);
+        Assert.Equal(BridgeLifecycleState.Error, service.Lifecycle);
+        Assert.False(service.GetSnapshot().DriverInstalled);
+        Assert.Null(service.GetSnapshot().DriverVersion);
+        await service.RefreshDriverStatusAsync();
+        Assert.False(service.GetSnapshot().DriverInstalled);
+        Assert.Equal(failure is "missing-cli" or "missing-service" ? 0 : 2, versionChecks);
+
+        candidate = new FakeDriver();
+        await service.RefreshDriverStatusAsync();
+        Assert.Equal(BridgeLifecycleState.Disconnected, service.Lifecycle);
+        Assert.Null(service.GetSnapshot().ErrorMessage);
+        await ConnectAsync(service, new BluetoothPad());
+        Assert.Equal(BridgeLifecycleState.Connected, service.Lifecycle);
+        Assert.True(service.GetSnapshot().DriverInstalled);
+        Assert.Equal("0.9.8.1", service.GetSnapshot().DriverVersion);
+        Assert.Equal(1, candidate.Attempts);
+    }
+
+    [Fact]
+    public async Task RefreshPreservesUnrelatedConnectionErrors()
+    {
+        await using var service = new BridgeControllerService(() => new FakeDriver(), () => null);
+        await service.ConnectSessionAsync(Settings, true, _ => throw new IOException("pad offline"), CancellationToken.None);
+        await service.RefreshDriverStatusAsync();
+        Assert.True(service.GetSnapshot().DriverInstalled);
+        Assert.Equal(BridgeLifecycleState.Error, service.Lifecycle);
+        Assert.Equal("pad offline", service.GetSnapshot().ErrorMessage);
+    }
+
+    [Fact]
+    public async Task ProtectionOrExitDuringVersionCheckPreventsOpeningThePhysicalPad()
+    {
+        foreach (bool exit in new[] { false, true })
+        {
+            var driver = new FakeDriver();
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var version = new TaskCompletionSource<UsbipCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            driver.VersionCommand = _ => { started.TrySetResult(); return version.Task.WaitAsync(TestTimeout); };
+            string? game = null;
+            await using var service = new BridgeControllerService(() => driver, () => game);
+            bool opened = false;
+            Task connect = service.ConnectSessionAsync(Settings, true, _ =>
+            {
+                opened = true;
+                return Task.FromResult<IControllerTransport>(new BluetoothPad());
+            }, CancellationToken.None);
+            await started.Task.WaitAsync(TestTimeout);
+            Task shutdown = exit ? service.DisposeAsync().AsTask() : Task.CompletedTask;
+            if (!exit) game = "VALORANT";
+            version.SetResult(new(0, "0.9.8.1", ""));
+            await Task.WhenAll(connect, shutdown).WaitAsync(TestTimeout);
+            Assert.False(opened);
+            Assert.Equal(0, driver.Attempts);
+            Assert.Equal(BridgeLifecycleState.Disconnected, service.Lifecycle);
+            Assert.Equal(game, service.GetSnapshot().PausedForProcess);
+        }
+    }
+
+    [Fact]
+    public async Task DriverDiagnosticsDistinguishEmptyPortsFromAFailedQuery()
+    {
+        var driver = new FakeDriver();
+        var empty = await UsbipWin2Client.CheckDriverAsync(driver, CancellationToken.None, listPorts: true);
+        Assert.True(empty.Ready);
+        Assert.Equal("", empty.Ports);
+        driver.PortCommand = _ => Task.FromResult(new UsbipCommandResult(5, "", "failed"));
+        var failed = await UsbipWin2Client.CheckDriverAsync(driver, CancellationToken.None, listPorts: true);
+        Assert.False(failed.Ready);
+        Assert.Contains("exit 5", failed.Error);
+        Assert.Null(failed.Ports);
+        driver.PortCommand = _ => throw new OperationCanceledException();
+        Assert.False((await UsbipWin2Client.CheckDriverAsync(driver, CancellationToken.None, listPorts: true)).Ready);
+        Assert.True((await UsbipWin2Client.CheckDriverAsync(driver, CancellationToken.None)).Ready);
+    }
+
+    [Fact]
+    public async Task CancelledDriverCheckDoesNotMarkAWorkingDriverAsMissing()
+    {
+        var driver = new FakeDriver();
+        await using var service = new BridgeControllerService(() => driver, () => null);
+        await service.RefreshDriverStatusAsync();
+        using var stop = new CancellationTokenSource();
+        driver.VersionCommand = ct =>
+        {
+            stop.Cancel();
+            return Task.FromCanceled<UsbipCommandResult>(ct);
+        };
+        await service.ConnectSessionAsync(Settings, true, _ => throw new InvalidOperationException(), stop.Token);
+        Assert.Equal(BridgeLifecycleState.Disconnected, service.Lifecycle);
+        Assert.True(service.GetSnapshot().DriverInstalled);
+        Assert.Null(service.GetSnapshot().ErrorMessage);
+        Assert.Equal(0, driver.Attempts);
+    }
+
+    [Theory]
     [InlineData(ControllerKind.Switch1Pro, false)]
     [InlineData(ControllerKind.Switch2Pro, true)]
     [InlineData(ControllerKind.JoyCon2Pair, true)]
@@ -489,8 +618,16 @@ public sealed class BridgeLifecycleTests
         public void Notify() => PairMembershipChanged?.Invoke(null, null);
     }
 
-    private sealed class FakeDriver : IBridgeUsbipDriver
+    private sealed class FakeDriver : IBridgeUsbipClient
     {
+        public bool ControllerRegistered { get; set; } = true;
+        public Func<CancellationToken, Task<UsbipCommandResult>> VersionCommand { get; set; } =
+            _ => Task.FromResult(new UsbipCommandResult(0, "0.9.8.1\r\n", ""));
+        public Task<UsbipCommandResult> GetVersionAsync(CancellationToken ct) => VersionCommand(ct);
+        public Func<CancellationToken, Task<UsbipCommandResult>> PortCommand { get; set; } =
+            _ => Task.FromResult(new UsbipCommandResult(0, "", ""));
+        public Task<UsbipCommandResult> ListPortsAsync(CancellationToken ct) => PortCommand(ct);
+
         public System.Collections.Concurrent.ConcurrentDictionary<int, (int Tcp, string Bus)> Attached { get; } = new();
         public int Attempts { get; private set; }
         public Func<CancellationToken, Task> BeforeAttach { get; set; } = _ => Task.CompletedTask;

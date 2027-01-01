@@ -34,6 +34,27 @@ public sealed class WindowsRuntimeTests
         Assert.Equal(DriverInstallOutcome.Failed, UsbipDriverInstaller.ClassifyExitCode(1603).Outcome);
     }
 
+    [Theory]
+    [InlineData(0, true, true, DriverInstallOutcome.InstalledReady)]
+    [InlineData(3010, true, true, DriverInstallOutcome.RebootRequired)]
+    [InlineData(0, true, false, DriverInstallOutcome.Failed)]
+    [InlineData(0, false, true, DriverInstallOutcome.Failed)]
+    [InlineData(3010, true, false, DriverInstallOutcome.Failed)]
+    [InlineData(3010, false, false, DriverInstallOutcome.Failed)]
+    [InlineData(1603, true, true, DriverInstallOutcome.Failed)]
+    [InlineData(2, false, false, DriverInstallOutcome.Failed)]
+    public void DriverInstaller_RequiresCliAndControllerEvenOnSuccess(
+        int code, bool cli, bool controller, DriverInstallOutcome expected)
+    {
+        DriverInstallResult result = UsbipDriverInstaller.VerifyInstallation(code, cli, controller);
+        Assert.Equal(expected, result.Outcome);
+        Assert.Equal(code, result.ExitCode);
+        if (expected == DriverInstallOutcome.Failed)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
+        }
+    }
+
     [Fact]
     public async Task DriverInstaller_VerifyFileSha256_ValidatesExactMatchAndRejectsMismatch()
     {
@@ -605,6 +626,7 @@ public sealed class WindowsRuntimeTests
     {
         Assert.Contains("/VERYSILENT", UsbipDriverInstaller.SilentInstallArguments);
         Assert.Contains("/NORESTART", UsbipDriverInstaller.SilentInstallArguments);
+        Assert.Contains("/RESTARTEXITCODE=3010", UsbipDriverInstaller.SilentInstallArguments);
         Assert.Contains("!desktopicon", UsbipDriverInstaller.SilentInstallArguments);
     }
 

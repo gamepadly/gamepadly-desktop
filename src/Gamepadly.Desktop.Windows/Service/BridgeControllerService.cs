@@ -74,9 +74,10 @@ public sealed record BridgeStatusSnapshot(
 /// </summary>
 public sealed class BridgeControllerService : IAsyncDisposable
 {
+    private const string DriverUnavailable = "Driver unavailable";
     private readonly SemaphoreSlim _opGate = new(1, 1);
     private readonly object _snapshotGate = new();
-    private readonly Func<IBridgeUsbipDriver?> _locateDriver;
+    private readonly Func<IBridgeUsbipClient?> _locateDriver;
     private readonly Func<string?> _detectStrictGame;
     private CancellationTokenSource? _switchStop;
     private readonly StickNormalizer _stickNormalizer = new();
@@ -124,7 +125,7 @@ public sealed class BridgeControllerService : IAsyncDisposable
     {
     }
 
-    internal BridgeControllerService(Func<IBridgeUsbipDriver?> locateDriver, Func<string?> detectStrictGame)
+    internal BridgeControllerService(Func<IBridgeUsbipClient?> locateDriver, Func<string?> detectStrictGame)
     {
         _locateDriver = locateDriver;
         _detectStrictGame = detectStrictGame;
@@ -199,29 +200,35 @@ public sealed class BridgeControllerService : IAsyncDisposable
 
     public async Task RefreshDriverStatusAsync(CancellationToken ct = default)
     {
-        UsbipWin2Client? client = UsbipWin2Client.TryLocate();
-        bool installed = client is not null;
-        string? version = null;
-        if (client is not null)
+        await _opGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            try
-            {
-                UsbipCommandResult ver = await client.GetVersionAsync(ct).ConfigureAwait(false);
-                version = ver.Success ? ver.StdOut.Trim() : null;
-            }
-            catch
-            {
-                version = null;
-            }
+            if (_disposed) return;
+            await ProbeDriverAsync(ct).ConfigureAwait(false);
         }
+        finally { _opGate.Release(); }
+        StateChanged?.Invoke();
+    }
 
+    private async Task<IBridgeUsbipDriver?> ProbeDriverAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var client = _locateDriver();
+        var check = await UsbipWin2Client.CheckDriverAsync(client, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         lock (_snapshotGate)
         {
-            _driverInstalled = installed;
-            _driverVersion = version;
+            _driverInstalled = check.Ready;
+            _driverVersion = check.Version;
+            if (check.Ready && _lifecycle == BridgeLifecycleState.Error && _statusDetail == DriverUnavailable)
+            {
+                _lifecycle = BridgeLifecycleState.Disconnected;
+                _statusDetail = "";
+                _errorMessage = null;
+            }
         }
-
-        StateChanged?.Invoke();
+        if (client is not null && !check.Ready) Log($"[USB/IP] {check.Error}");
+        return check.Ready ? client : null;
     }
 
     public void SetAutoPause(bool enabled) => _autoPause = enabled;
@@ -372,16 +379,20 @@ public sealed class BridgeControllerService : IAsyncDisposable
                     return;
                 }
 
-                _usbip = _locateDriver();
+                var driver = await ProbeDriverAsync(ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                if (_usbip is null)
+                if (_disposed) throw new OperationCanceledException();
+                if (driver is null)
                 {
-                    lock (_snapshotGate) _driverInstalled = false;
-                    SetLifecycle(BridgeLifecycleState.Error, "Driver missing", "usbip-win2 driver is not installed.");
+                    SetLifecycle(BridgeLifecycleState.Error, DriverUnavailable,
+                        "Check the usbip-win2 installation. Both usbip.exe and the usbip2_ude driver are required.");
                     return;
                 }
 
-                lock (_snapshotGate) _driverInstalled = true;
+                // The version command can take several seconds. Recheck protection before opening a pad.
+                if (await PauseIfBlockedLockedAsync(clean.AntiCheatAutoPause, ct).ConfigureAwait(false)) return;
+                if (_disposed) throw new OperationCanceledException();
+                _usbip = driver;
                 ResetSessionCalibration();
                 ApplyTuning(clean.StickDeadzonePercent, clean.RumbleGain);
                 ApplyJoyCon2Options(clean.JoyCon2OpticalMouseEnabled, clean.JoyCon2MouseSensitivity, clean.JoyCon2SingleSideHorizontal);

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace Gamepadly.Desktop.Platform.Driver;
 
@@ -15,34 +16,66 @@ public interface IBridgeUsbipDriver
     Task<UsbipCommandResult> DetachPortAsync(int vhciPort, CancellationToken ct);
 }
 
+// Keep installation checks separate from the public attach/detach contract.
+internal interface IBridgeUsbipClient : IBridgeUsbipDriver
+{
+    bool ControllerRegistered { get; }
+    Task<UsbipCommandResult> GetVersionAsync(CancellationToken ct);
+    Task<UsbipCommandResult> ListPortsAsync(CancellationToken ct);
+}
+
+internal sealed record UsbipDriverCheck(string? Version = null, string? Ports = null, string? Error = null)
+{
+    internal bool Ready => Error is null;
+}
+
 /// <summary>
 /// Wraps the separately installed BSD-2-Clause usbip-win2 CLI (usbip.exe) to attach and detach
 /// our local loopback virtual USB device.
 /// </summary>
-public sealed class UsbipWin2Client : IBridgeUsbipDriver
+public sealed class UsbipWin2Client : IBridgeUsbipClient
 {
     public string ExePath { get; }
+    bool IBridgeUsbipClient.ControllerRegistered => UsbipDriverInstaller.IsControllerRegistered();
 
     private UsbipWin2Client(string exePath)
     {
         ExePath = exePath;
     }
 
-    public static UsbipWin2Client? TryLocate()
+    internal static UsbipWin2Client? TryLocateInstalled()
     {
-        string[] candidates =
-        [
-            @"C:\Program Files\USBip\usbip.exe",
-            @"C:\Program Files (x86)\USBip\usbip.exe"
-        ];
-
-        foreach (string path in candidates)
+        foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
         {
-            if (File.Exists(path))
+            string root = Environment.GetFolderPath(folder);
+            if (root.Length == 0) continue;
+            string path = Path.Combine(root, "USBip", "usbip.exe");
+            if (File.Exists(path)) return new UsbipWin2Client(path);
+        }
+
+        // A user may have chosen another local directory in the official installer.
+        const string uninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{199505b0-b93d-4521-a8c7-897818e0205a}_is1";
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(uninstallKey);
+            string? directory = (key?.GetValue("InstallLocation") as string)?.Trim().Trim('"');
+            if (directory is { Length: >= 3 } && Path.IsPathFullyQualified(directory) && directory[1] == ':')
             {
-                return new UsbipWin2Client(path);
+                string path = Path.Combine(directory, "usbip.exe");
+                if (File.Exists(path)) return new UsbipWin2Client(path);
             }
         }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            // Registry metadata is optional for portable CLI discovery.
+        }
+        return null;
+    }
+
+    public static UsbipWin2Client? TryLocate()
+    {
+        var installed = TryLocateInstalled();
+        if (installed is not null) return installed;
 
         string? pathEnv = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrEmpty(pathEnv))
@@ -69,6 +102,35 @@ public sealed class UsbipWin2Client : IBridgeUsbipDriver
 
     public Task<UsbipCommandResult> ListPortsAsync(CancellationToken ct = default) =>
         RunAsync(["port"], TimeSpan.FromSeconds(5), ct);
+
+    internal static async Task<UsbipDriverCheck> CheckDriverAsync(
+        IBridgeUsbipClient? client, CancellationToken ct, bool listPorts = false)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (client is null) return new(Error: "usbip.exe was not found.");
+        try
+        {
+            if (!client.ControllerRegistered) return new(Error: "The usbip2_ude controller is not registered.");
+            var version = await client.GetVersionAsync(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (!version.Success) return new(Error: $"usbip --version failed (exit {version.ExitCode}).");
+            if (!listPorts) return new(Version: version.StdOut.Trim());
+
+            var ports = await client.ListPortsAsync(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return ports.Success
+                ? new(Version: version.StdOut.Trim(), Ports: ports.StdOut.TrimEnd())
+                : new(Error: $"usbip port failed (exit {ports.ExitCode}).");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new(Error: "USB/IP driver check timed out.");
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            return new(Error: ex.Message);
+        }
+    }
 
     public Task<UsbipCommandResult> ListRemoteAsync(int tcpPort, CancellationToken ct = default) =>
         RunAsync(["--tcp-port", tcpPort.ToString(), "list", "-r", "127.0.0.1"], TimeSpan.FromSeconds(8), ct);

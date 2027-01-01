@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
+using Microsoft.Win32;
 
 namespace Gamepadly.Desktop.Platform.Driver;
 
@@ -32,7 +33,7 @@ public static class UsbipDriverInstaller
     public const string OfficialSha256Hex =
         "38CAD6D4432B52D5BB9409D9AD03B72FDFFC4ADA4CD3A48FBECA1A2752A8518A";
     public const string SilentInstallArguments =
-        "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /MERGETASKS=\"!desktopicon\"";
+        "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RESTARTEXITCODE=3010 /SP- /MERGETASKS=\"!desktopicon\"";
 
     private const int ErrorCancelled = 1223;
     private const int ErrorSuccessRebootRequired = 3010;
@@ -133,7 +134,7 @@ public static class UsbipDriverInstaller
             }
 
             await proc.WaitForExitAsync(ct).ConfigureAwait(false);
-            return ClassifyExitCode(proc.ExitCode);
+            return VerifyInstallation(proc.ExitCode, UsbipWin2Client.TryLocateInstalled() is not null, IsControllerRegistered());
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
         {
@@ -162,6 +163,33 @@ public static class UsbipDriverInstaller
             ExitCode: exitCode,
             ErrorMessage: $"Driver installer exited with code {exitCode}.")
     };
+
+    internal static bool IsControllerRegistered()
+    {
+        // usbip.exe can be present even if the upstream device installation failed.
+        // Check registration only. The driver might not be running until after a reboot.
+        try
+        {
+            using var service = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\usbip2_ude");
+            return service?.GetValue("ImagePath") is string path && !string.IsNullOrWhiteSpace(path);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            return false;
+        }
+    }
+
+    internal static DriverInstallResult VerifyInstallation(int exitCode, bool cliPresent, bool controllerRegistered)
+    {
+        DriverInstallResult result = ClassifyExitCode(exitCode);
+        if (result.Outcome == DriverInstallOutcome.Failed || (cliPresent && controllerRegistered))
+        {
+            return result;
+        }
+
+        return new DriverInstallResult(DriverInstallOutcome.Failed, exitCode,
+            "USBip installation is incomplete. Check usbip.exe and the usbip2_ude driver, then try again.");
+    }
 
     public static async Task<bool> VerifyFileSha256Async(string filePath, string expectedHex, CancellationToken ct = default)
     {
