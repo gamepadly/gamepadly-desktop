@@ -15,6 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/gamepadly/gamepadly-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/gamepadly/gamepadly-desktop?display_name=tag&style=flat&color=007AFF" alt="最新リリース" /></a>
+  <a href="https://github.com/gamepadly/gamepadly-desktop/releases"><img src="https://img.shields.io/github/downloads/gamepadly/gamepadly-desktop/total?label=downloads&style=flat&color=007AFF" alt="総ダウンロード数" /></a>
   <a href="#クイックスタート"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1C1C1E?style=flat" alt="Windows 10 / 11 x64" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-34C759?style=flat" alt="MIT ライセンス" /></a>
 </p>
@@ -62,7 +63,7 @@
    - **Switch Pro（初代・クラシック Bluetooth / USB-C）**：初めてペアリングするときは、上部の **シンクロボタン** を長押しして **接続** をクリックします。Windows でペアリングし直すときは、シンクロボタンを長押しして **スキャン** をクリックし、**SYNC** と表示された対象のコントローラーを選んで **接続** をクリックします。ゲーム機とのペアリングを維持するには USB-C で接続してください。古い Bluetooth 検出情報は除外され、SPI の補正データは読み取り専用で使用されます。
 4. **出力モードを選ぶ**。機種ごとに出力設定を保存します。Switch 2 Pro と初代 Switch Pro はそれぞれ同じ機種として出力されます。どの機種でも **Switch Pro** と **Xbox 360（XInput）** を選べます。入力の確認には [gamepadly.com/ja](https://gamepadly.com/ja) をご利用ください。
 
-Joy-Con 2 は初期設定で「左右別々」の **Joy-Con 2** が選択されています。左右が別々のデバイスとして認識され、片方だけでも使えます。初代にのみ対応するエミュレーターでは **Joy-Con（エミュレーター向け）** を選んでください。どちらもスティック、SL・SR ボタン、モーション操作、振動が左右で独立しています。1 台のコントローラーとして使うには、「左右をまとめる」から **Switch 2 Pro**、**Switch Pro**、**Xbox 360** のいずれかを選びます。いずれも片方だけ接続すると横持ちに切り替えられます。右の C ボタンは、Joy-Con 2 または Switch 2 Pro で出力すると独立したボタンとして使えます。
+Joy-Con 2 は初期設定で「左右別々」の **Joy-Con 2** が選択されています。左右が別々のデバイスとして認識され、片方だけでも使えます。初代にのみ対応するエミュレーターでは **Joy-Con（エミュレーター向け）** を選んでください。どちらもスティック、SL・SR ボタン、モーション操作、振動が左右で独立しており、対応エミュレーターのネイティブ USB / SDL 入力でそのまま使えるため、DSU ポートの設定は不要です。1 台のコントローラーとして使うには、「左右をまとめる」から **Switch 2 Pro**、**Switch Pro**、**Xbox 360** のいずれかを選びます。いずれも片方だけ接続すると横持ちに切り替えられます。右の C ボタンは、Joy-Con 2 または Switch 2 Pro で出力すると独立したボタンとして使えます。
 
 ## 主な機能
 
@@ -147,6 +148,6 @@ Setup の動作確認には、GitHub Actions で [Build & Release](./.github/wor
 
 ---
 
-Gamepadly Desktop は完全無料・広告なし・MIT オープンソースで提供しています。ハードウェアアダプター代の節約に役立った場合、**[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** からの任意のご支援は新しいコントローラー実機の検証費用に充てられます。
+Gamepadly Desktop は完全無料・広告なし・MIT オープンソースで提供しています。PC でのコントローラー接続に役立ったら、このリポジトリに **Star** を付けていただけると他のプレイヤーも見つけやすくなります。**[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** からの任意のご支援は、新しいコントローラー実機の検証費用に充てられます。
 
 **[Gamepadly](https://gamepadly.com/ja)** エコシステム · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · [MIT ライセンス](./LICENSE)（[`NOTICE.md`](./NOTICE.md)）

@@ -15,6 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/gamepadly/gamepadly-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/gamepadly/gamepadly-desktop?display_name=tag&style=flat&color=007AFF" alt="Latest Release" /></a>
+  <a href="https://github.com/gamepadly/gamepadly-desktop/releases"><img src="https://img.shields.io/github/downloads/gamepadly/gamepadly-desktop/total?label=downloads&style=flat&color=007AFF" alt="Total Downloads" /></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1C1C1E?style=flat" alt="Windows 10 / 11 x64" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-34C759?style=flat" alt="License: MIT" /></a>
 </p>
@@ -62,7 +63,7 @@ Click any controller card in the app to follow real-time vector guidance showing
    - **Switch 1 Pro (Classic Bluetooth / USB-C)**: Hold **Sync** and click **Connect** to pair for the first time. To replace a Windows pairing, hold **Sync**, click **Scan**, select your controller marked **SYNC**, then click **Connect**. Use USB-C to keep your console pairing. The app filters stale Bluetooth entries and reads SPI calibration without writing to the controller.
 4. **Choose an output mode.** Your selection is saved for each controller model. Switch 2 Pro and Switch Pro default to their own profiles. All models offer **Switch Pro** and **Xbox 360 (XInput)**. You can test inputs at [gamepadly.com](https://gamepadly.com).
 
-Under **Separate controllers**, the default for Joy-Con 2 is **Joy-Con 2**. Each connected side appears as a separate device. Choose **Joy-Con (for emulators)** if your emulator only recognizes the original Joy-Con. Both modes keep each stick, SL, SR, motion and rumble independent. Under **Combined controller**, choose **Switch 2 Pro**, **Switch Pro** or **Xbox 360** to use both sides as one controller. These modes also support sideways play with a single Joy-Con. The right C button works independently in Joy-Con 2 and Switch 2 Pro modes.
+Under **Separate controllers**, the default for Joy-Con 2 is **Joy-Con 2**. Each connected side appears as a separate device. Choose **Joy-Con (for emulators)** if your emulator only recognizes the original Joy-Con. Both modes keep each stick, SL, SR, motion and rumble independent through native USB / SDL input (no DSU server setup needed). Under **Combined controller**, choose **Switch 2 Pro**, **Switch Pro** or **Xbox 360** to use both sides as one controller. These modes also support sideways play with a single Joy-Con. The right C button works independently in Joy-Con 2 and Switch 2 Pro modes.
 
 ## Supported Features
 
@@ -147,6 +148,6 @@ Reference the matching project and replace the namespace prefix `Gamepadly.Deskt
 
 ---
 
-Gamepadly Desktop is free, ad-free, and MIT open source. If it saved you from buying a hardware adapter, optional donations on **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** help fund new controllers for hardware testing.
+Gamepadly Desktop is free, ad-free, and MIT open source. If it helped you connect your controller on PC, giving this repository a **Star** helps other players find it, and optional support on **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** helps fund new controllers for hardware testing.
 
 Part of the **[Gamepadly](https://gamepadly.com)** ecosystem · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · Licensed under [MIT](./LICENSE) ([`NOTICE.md`](./NOTICE.md))

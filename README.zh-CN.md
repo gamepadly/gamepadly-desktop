@@ -15,6 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/gamepadly/gamepadly-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/gamepadly/gamepadly-desktop?display_name=tag&style=flat&color=007AFF" alt="最新版本" /></a>
+  <a href="https://github.com/gamepadly/gamepadly-desktop/releases"><img src="https://img.shields.io/github/downloads/gamepadly/gamepadly-desktop/total?label=downloads&style=flat&color=007AFF" alt="累计下载量" /></a>
   <a href="#快速上手"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1C1C1E?style=flat" alt="Windows 10 / 11 x64" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-34C759?style=flat" alt="MIT 许可证" /></a>
 </p>
@@ -62,7 +63,7 @@
    - **Switch 1 Pro（经典蓝牙 / USB-C）**：首次配对时，长按顶部 **配对键**，点击 **连接**。如需替换 Windows 中已有的配对记录，长按配对键后点击 **扫描**，选中标有 **SYNC** 的目标手柄，再点 **连接**。用 USB-C 直连可保留主机配对。软件会过滤过期蓝牙记录，只读获取 SPI 校准数据。
 4. **选择输出模式**。软件会按手柄型号分别记住选择。Switch 2 Pro 默认输出同型号，一代 Switch Pro 默认输出 Switch Pro。所有型号均可选择 **Switch Pro** 或 **Xbox 360（XInput）**。可在 [gamepadly.com/zh](https://gamepadly.com/zh) 测试输入。
 
-**Joy-Con 2** 默认使用「左右独立」下的 **Joy-Con 2**。连接一只就输出一只，左右都连接时显示为两个独立设备。模拟器只识别一代时，选 **Joy-Con（模拟器推荐）**。两种独立模式都保留各自的摇杆、SL、SR、体感和震动。在「合体输出」下选 **Switch 2 Pro**、**Switch Pro** 或 **Xbox 360** 可将左右合为一只，单独连接一侧时可开启横握。Joy-Con 2 和 Switch 2 Pro 两种输出都保留独立的右柄 C 键。
+**Joy-Con 2** 默认使用「左右独立」下的 **Joy-Con 2**。连接一只就输出一只，左右都连接时显示为两个独立设备。模拟器只识别一代时，选 **Joy-Con（模拟器推荐）**。两种独立模式都保留各自的摇杆、SL、SR、体感和震动，支持模拟器通过原生 USB / SDL 直接识别，无需额外配置 DSU 端口。在「合体输出」下选 **Switch 2 Pro**、**Switch Pro** 或 **Xbox 360** 可将左右合为一只，单独连接一侧时可开启横握。Joy-Con 2 和 Switch 2 Pro 两种输出都保留独立的右柄 C 键。
 
 ## 核心功能
 
@@ -147,6 +148,6 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller joycon2
 
 ---
 
-Gamepadly Desktop 完全免费、无广告且按 MIT 开源。如果它帮你省下了购买硬件接收器的费用，欢迎在 **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** 自愿支持，用于添置更多新手柄进行真机适配测试。
+Gamepadly Desktop 完全免费、无广告且按 MIT 开源。如果它帮你顺利在 PC 上用起了手柄，欢迎顺手给本仓库点一颗 **Star**，让更多玩家看到它；也欢迎在 **[itch.io](https://gamepadly.itch.io/gamepadly-desktop)** 自愿支持，用于添置更多新手柄做真机适配测试。
 
 **[Gamepadly](https://gamepadly.com/zh)** 生态成员 · [`@gamepadly/sdk`](https://github.com/gamepadly/gamepadly-sdk) · 基于 [MIT](./LICENSE) 许可开源（[`NOTICE.md`](./NOTICE.md)）
