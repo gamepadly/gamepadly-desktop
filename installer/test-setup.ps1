@@ -177,14 +177,15 @@ $shell = New-Object -ComObject WScript.Shell
 $portableInfo = (Get-Item -LiteralPath $portable).VersionInfo
 $setupInfo = (Get-Item -LiteralPath $setup).VersionInfo
 $version = $portableInfo.FileVersionRaw.ToString(3)
+# Inno Setup writes fixed-width, space-padded version strings into its prebuilt stub.
 if ($setupInfo.FileVersionRaw.ToString(3) -ne $version -or
     $portableInfo.ProductName -cne 'Gamepadly Desktop' -or
-    $setupInfo.ProductName -cne 'Gamepadly Desktop' -or
+    $setupInfo.ProductName.Trim() -cne 'Gamepadly Desktop' -or
     $portableInfo.CompanyName -cne 'Gamepadly' -or
-    $setupInfo.CompanyName -cne 'Gamepadly' -or
+    $setupInfo.CompanyName.Trim() -cne 'Gamepadly' -or
     $portableInfo.ProductVersion -cne $version -or
-    $setupInfo.ProductVersion -cne $version) {
-    throw "Unexpected PE metadata: portable=($($portableInfo.ProductName)|$($portableInfo.CompanyName)|$($portableInfo.ProductVersion)|$($portableInfo.FileVersion)), setup=($($setupInfo.ProductName)|$($setupInfo.CompanyName)|$($setupInfo.ProductVersion)|$($setupInfo.FileVersion))"
+    $setupInfo.ProductVersion.Trim() -cne $version) {
+    throw "Unexpected PE metadata: portable=($($portableInfo.ProductName)|$($portableInfo.CompanyName)|$($portableInfo.ProductVersion)|$($portableInfo.FileVersion)), setup=($($setupInfo.ProductName.Trim())|$($setupInfo.CompanyName.Trim())|$($setupInfo.ProductVersion.Trim())|$($setupInfo.FileVersion.Trim()))"
 }
 
 if ($Scenario -eq 'upgrade') {
