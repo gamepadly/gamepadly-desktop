@@ -131,11 +131,17 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller joycon2
 .\installer\build-installer.ps1 -Version <version> -SkipInstaller
 ```
 
+To test Setup, run [Build & Release](./.github/workflows/ci-release.yml) manually in GitHub Actions. The [installer tests](./installer/test-setup.ps1) use disposable Windows VMs to install USBip, upgrade a previous release, check driver failures and uninstall Desktop. A manual run does not publish a release.
+
 - `src/Gamepadly.Desktop.Core/`: Protocol parsers, Joy-Con 2 optical mouse &amp; pairing guide specs, stick/gyro SPI calibration, HD Rumble translator, virtual HID state machines, loopback USB/IP server
-- `src/Gamepadly.Desktop.Windows/`: WinRT BLE, Classic Bluetooth &amp; WinUSB/HID transports, `usbip-win2` driver installer, updater, rolling logger &amp; settings
-- `src/Gamepadly.Desktop.App/`: Single-tray WPF application (`GamepadlyDesktop.exe`) with vector pairing animations
+- `src/Gamepadly.Desktop.Platform/`: WinRT BLE, Classic Bluetooth, WinUSB/HID, driver tools, process checks, logging and mouse input
+- `src/Gamepadly.Desktop.Ui/`: WPF theme, icons and vector pairing guides
+- `src/Gamepadly.Desktop.Windows/`: Bridge sessions, settings and updates
+- `src/Gamepadly.Desktop.App/`: WPF tray application
 - `src/Gamepadly.Desktop.Cli/`: CLI (`doctor`, `scan`, `run`) for diagnostics and scripting
 - `installer/` &amp; `tests/`: Inno Setup packaging script and xUnit/integration test suites
+
+Reference the matching project and replace the namespace prefix `Gamepadly.Desktop.Windows` with `Gamepadly.Desktop.Platform` for transports and drivers, and `Gamepadly.Desktop.App` with `Gamepadly.Desktop.Ui` for pairing controls. Use `Gamepadly.Desktop.Ui.Branding.AppIconFactory` for icons. Rebuild callers after migration.
 
 </details>
 

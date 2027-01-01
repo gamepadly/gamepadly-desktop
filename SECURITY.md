@@ -2,7 +2,7 @@
 
 ## Architecture & Threat Model
 
-Gamepadly Desktop runs a local loopback USB/IP v1.1.1 server on Windows to bridge physical controllers (starting with Nintendo Switch 2 Pro over native WinRT Bluetooth LE and USB-C WinUSB/HID) into a local virtual Switch Pro (`057E:2009`) HID device via the Microsoft WHLK-signed, BSD-2-Clause `usbip-win2` driver.
+Gamepadly Desktop runs a local loopback USB/IP v1.1.1 server on Windows to bridge physical controllers (Nintendo Switch 2 Pro, Switch Pro, and Joy-Con 2 over native WinRT Bluetooth LE, Classic Bluetooth, or USB-C WinUSB/HID) into local virtual controllers (Switch 2 Pro, Switch Pro, Joy-Con 2, Joy-Con, or Xbox 360) via the Microsoft WHCP-signed, BSD-2-Clause `usbip-win2` driver.
 
 Security and hardware-safety controls enforced across the codebase:
 

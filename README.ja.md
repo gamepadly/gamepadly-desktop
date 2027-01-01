@@ -131,11 +131,17 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller joycon2
 .\installer\build-installer.ps1 -Version <version> -SkipInstaller
 ```
 
+Setup の動作確認には、GitHub Actions で [Build & Release](./.github/workflows/ci-release.yml) を手動実行します。[インストーラーのテスト](./installer/test-setup.ps1)では、一時的な Windows 仮想マシンで USBip の導入、旧版からの更新、ドライバーのインストール失敗時の動作、Desktop のアンインストールを確認します。手動実行でリリースが公開されることはありません。
+
 - `src/Gamepadly.Desktop.Core/`：プロトコル解析、Joy-Con 2 光学マウス・ペアリングガイド仕様、SPI 補正、HD振動変換、仮想 HID ステートマシン、ループバック USB/IP サーバー
-- `src/Gamepadly.Desktop.Windows/`：WinRT BLE・クラシック Bluetooth・WinUSB/HID 通信、`usbip-win2` 導入、自動更新、ローテーションログ・設定
-- `src/Gamepadly.Desktop.App/`：単一トレイ常駐 WPF アプリ（`GamepadlyDesktop.exe`）とベクターペアリングアニメーション
+- `src/Gamepadly.Desktop.Platform/`：WinRT BLE、クラシック Bluetooth、WinUSB/HID、ドライバー管理、プロセス検出、ログ、マウス入力
+- `src/Gamepadly.Desktop.Ui/`：WPF テーマ、アイコン、ペアリングアニメーション
+- `src/Gamepadly.Desktop.Windows/`：ブリッジ接続、設定、自動更新
+- `src/Gamepadly.Desktop.App/`：WPF 常駐アプリ
 - `src/Gamepadly.Desktop.Cli/`：診断・自動化向け CLI（`doctor`、`scan`、`run`）
 - `installer/`・`tests/`：Inno Setup ビルドスクリプトおよび xUnit / 統合テスト
+
+移行時は対象のプロジェクトを参照し、通信とドライバーの名前空間の先頭を `Gamepadly.Desktop.Windows` から `Gamepadly.Desktop.Platform` に、ペアリング用コントロールは `Gamepadly.Desktop.App` から `Gamepadly.Desktop.Ui` に変更します。アイコンには `Gamepadly.Desktop.Ui.Branding.AppIconFactory` を使用し、呼び出し元を再ビルドしてください。
 
 </details>
 

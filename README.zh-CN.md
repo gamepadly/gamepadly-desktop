@@ -131,11 +131,17 @@ dotnet run --project src/Gamepadly.Desktop.Cli -- run --ble --controller joycon2
 .\installer\build-installer.ps1 -Version <version> -SkipInstaller
 ```
 
+在 GitHub Actions 手动运行 [Build & Release](./.github/workflows/ci-release.yml) 即可测试 Setup。[安装测试](./installer/test-setup.ps1)仅在临时 Windows 虚拟机中执行，覆盖安装 USBip、旧版升级、驱动故障和卸载 Desktop。手动运行不会发版。
+
 - `src/Gamepadly.Desktop.Core/`：协议解析、Joy-Con 2 光学鼠标与配对动画规格、摇杆/陀螺仪 SPI 校准、HD 震动转译、虚拟 HID 状态机与本机回环 USB/IP 服务
-- `src/Gamepadly.Desktop.Windows/`：WinRT BLE、经典蓝牙与 WinUSB/HID 传输层、`usbip-win2` 驱动安装器、自动更新器、轮转日志与配置管理
-- `src/Gamepadly.Desktop.App/`：单托盘 WPF 桌面应用（`GamepadlyDesktop.exe`）与矢量配对动画
+- `src/Gamepadly.Desktop.Platform/`：WinRT BLE、经典蓝牙、WinUSB/HID、驱动工具、进程检测、日志与鼠标输入
+- `src/Gamepadly.Desktop.Ui/`：WPF 主题、图标与矢量配对动画
+- `src/Gamepadly.Desktop.Windows/`：桥接会话、设置与自动更新
+- `src/Gamepadly.Desktop.App/`：WPF 托盘应用
 - `src/Gamepadly.Desktop.Cli/`：命令行诊断与脚本入口（`doctor`、`scan`、`run`）
 - `installer/` 与 `tests/`：Inno Setup 打包脚本与 xUnit / 集成测试套件
+
+迁移时引用对应工程，传输与驱动类型的命名空间前缀从 `Gamepadly.Desktop.Windows` 改为 `Gamepadly.Desktop.Platform`，配对控件从 `Gamepadly.Desktop.App` 改为 `Gamepadly.Desktop.Ui`。图标使用 `Gamepadly.Desktop.Ui.Branding.AppIconFactory`。迁移后重新编译调用方。
 
 </details>
 
