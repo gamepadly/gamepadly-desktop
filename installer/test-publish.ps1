@@ -25,11 +25,13 @@ try {
     $portable = Join-Path $tmp.FullName 'GamepadlyDesktop.exe'
     Copy-Item -LiteralPath "$root/publish/GamepadlyDesktop.exe" -Destination $portable
     $app = "$root/src/Gamepadly.Desktop.App/bin/Release/$tfm/GamepadlyDesktop.exe"
-    # Exercise the same frame on the first and last launch of each package.
+    # Settings renders the home window before navigation but hides its subtitle.
+    # This primes WPF text rendering without capturing the cold Consolas ampersand.
+    # Keep the settings image in the same full-file comparison as every other frame.
     $cases = [ordered]@{
+        settings = @('--view','settings','--demo-time','1.0')
         second = @('--demo-model','jc2','--demo-mode','ble','--demo-time','1.8')
         main = @('--demo-time','1.0')
-        settings = @('--view','settings','--demo-time','1.0')
         first = @('--demo-model','jc2','--demo-mode','ble','--demo-time','0.1')
     }
     $cases['second-repeat'] = $cases.second
