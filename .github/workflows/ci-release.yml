@@ -1,6 +1,7 @@
 name: Build & Release
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ['v*']
@@ -12,9 +13,12 @@ permissions:
 
 jobs:
   build-and-test:
-    runs-on: windows-latest
+    runs-on: windows-2025
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
@@ -25,36 +29,34 @@ jobs:
         run: dotnet build Gamepadly.Desktop.sln -c Release
 
       - name: Run Unit & Protocol Tests
-        run: dotnet test Gamepadly.Desktop.sln -c Release --no-build --verbosity normal
+        run: dotnet test Gamepadly.Desktop.sln -c Release --no-build --verbosity normal -- RunConfiguration.TreatNoTestsAsError=true
 
-  release:
-    needs: build-and-test
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Install Inno Setup 6
+      - name: Install pinned Inno Setup 6 on the hosted runner
         shell: pwsh
-        run: choco install innosetup -y --no-progress
+        run: &install-inno |
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'Inno Setup installation requires a disposable GitHub-hosted runner.'
+          }
+          $installer = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'Inno Setup 6'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $installer
+          if ((Get-FileHash $installer).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Unexpected Inno Setup SHA-256.'
+          }
+          & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- "/DIR=$dir" | Out-Host
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "$dir\ISCC.exe")) { throw 'Inno Setup installation failed.' }
+          $dir >> $env:GITHUB_PATH
 
-      - name: Build Portable EXE & Offline Unified Installer
+      - name: Build portable EXE and offline Setup
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}".TrimStart('v')
-          $isTransition = ($ver -eq '0.2.1')
-          if ($isTransition) {
-            .\installer\build-installer.ps1 -Version $ver -RequireInstaller -IncludeLegacyNames
-          } else {
-            .\installer\build-installer.ps1 -Version $ver -RequireInstaller
+          $project = [xml](Get-Content -Raw src/Gamepadly.Desktop.App/Gamepadly.Desktop.App.csproj)
+          $ver = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$ver") {
+            throw "Tag does not match the project version $ver."
           }
+          $isTransition = $ver -eq '0.2.1'
+          ./installer/build-installer.ps1 -Version $ver -RequireInstaller -IncludeLegacyNames:$isTransition
           $releaseAssets = @(Get-ChildItem publish\*.exe | Sort-Object Name)
           $expectedCount = if ($isTransition) { 4 } else { 2 }
           if ($releaseAssets.Count -ne $expectedCount) {
@@ -65,6 +67,72 @@ jobs:
             "$h  $($_.Name)"
           } | Set-Content publish\SHA256SUMS.txt -Encoding ascii
 
+      - name: Verify portable build, WPF resources and CLI
+        shell: pwsh
+        run: ./installer/test-publish.ps1 -AllowMissingDriver
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-packages
+          path: |
+            publish/*.exe
+            publish/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  test-setup:
+    needs: build-and-test
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade, driver-errors]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with: &packages
+          name: desktop-packages
+          path: publish
+      - name: Check package hashes
+        shell: pwsh
+        run: &verify-sums |
+          $expected = Get-Content publish/SHA256SUMS.txt
+          $actual = Get-ChildItem publish/*.exe | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash $_.FullName).Hash.ToLowerInvariant())  $($_.Name)"
+          }
+          if (Compare-Object $expected $actual -CaseSensitive) { throw 'Package SHA-256 mismatch.' }
+      - name: Prepare compiler for isolated driver failure cases
+        if: matrix.scenario == 'driver-errors'
+        shell: pwsh
+        run: *install-inno
+      - name: Exercise Setup and uninstaller
+        shell: pwsh
+        run: ./installer/test-setup.ps1 -Scenario '${{ matrix.scenario }}'
+      - name: Preserve installer diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: setup-logs-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/desktop-setup-tests/*.log
+          if-no-files-found: ignore
+          retention-days: 3
+
+  release:
+    needs: test-setup
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: *packages
+      - name: Verify the tested artifacts without rebuilding
+        shell: pwsh
+        run: *verify-sums
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
