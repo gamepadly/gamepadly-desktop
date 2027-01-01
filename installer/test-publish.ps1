@@ -36,6 +36,17 @@ try {
     }
     $cases['second-repeat'] = $cases.second
     $packages = [ordered]@{ build = $app; portable = $portable }
+    $project = [xml](Get-Content -Raw "$root/src/Gamepadly.Desktop.App/Gamepadly.Desktop.App.csproj")
+    $expectedVersion = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText.Trim()
+    foreach ($package in $packages.Keys) {
+        $vi = (Get-Item -LiteralPath $packages[$package]).VersionInfo
+        if ($vi.ProductName -cne 'Gamepadly Desktop' -or
+            $vi.CompanyName -cne 'Gamepadly' -or
+            $vi.ProductVersion -cne $expectedVersion -or
+            $vi.FileVersionRaw.ToString(3) -cne $expectedVersion) {
+            throw "Unexpected PE metadata for ${package}: ProductName='$($vi.ProductName)', CompanyName='$($vi.CompanyName)', ProductVersion='$($vi.ProductVersion)', FileVersion='$($vi.FileVersion)'"
+        }
+    }
     $hashes = @{}
     foreach ($package in $packages.Keys) {
         $exe = $packages[$package]

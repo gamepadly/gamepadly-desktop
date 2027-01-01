@@ -11,10 +11,9 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>Gamepadly.Desktop.App</RootNamespace>
     <AssemblyName>GamepadlyDesktop</AssemblyName>
+    <AssemblyTitle>Gamepadly Desktop</AssemblyTitle>
     <Version>0.6.1</Version>
     <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
-    <Product>Gamepadly</Product>
-    <Company>Gamepadly</Company>
     <Description>Open-source Windows desktop companion for Switch 2 Pro and PC controllers</Description>
   </PropertyGroup>
 

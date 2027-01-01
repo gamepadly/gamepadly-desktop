@@ -1,0 +1,9 @@
+<Project>
+
+  <PropertyGroup>
+    <Product>Gamepadly Desktop</Product>
+    <Company>Gamepadly</Company>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+</Project>

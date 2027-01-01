@@ -174,9 +174,17 @@ Assert-Absent @($appDir, $appKey, $legacyDir, $dataDir, $startLink, $desktopLink
 Assert-Autostart
 $work = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'desktop-setup-tests')).FullName
 $shell = New-Object -ComObject WScript.Shell
-$version = (Get-Item -LiteralPath $portable).VersionInfo.FileVersionRaw.ToString(3)
-if ((Get-Item -LiteralPath $setup).VersionInfo.FileVersionRaw.ToString(3) -ne $version) {
-    throw 'Setup and portable PE versions differ.'
+$portableInfo = (Get-Item -LiteralPath $portable).VersionInfo
+$setupInfo = (Get-Item -LiteralPath $setup).VersionInfo
+$version = $portableInfo.FileVersionRaw.ToString(3)
+if ($setupInfo.FileVersionRaw.ToString(3) -ne $version -or
+    $portableInfo.ProductName -cne 'Gamepadly Desktop' -or
+    $setupInfo.ProductName -cne 'Gamepadly Desktop' -or
+    $portableInfo.CompanyName -cne 'Gamepadly' -or
+    $setupInfo.CompanyName -cne 'Gamepadly' -or
+    $portableInfo.ProductVersion -cne $version -or
+    $setupInfo.ProductVersion -cne $version) {
+    throw "Unexpected PE metadata: portable=($($portableInfo.ProductName)|$($portableInfo.CompanyName)|$($portableInfo.ProductVersion)|$($portableInfo.FileVersion)), setup=($($setupInfo.ProductName)|$($setupInfo.CompanyName)|$($setupInfo.ProductVersion)|$($setupInfo.FileVersion))"
 }
 
 if ($Scenario -eq 'upgrade') {
